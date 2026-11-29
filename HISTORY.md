@@ -2,7 +2,9 @@
 
 ## [Unreleased]
 
-## [2.1.5.post12] - 2026-11-23
+## [2.1.6] - 2026-11-29
+
+* `checkup_readings` returns one named value per check-up quantity from a loaded cell: discharge and charge capacity in Ah, DC resistance in mOhm, and OCV in V, converted from the tester's units. A quantity that does not apply is left out. (#1221)
 
 * Installation docs recommend uv first, then pip, then conda. They document `cellpy[legacy-files]` for the old `.h5` cellpy format: the PyPI `tables` wheel bundles HDF5, so neither conda nor a compiler is needed. (#1212)
 
