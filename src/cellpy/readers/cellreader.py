@@ -138,6 +138,28 @@ def _frame_to_pandas(frame):
     return frame.to_pandas() if hasattr(frame, "to_pandas") else frame
 
 
+def _max_or(frame, column, previous):
+    """Running max of ``column`` over the frames seen so far (``None`` = none yet)."""
+    if column not in frame.columns or not len(frame):
+        return previous
+    current = frame[column].max()
+    return current if previous is None else max(previous, current)
+
+
+def _shift_continuation_raw(
+    raw, *, last_data_point, last_cycle, diff_time, data_point_col, cycle_col, test_time_col
+):
+    """Offset a continuation file's raw (in place) to follow the frames before it.
+
+    Data points and cycles continue from the last ones seen; test time is
+    shifted by the difference between the two files' start times. Same
+    arithmetic as a multi-file ``from_raw`` / ``merge(mode="continuation")``.
+    """
+    raw[data_point_col] = raw[data_point_col] + (last_data_point or 0)
+    raw[cycle_col] = raw[cycle_col] + (last_cycle or 0)
+    raw[test_time_col] = raw[test_time_col] + diff_time
+
+
 def _align_dtypes(chunk, existing):
     """Cast the shared columns of a polars ``chunk`` to ``existing``'s dtypes.
 
@@ -1546,7 +1568,11 @@ class CellpyCell:
                 prefetched_harmonized_raw is not None
             )
 
+        # Collect the (offset) raw frames and concat once after the loop: a
+        # concat per file re-copies the growing frame (O(N^2) for N files).
         data = None
+        raw_frames = []
+        last_data_point = last_cycle = None
         for file_name in self.file_names:
             logging.debug("loading raw file:")
             logging.debug(f"{file_name}")
@@ -1579,25 +1605,37 @@ class CellpyCell:
                 # (i.e. if we chose to remove option for having more than one test pr instance)
                 new_data = post_processor_hook(new_data)
 
+            # pre-boundary: frames still carry legacy names here.
             if data is None:
-                # retrieving the first cell data (e.g. first file)
                 logging.debug("getting data from first file")
                 data = new_data
             else:
-                # appending cell data file to existing
                 logging.debug("continuing reading files...")
-                data = self._append(data, new_data, recalc=recalc)
-
-                # retrieving file info in a for-loop in case of multiple files
-                # Remark!
-                #    - the raw_data_files attribute is a list
-                #    - the raw_data_files_length attribute is a list
-
-                logging.debug("added the data set - merging file info")
-
+                if recalc:
+                    _shift_continuation_raw(
+                        new_data.raw,
+                        last_data_point=last_data_point,
+                        last_cycle=last_cycle,
+                        diff_time=self._continuation_time_shift(
+                            data.meta_common.start_datetime,
+                            new_data.meta_common.start_datetime,
+                        ),
+                        data_point_col=headers_normal.data_point_txt,
+                        cycle_col=headers_normal.cycle_index_txt,
+                        test_time_col=headers_normal.test_time_txt,
+                    )
+                if not isinstance(data.loaded_from, (list, tuple)):
+                    data.loaded_from = [data.loaded_from]
+                data.loaded_from.append(new_data.loaded_from)
                 data.raw_data_files.extend(new_data.raw_data_files)
                 data.raw_data_files_length.extend(new_data.raw_data_files_length)
+            raw_frames.append(new_data.raw)
+            last_data_point = _max_or(new_data.raw, headers_normal.data_point_txt, last_data_point)
+            last_cycle = _max_or(new_data.raw, headers_normal.cycle_index_txt, last_cycle)
 
+        if len(raw_frames) > 1:
+            data.raw = externals.pandas.concat(raw_frames, ignore_index=True)
+        del raw_frames
         logging.debug("finished loading the raw-files")
 
         if not config.reader.sorted_data:
@@ -1668,7 +1706,7 @@ class CellpyCell:
         self.last_uploaded_at = datetime.datetime.now()
         return self
 
-    def _try_harmonized_raw_frame(self, *, refuse_copying=False, **parse_kwargs):
+    def _try_harmonized_raw_frame(self, *, refuse_copying=False, source=None, **parse_kwargs):
         """Phase C: try ``harmonize(parse())`` for single-file raw.
 
         Returns a native pandas raw frame on success, or ``None`` to signal
@@ -1685,16 +1723,19 @@ class CellpyCell:
         ``refuse_copying`` is set on the loader instance (not passed as a parse
         kwarg, which not every loader accepts) so ``parse`` does not copy a
         local file the caller asked to read in place (#902).
+
+        ``source`` reads that one file instead of ``self.file_names``.
         """
         if not getattr(config.reader, "use_harmonized_raw", True):
             return None
-        if not self.file_names or len(self.file_names) != 1:
-            return None
+        if source is None:
+            if not self.file_names or len(self.file_names) != 1:
+                return None
+            source = self.file_names[0]
         loader = self.loader_class
         if loader is None or not hasattr(loader, "parse"):
             return None
 
-        source = self.file_names[0]
         try:
             from cellpy.readers.instruments.harmonize import harmonize
 
@@ -2191,7 +2232,7 @@ class CellpyCell:
         logging.info(f"update: appended {chunk.new_raw.height} raw rows (incremental)")
         return True
 
-    def _update_from_raw_rows(self, new_raw, find_ir=True):
+    def _update_from_raw_rows(self, new_raw, find_ir=True, **core_kwargs):
         """Append ``new_raw`` (native schema) through core ``update_core_data``.
 
         Mirrors the cellpy-side orchestration in ``make_step_table`` /
@@ -2214,6 +2255,7 @@ class CellpyCell:
             current_conversion_factor=factor,
             find_ir=find_ir,
             raw_limits=self.raw_limits,
+            **core_kwargs,
         )
         # ``update_core_data`` returns a bare cellpycore ``Data``; copy the
         # frames back so cellpy's metadata-bearing ``Data`` stays the owner.
@@ -2265,6 +2307,174 @@ class CellpyCell:
         self._load_marker = None
         logging.info("update: full reload")
         return True
+
+    def append_raw(self, file_names, **loader_kwargs) -> list:
+        """Append new raw file(s) to this cell as a continuation of its test.
+
+        Only the new files are read; the raw files already in the cell are
+        not reloaded. Each new file is offset like a multi-file
+        ``cellpy.get([f1, f2, ...])`` (data points and cycles continue, test
+        time is shifted by the start-time difference), and the step table and
+        summary are refreshed from the first new row through core
+        ``update_core_data``. A cell built from ``[f1, ..., fN]`` and
+        appended with ``fN+1`` therefore matches ``cellpy.get([f1, ..., fN+1])``.
+        Works on a cell loaded from a cellpy-file; call ``save()`` afterwards
+        to persist (v9 writes are atomic).
+
+        Args:
+            file_names: a raw file or a list of them, in order. Files already
+                recorded on this cell (same name, size and mtime) are skipped,
+                so the full, growing file list can be passed every time.
+                ``config.reader.max_raw_files_to_merge`` caps the *new* files
+                per call, not the cell's total.
+            **loader_kwargs: forwarded to ``set_instrument`` when the loader
+                has to be recreated from the stored provenance (e.g.
+                ``model="UIO"``), as in `update`.
+
+        Returns:
+            list: names of the appended files (empty if all were recorded).
+
+        Raises:
+            ValueError: if a recorded file changed on disk (rebuild the cell,
+                or use `update` when it is the last file and still growing),
+                if the new rows do not have the cell's raw columns, or if the
+                cell is not in the native schema.
+
+        Examples:
+            ```python
+            c = cellpy.get("cell.cellpy")
+            if c.append_raw(sorted(raw_dir.glob("Test*.csv"))):
+                c.save("cell.cellpy")
+            ```
+        """
+        if isinstance(file_names, (str, os.PathLike)):
+            file_names = [file_names]
+        if not self.native_schema:
+            raise ValueError("append_raw needs a native-schema cell (the cellpy 2 default)")
+        new_files = [f for f in file_names if not self._raw_file_recorded(f)]
+        if not new_files:
+            logging.info("append_raw: every file is already part of this cell")
+            return []
+        if len(new_files) > config.reader.max_raw_files_to_merge:
+            raise ValueError(
+                f"Too many new files to append in one call ({len(new_files)}; "
+                f"max allowed is {config.reader.max_raw_files_to_merge})"
+            )
+
+        self._ensure_loader_for_update(**loader_kwargs)
+        find_ir = self._summary_has_ir()
+        appended = []
+        for file_name in new_files:
+            file_name = internals.OtherPath(file_name)
+            if not file_name.is_external and not file_name.is_file():
+                raise NoDataFound(f"Could not find the file {file_name}")
+            new_raw, new_data = self._continuation_raw(file_name)
+            self._fold_continuation_raw(new_raw, find_ir=find_ir)
+            data = self.data
+            if not isinstance(data.loaded_from, (list, tuple)):
+                data.loaded_from = [data.loaded_from]
+            data.loaded_from.append(new_data.loaded_from)
+            data.raw_data_files.extend(new_data.raw_data_files)
+            data.raw_data_files_length.extend(new_data.raw_data_files_length)
+            appended.append(file_name.name)
+            logging.info(f"append_raw: appended {len(new_raw)} raw rows from {file_name.name}")
+
+        provenance = getattr(self.data, "_provenance", None)
+        if provenance is not None:
+            provenance["raw_file_names"] = [f.name for f in self.data.raw_data_files if f is not None]
+        self._load_marker = None
+        return appended
+
+    def _raw_file_recorded(self, file_name) -> bool:
+        """True if ``file_name`` is one of this cell's raw files, unchanged on disk.
+
+        Matched by file name; a match whose size or mtime differs raises when it
+        has the same full path (the file changed) and is treated as a different
+        file otherwise (same name in another folder).
+        """
+        path = internals.OtherPath(file_name)
+        current = ds.FileID(path)
+        for fid in self.data.raw_data_files or []:
+            if fid is None or fid.name != path.name:
+                continue
+            same_stats = (
+                current.last_modified is not None
+                and fid.last_modified is not None
+                and int(current.size) == int(fid.size)
+                and float(current.last_modified) == float(fid.last_modified)
+            )
+            if same_stats:
+                return True
+            if str(fid.full_name) == str(current.full_name):
+                raise ValueError(
+                    f"{path.name} is already part of this cell but changed on disk "
+                    f"(size/mtime differ). Rebuild the cell from all raw files, or use "
+                    f"update() if it is the last file and still growing."
+                )
+        return False
+
+    def _continuation_raw(self, file_name):
+        """Read one raw file and offset it to continue this cell's raw (native names).
+
+        The rows are built the way the cell's raw was: the harmonized frame when
+        the cell came from a single-file harmonized load (it has
+        ``epoch_time_utc``), else the loader frame translated to native, as in
+        a multi-file ``from_raw``. Returns ``(raw, loader_data)``.
+        """
+        from cellpy.readers.cellpy_file import translate
+
+        data = self.data
+        s = self.schema.raw
+        native = None
+        if s.epoch_time_utc in data.raw.columns:
+            native = self._try_harmonized_raw_frame(source=file_name)
+        if self.loader_class is not None:
+            self.loader_class._harmonized_prefetch_ok = native is not None
+        new_data = self.loader(file_name)
+        if new_data is None or not new_data.has_data:
+            raise IOError(f"Could not read any data from {file_name}. Aborting.")
+        raw = native if native is not None else translate.raw_to_native(new_data.raw)
+        _shift_continuation_raw(
+            raw,
+            last_data_point=_max_or(data.raw, s.datapoint_num, None),
+            last_cycle=_max_or(data.raw, s.cycle_num, None),
+            diff_time=self._continuation_time_shift(
+                data.meta_common.start_datetime, new_data.meta_common.start_datetime
+            ),
+            data_point_col=s.datapoint_num,
+            cycle_col=s.cycle_num,
+            test_time_col=s.test_time,
+        )
+        raw[s.test_id] = data.active_test_id
+        mismatch = sorted(set(raw.columns) ^ set(data.raw.columns))
+        if mismatch:
+            raise ValueError(
+                f"{file_name.name}: raw columns differ from this cell's raw ({mismatch}); "
+                f"rebuild the cell from all raw files instead"
+            )
+        return raw[list(data.raw.columns)], new_data
+
+    def _fold_continuation_raw(self, new_raw, find_ir=True):
+        """Append continuation rows and refresh steps / summary from them."""
+        import polars as pl
+
+        data = self.data
+        # Widen base columns the new rows need (int -> float, as pd.concat
+        # would), so the cast to the base dtypes below never truncates.
+        for column in new_raw.columns:
+            if new_raw[column].dtype != data.raw[column].dtype:
+                common = externals.pandas.concat([data.raw[column].head(1), new_raw[column].head(1)]).dtype
+                if common != data.raw[column].dtype:
+                    data.raw[column] = data.raw[column].astype(common)
+        has_summary = data.has_steps and data.summary is not None and not data.summary.empty
+        if not has_summary:
+            data.raw = externals.pandas.concat([data.raw, new_raw], ignore_index=True)
+            return
+        summary_columns = list(data.summary.columns)
+        chunk = _align_dtypes(pl.from_pandas(new_raw), data.raw)
+        self._update_from_raw_rows(chunk, find_ir=find_ir, partition_col=self.schema.raw.datapoint_num)
+        if set(data.summary.columns) == set(summary_columns):
+            data.summary = data.summary[summary_columns]
 
     # -------------------- incremental refresh end -----------------------
 
@@ -2490,6 +2700,26 @@ class CellpyCell:
             )
         return self
 
+    def _continuation_time_shift(self, start_time_1, start_time_2) -> float:
+        """Seconds between two files' start times (test-time offset of the second).
+
+        Accepts the loader values (datetimes; Excel day numbers for arbin_res)
+        and the ISO strings a cellpy-file round trip gives back.
+        """
+
+        def as_datetime(value):
+            if isinstance(value, str):
+                return datetime.datetime.fromisoformat(value)
+            if self.tester in ["arbin_res"]:
+                return ds.xldate_as_datetime(value)
+            return value
+
+        diff_time = (as_datetime(start_time_2) - as_datetime(start_time_1)).total_seconds()
+        if diff_time < 0:
+            logging.warning("Wow! your new dataset is older than the old!")
+        logging.debug(f"diff time: {diff_time}")
+        return diff_time
+
     def _append(self, t1, t2, merge_summary=False, merge_step_table=False, recalc=True):
         logging.debug(
             f"merging two datasets\n(merge summary = {merge_summary})\n"
@@ -2514,45 +2744,22 @@ class CellpyCell:
         cycle_index_header = headers_summary.cycle_index
         data = t1
         if recalc:
-            # finding diff of time
-            start_time_1 = t1.meta_common.start_datetime
-            start_time_2 = t2.meta_common.start_datetime
-
-            if self.tester in ["arbin_res"]:
-                diff_time = ds.xldate_as_datetime(
-                    start_time_2
-                ) - ds.xldate_as_datetime(start_time_1)
-            else:
-                diff_time = start_time_2 - start_time_1
-            diff_time = diff_time.total_seconds()
-
-            if diff_time < 0:
-                logging.warning("Wow! your new dataset is older than the old!")
-            logging.debug(f"diff time: {diff_time}")
-
-            sort_key = headers_normal.datetime_txt  # DateTime
-            logging.debug(f"sort key: {sort_key}")
-            # mod data points for set 2
+            diff_time = self._continuation_time_shift(
+                t1.meta_common.start_datetime, t2.meta_common.start_datetime
+            )
             data_point_header = headers_normal.data_point_txt
-            try:
-                last_data_point = max(t1.raw[data_point_header])
-            except ValueError:
-                logging.debug("ValueError when getting last data point for r1")
-                last_data_point = 0
-
-            t2.raw[data_point_header] = t2.raw[data_point_header] + last_data_point
-            logging.debug("No error getting last data point for r2")
-            # mod cycle index for set 2
-
-            try:
-                last_cycle = max(t1.raw[cycle_index_header])
-            except ValueError:
-                logging.debug("ValueError when getting last cycle index for r1")
-                last_cycle = 0
-            t2.raw[cycle_index_header] = t2.raw[cycle_index_header] + last_cycle
-            # mod test time for set 2
             test_time_header = headers_normal.test_time_txt
-            t2.raw[test_time_header] = t2.raw[test_time_header] + diff_time
+            last_data_point = _max_or(t1.raw, data_point_header, None) or 0
+            last_cycle = _max_or(t1.raw, cycle_index_header, None) or 0
+            _shift_continuation_raw(
+                t2.raw,
+                last_data_point=last_data_point,
+                last_cycle=last_cycle,
+                diff_time=diff_time,
+                data_point_col=data_point_header,
+                cycle_col=cycle_index_header,
+                test_time_col=test_time_header,
+            )
         else:
             logging.debug("not doing recalc")
         # merging

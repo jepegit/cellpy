@@ -214,6 +214,13 @@ current issue**. `/iflow-doctor` may audit the whole suite against this table.
 | tests/test_cell_update.py::test_update_force_reloads_an_unchanged_source | yes | yes | CellpyCell.update(force=True) | #164 | |
 | tests/test_cell_update.py::test_update_without_raw_source_raises | yes | yes | CellpyCell.update | #164 | NoDataFound |
 | tests/test_cell_update.py::test_update_uses_full_reload_for_non_incremental_loader | yes | yes | CellpyCell.update (protocol gate) | #164 | loader without load_since → full reload |
+| tests/test_append_raw.py::test_multi_file_raw_matches_per_file_offsets | yes | yes | CellpyCell.from_raw multi-file | #1226 | single concat == per-file offset arithmetic |
+| tests/test_append_raw.py::test_append_raw_matches_full_build | yes | yes | CellpyCell.append_raw | #1226 | == get([f1,f2,f3]); loader reads only new file |
+| tests/test_append_raw.py::test_append_raw_into_cellpy_file | yes | yes | CellpyCell.append_raw + save | #1226 | v9 round trip before and after append |
+| tests/test_append_raw.py::test_append_raw_skips_recorded_files | yes | yes | CellpyCell._raw_file_recorded | #1226 | name + size + mtime |
+| tests/test_append_raw.py::test_append_raw_onto_single_file_cell | yes | yes | CellpyCell._continuation_raw (harmonized base) | #1226 | steps/summary == full build; raw keeps harmonized extras |
+| tests/test_append_raw.py::test_append_raw_rejects_changed_recorded_file | yes | yes | CellpyCell._raw_file_recorded | #1226 | ValueError |
+| tests/test_append_raw.py::test_append_raw_rejects_legacy_cell | yes | yes | CellpyCell.append_raw | #1226 | native schema only |
 | tests/test_live_poll.py::test_poll_updates_on_growth_and_stops_at_max_polls | yes | yes | utils.live.poll | #781 | fake clock grows file; result == full load |
 | tests/test_live_poll.py::test_poll_from_path_fires_on_update_for_the_initial_load | yes | yes | utils.live.poll (path input) | #781 | |
 | tests/test_live_poll.py::test_poll_stops_on_until | yes | yes | utils.live._should_stop | #781 | |

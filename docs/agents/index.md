@@ -192,6 +192,16 @@ Useful methods on `CellpyCell` (non-exhaustive):
   it calls `update()` each tick, runs `on_update(c)` when frames changed,
   and records the run on `c.poll_status`. Pass `sleep=` to drive it from
   your own scheduler. `Ctrl-C` stops it cleanly and returns the cell.
+- `append_raw(files)` — a *new* raw file arrived for the same test (e.g. the
+  next PEC export): read only that file, continue data points / cycles /
+  test time from the cell, and refresh steps and summary from the first new
+  row. Files already recorded on the cell (same name, size and mtime) are
+  skipped, so pass the full sorted file list each time; returns the appended
+  names (`[]` = nothing new). The result matches `cellpy.get([f1, ..., fN])`.
+  Works on a cell loaded from a `.cellpy` file; `c.save(path)` persists it
+  (atomic). A recorded file that changed on disk raises `ValueError`
+  (rebuild, or `update()` if it is the last, still-growing file). For a
+  *different* test use `c.merge(cellpy.get(new_file), mode="campaign")`.
 - `fetch_meta(source, key=None, kind="cell_name", apply=True, strict=False)`
   — pull cell/test metadata (mass, area, nominal capacity, project, …) from
   an external source such as a lab database. `source` is a registered name

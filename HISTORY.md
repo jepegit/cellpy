@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+* `CellpyCell.append_raw(files)` adds new raw files to a cell, for example one loaded from a `.cellpy` file, without reloading the raw files already in it. Only the files not yet recorded on the cell are read. They continue the cell's data points, cycles, and test time, and the step table and summary are rebuilt from the first new row. The result matches `cellpy.get([f1, ..., fN])`. Multi-file `cellpy.get([...])` now joins the raw frames once instead of re-copying the merged frame for every file. Results are unchanged. (#1226)
+
 ## [2.1.6] - 2026-11-29
 
 * `checkup_readings` returns one named value per check-up quantity from a loaded cell: discharge and charge capacity in Ah, DC resistance in mOhm, and OCV in V, converted from the tester's units. A quantity that does not apply is left out. (#1221)

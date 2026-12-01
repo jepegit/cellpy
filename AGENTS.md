@@ -104,6 +104,11 @@ Quick facts:
   the raw file did not change on disk. Also works after `cellpy.get(".cellpy")`.
   Follow on an interval: `cellpy.utils.live.poll(c, interval=60, on_update=cb)`;
   batch: `b.refresh()` / `b.poll(interval=, on_update=)`.
+- New raw file for the same test: `c.append_raw(files)` reads only files not
+  yet recorded on the cell (name + size + mtime), continues cycles/time, and
+  refreshes steps/summary from the new rows; matches `cellpy.get([f1, ...])`.
+  Works after `cellpy.get(".cellpy")`; then `c.save(path)`. Returns appended
+  names. A recorded file that changed raises `ValueError`.
 - External metadata (lab DB / BatBase): `c.fetch_meta("batbase", key=None,
   kind="cell_name")` pulls mass / area / nominal capacity / project onto the
   cell like a journal row and records `c.external_links["batbase"]`;
