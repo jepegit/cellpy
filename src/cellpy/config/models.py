@@ -70,6 +70,9 @@ class PathsConfig(BaseModel):
     instrumentdir: PathField = Path.cwd()
     db_filename: str = "cellpy_db.xlsx"
     env_file: PathField = Path.home() / ".env_cellpy"
+    # "prefix=/local/folder;..." for metadata-source file URIs (#1222);
+    # the CELLPY_URI_MAP environment variable wins
+    uri_map: str = ""
 
 
 class FileNamesConfig(BaseModel):

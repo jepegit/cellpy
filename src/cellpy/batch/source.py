@@ -18,7 +18,7 @@ import polars as pl
 
 from cellpy.batch.journal import FILENAME, Journal
 from cellpy.parameters.internal_settings import get_headers_journal
-from cellpy.readers.metadata_sources import ExternalLink, MetaRecord
+from cellpy.readers.metadata_sources import ExternalLink, MetaRecord, local_path
 
 hdr_journal = get_headers_journal()
 
@@ -111,8 +111,9 @@ def pages_from_records(
         raws = record.raw_files()
         cellpy_ref = record.cellpy_file()
         uris = [ref.uri for ref in raws]
-        raw_names.append(uris or None)
-        cellpy_names.append(cellpy_ref.uri if cellpy_ref else None)
+        # journal columns get this machine's names; the link keeps the stored URIs
+        raw_names.append([local_path(uri) for uri in uris] or None)
+        cellpy_names.append(local_path(cellpy_ref.uri) if cellpy_ref else None)
         instruments.append(next((ref.loader for ref in raws if ref.loader), None))
         sizes.append(sum(ref.size for ref in raws) if raws and all(ref.size is not None for ref in raws) else None)
         mtimes.append(max((ref.mtime for ref in raws if ref.mtime), default=None))

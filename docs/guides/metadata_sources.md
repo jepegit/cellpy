@@ -211,6 +211,40 @@ file's stem) is applied on top, and a missing record is only a warning.
 `CellpyCell.from_source("batbase", "SAL_010", kind="tag")` is the same call
 spelled as a constructor.
 
+### Files on a lab share
+
+A database can only store one location per file, for example
+`smb://lab-share/pec/Test1.csv`, but the share is mounted at a different
+place on every machine. Tell cellpy where, per machine, with a prefix map:
+
+```shell
+# Linux worker
+export CELLPY_URI_MAP="smb://lab-share/pec=/mnt/pec;smb://lab-share/arbin=/mnt/arbin"
+# Windows
+set CELLPY_URI_MAP=smb://lab-share/pec=\\server\pec
+```
+
+or in `cellpy.toml`:
+
+```toml
+[paths]
+uri_map = "smb://lab-share/pec=/Volumes/pec"
+```
+
+Pairs are separated by `;`, prefix and local folder by the first `=`. The
+longest matching prefix wins, and it must match whole path segments
+(`smb://lab-share/pec` does not match `smb://lab-share/pec2/...`). The
+environment variable wins over `cellpy.toml`. Unmapped `file://` URIs become
+their path; plain paths and `ssh://` / `sftp://` / `scp://` URIs are opened as
+they are. Any other unmapped scheme (`smb://`, `http://`) raises a `ValueError`
+that names `CELLPY_URI_MAP`.
+
+cellpy opens the mapped path but keeps the stored URI in
+`c.external_links["batbase"].files`, so the back-link reads the same on every
+machine. The same map applies to `batch.from_source(...)` journal rows. To do
+the mapping yourself, use
+`cellpy.readers.metadata_sources.local_path(uri)`.
+
 ## Batch workflows
 
 The batch utility resolves metadata through the same layers, so a journal

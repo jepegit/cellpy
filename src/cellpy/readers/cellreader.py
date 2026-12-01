@@ -184,16 +184,31 @@ def _uri_basename(uri) -> str:
 
 
 def _uri_is_path(uri, full_name) -> bool:
-    """Does a `FileRef.uri` name the same file as a `FileID.full_name`?"""
+    """Does a `FileRef.uri` name the same file as a `FileID.full_name`?
+
+    The URI is also tried through `local_path` (``CELLPY_URI_MAP``, #1222),
+    since the file was opened under its mapped name.
+    """
+    from cellpy.readers.metadata_sources import local_path
+
     uri = str(uri)
     if not full_name:
         return False
     if uri == full_name:
         return True
     try:
-        return internals.OtherPath(uri).full_path == full_name
-    except Exception:  # noqa: BLE001 - a URI OtherPath rejects is just not a match
-        return False
+        mapped = local_path(uri)
+    except ValueError:
+        mapped = uri
+    for candidate in dict.fromkeys((uri, mapped)):
+        if candidate == full_name:
+            return True
+        try:
+            if internals.OtherPath(candidate).full_path == full_name:
+                return True
+        except Exception:  # noqa: BLE001 - a URI OtherPath rejects is just not a match
+            continue
+    return False
 
 
 def _source_hint_matches_loaded(ref, fid) -> bool:
@@ -5484,7 +5499,7 @@ def _resolve_from_source(
             gave no file and ``filefinder`` found none.
     """
     from cellpy import filefinder
-    from cellpy.readers.metadata_sources import MetaQuery, fetch_meta
+    from cellpy.readers.metadata_sources import MetaQuery, fetch_meta, local_path
 
     has_file = filename is not None or cellpy_file is not None
     if strict is None:
@@ -5518,15 +5533,18 @@ def _resolve_from_source(
     if has_file:
         return filename, cellpy_file, instrument, record, ()
 
+    # ``used`` keeps the stored URIs (provenance); the opened names go through
+    # the machine's CELLPY_URI_MAP (#1222)
     used: list[str] = []
     cellpy_ref = record.cellpy_file()
     raw_refs = record.raw_files()
     if cellpy_ref is not None:
-        cellpy_file = cellpy_ref.uri
+        cellpy_file = local_path(cellpy_ref.uri)
         used.append(cellpy_ref.uri)
     if raw_refs:
         uris = [ref.uri for ref in raw_refs]
-        filename = uris[0] if len(uris) == 1 else uris
+        local = [local_path(uri) for uri in uris]
+        filename = local[0] if len(local) == 1 else local
         used.extend(uris)
         if instrument is None:
             instrument = next((ref.loader for ref in raw_refs if ref.loader), None)

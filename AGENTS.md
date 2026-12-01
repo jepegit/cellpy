@@ -116,6 +116,10 @@ Quick facts:
   Raw pointers with `size`/`mtime` stay on `external_links[src].file_refs`;
   `update()` / `refresh()` skip the remote `stat` while they match what was
   loaded (`force=True` or a differing value → stat/reload as usual).
+ Stored share URIs (`smb://…`) → local mount per machine:
+ `CELLPY_URI_MAP="smb://lab-share/pec=/mnt/pec;…"` (or `config.paths.uri_map`;
+ env wins, longest whole-segment prefix). Opens the mapped path; `files`
+ keeps the stored URI; unmapped unsupported scheme ⇒ `ValueError` naming it.
 - Frames: `c.data.raw` / `.steps` / `.summary`; columns via `c.schema.*`.
   After a raw load, each cycle's raw capacity starts at 0. A forgotten tester
   reset that 1.x plotted as doubled capacity is rebased on load for every
