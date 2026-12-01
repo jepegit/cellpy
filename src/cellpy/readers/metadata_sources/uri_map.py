@@ -14,7 +14,6 @@ The environment variable wins.
 from __future__ import annotations
 
 import os
-import posixpath
 from urllib.parse import unquote, urlsplit
 from urllib.request import url2pathname
 
@@ -75,12 +74,24 @@ def _join_inside(root: str, remainder: str, uri: str) -> str:
         raise ValueError(f"Refusing {uri!r}: '..' segments would leave the mapped folder {root!r}")
     if not segments:
         return root
-    base = root.rstrip(_SEPARATORS)
-    joined = f"{base}/{'/'.join(segments)}"
-    norm_root = posixpath.normpath(base.replace("\\", "/"))
-    if not posixpath.normpath(joined.replace("\\", "/")).startswith(norm_root.rstrip("/") + "/"):
+    joined = f"{root.rstrip(_SEPARATORS)}/{'/'.join(segments)}"
+    root_parts = _normalized_segments(root)
+    if _normalized_segments(joined)[: len(root_parts)] != root_parts:
         raise ValueError(f"Refusing {uri!r}: it maps outside the mapped folder {root!r}")
     return joined
+
+
+def _normalized_segments(path: str) -> list[str]:
+    """Path segments with ``.``/empty dropped and ``..`` folded; ``/`` and ``.`` give ``[]``."""
+    parts: list[str] = []
+    for seg in path.replace("\\", "/").split("/"):
+        if seg in ("", "."):
+            continue
+        if seg == ".." and parts and parts[-1] != "..":
+            parts.pop()
+        else:
+            parts.append(seg)
+    return parts
 
 
 def local_path(uri, uri_map: list[tuple[str, str]] | None = None) -> str:

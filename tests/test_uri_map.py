@@ -115,6 +115,25 @@ def test_traversal_out_of_the_mapped_folder_is_refused(uri):
         local_path(uri, pairs)
 
 
+@pytest.mark.essential
+@pytest.mark.parametrize(
+    "root, expected",
+    [
+        ("/", "/pec/T1.csv"),
+        (".", "./pec/T1.csv"),
+        ("./", "./pec/T1.csv"),
+        ("C:/", "C:/pec/T1.csv"),
+        ("../data", "../data/pec/T1.csv"),
+        ("ssh://host/data", "ssh://host/data/pec/T1.csv"),
+    ],
+)
+def test_root_like_mapped_folders_work(root, expected):
+    pairs = parse_uri_map(f"smb://s={root}")
+    assert local_path("smb://s/pec/T1.csv", pairs) == expected
+    with pytest.raises(ValueError, match="mapped folder"):
+        local_path("smb://s/%2e%2e/etc/passwd", pairs)
+
+
 def test_dot_segments_and_dotted_names_stay_inside():
     pairs = parse_uri_map("smb://s/pec=/mnt/pec")
     assert local_path("smb://s/pec/./a//T1.csv", pairs) == "/mnt/pec/a/T1.csv"

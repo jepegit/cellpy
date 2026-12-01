@@ -19,7 +19,9 @@ Branch: `1222-uri-map-for-source-files`. Design recorded in
   `batch.source.pages_from_records` open the mapped names; `ExternalLink.files`
   / `file_refs` keep the stored URIs. `_uri_is_path` also compares the mapped
   path, so the #1124 `update()` stat hint still matches.
-- Tests: `tests/test_uri_map.py` (26; 7 essential rows in the test registry).
+- Tests: `tests/test_uri_map.py` (32; 8 essential rows in the test registry).
+- Bugbot (PR #1232): containment compares normalized path segments instead
+  of a `normpath` string prefix, so mapped roots `/` and `.` work.
 - Security review (PR #1232): `local_path` refuses `..` segments after
   percent-decoding (plain, `%2e%2e`, double-encoded, backslash) and checks
   the normalized result stays under the mapped root.

@@ -293,6 +293,7 @@ current issue**. `/iflow-doctor` may audit the whole suite against this table.
 | tests/test_uri_map.py::test_parse_uri_map_orders_longest_prefix_first | yes | yes | metadata_sources.uri_map.parse_uri_map | #1222 | offline |
 | tests/test_uri_map.py::test_local_path | yes | yes | metadata_sources.uri_map.local_path | #1222 | offline, parametrized: segments, UNC, drive letters, ssh pass-through |
 | tests/test_uri_map.py::test_traversal_out_of_the_mapped_folder_is_refused | yes | yes | metadata_sources.uri_map._join_inside | #1222 | plain, %2e%2e, double-encoded, backslash `..`; security review |
+| tests/test_uri_map.py::test_root_like_mapped_folders_work | yes | yes | metadata_sources.uri_map._join_inside containment | #1222 | roots `/`, `.`, `C:/`, `../data`, ssh; traversal still refused |
 | tests/test_uri_map.py::test_unmapped_unsupported_scheme_names_the_setting | yes | yes | metadata_sources.uri_map.local_path | #1222 | error names CELLPY_URI_MAP |
 | tests/test_uri_map.py::test_env_wins_over_config | yes | yes | metadata_sources.uri_map.configured_uri_map | #1222 | env vs config.paths.uri_map |
 | tests/test_uri_map.py::test_get_from_source_opens_the_mapped_path_and_keeps_the_stored_uri | yes | yes | cellreader._resolve_from_source / _uri_is_path | #1222 | loads testdata pec.csv via smb:// URI, then update() |
