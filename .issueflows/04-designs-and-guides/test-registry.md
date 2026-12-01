@@ -292,11 +292,12 @@ current issue**. `/iflow-doctor` may audit the whole suite against this table.
 | tests/test_source_file_hints.py (other 6) | no | | mtime-only, bad mtime, force, save/load, re-fetch, batch refresh | #1124 | uses testdata .res |
 | tests/test_uri_map.py::test_parse_uri_map_orders_longest_prefix_first | yes | yes | metadata_sources.uri_map.parse_uri_map | #1222 | offline |
 | tests/test_uri_map.py::test_local_path | yes | yes | metadata_sources.uri_map.local_path | #1222 | offline, parametrized: segments, UNC, drive letters, ssh pass-through |
+| tests/test_uri_map.py::test_traversal_out_of_the_mapped_folder_is_refused | yes | yes | metadata_sources.uri_map._join_inside | #1222 | plain, %2e%2e, double-encoded, backslash `..`; security review |
 | tests/test_uri_map.py::test_unmapped_unsupported_scheme_names_the_setting | yes | yes | metadata_sources.uri_map.local_path | #1222 | error names CELLPY_URI_MAP |
 | tests/test_uri_map.py::test_env_wins_over_config | yes | yes | metadata_sources.uri_map.configured_uri_map | #1222 | env vs config.paths.uri_map |
 | tests/test_uri_map.py::test_get_from_source_opens_the_mapped_path_and_keeps_the_stored_uri | yes | yes | cellreader._resolve_from_source / _uri_is_path | #1222 | loads testdata pec.csv via smb:// URI, then update() |
 | tests/test_uri_map.py::test_batch_pages_get_local_names_and_links_keep_stored_uris | yes | yes | batch.source.pages_from_records | #1222 | offline |
-| tests/test_uri_map.py (other 3) | no | | bad entries, file://, unmapped get error | #1222 | |
+| tests/test_uri_map.py (other 4) | no | | bad entries, dot segments, file://, unmapped get error | #1222 | |
 | tests/test_docstring_sections.py::test_docstrings_use_plural_examples_section | yes | yes | docstring `Examples:` titles under `src/cellpy` (griffe parses only the plural) | #1128 | stdlib `ast` scan, <1 s; stops the API-docs blockquote regression |
 | tests/test_neware_nda_two_stage.py::test_raw_units_follow_fastnda_column_suffixes | yes | yes | neware_nda.get_raw_units | #1149 | suffix contract, no file |
 | tests/test_neware_nda_two_stage.py::test_charge_and_discharge_unit_suffixes_must_agree | yes | yes | neware_nda.units_from_fastnda_columns | #1149 | ValueError on disagree |

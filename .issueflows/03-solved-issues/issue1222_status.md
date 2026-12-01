@@ -19,7 +19,13 @@ Branch: `1222-uri-map-for-source-files`. Design recorded in
   `batch.source.pages_from_records` open the mapped names; `ExternalLink.files`
   / `file_refs` keep the stored URIs. `_uri_is_path` also compares the mapped
   path, so the #1124 `update()` stat hint still matches.
-- Tests: `tests/test_uri_map.py` (18; 6 essential rows in the test registry).
+- Tests: `tests/test_uri_map.py` (26; 7 essential rows in the test registry).
+- Security review (PR #1232): `local_path` refuses `..` segments after
+  percent-decoding (plain, `%2e%2e`, double-encoded, backslash) and checks
+  the normalized result stays under the mapped root.
+- CI "benchmark compare (ubuntu / uv)" failure on e30e68b7: `apt-get install
+  mdbtools` timed out against the Ubuntu mirror before any cellpy code ran
+  (network flake; the other PR's run minutes later passed).
 - Docs: `docs/guides/metadata_sources.md` ("Files on a lab share"),
   `docs/agents/index.md`, `AGENTS.md`. Changelog via commit trailers.
 

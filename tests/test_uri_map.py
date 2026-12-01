@@ -96,6 +96,31 @@ def test_local_path(uri, expected):
     assert local_path(uri, pairs) == expected
 
 
+@pytest.mark.essential
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "smb://s/pec/../../etc/passwd",
+        "smb://s/pec/sub/../../x",
+        "smb://s/pec/%2e%2e/%2e%2e/etc/passwd",
+        "smb://s/pec/%2E%2E/x",
+        "smb://s/pec/%252e%252e/x",  # double-encoded
+        "smb://s/pec\\..\\..\\x",
+        "smb://s/pec/..",
+    ],
+)
+def test_traversal_out_of_the_mapped_folder_is_refused(uri):
+    pairs = parse_uri_map("smb://s/pec=/mnt/pec")
+    with pytest.raises(ValueError, match="mapped folder"):
+        local_path(uri, pairs)
+
+
+def test_dot_segments_and_dotted_names_stay_inside():
+    pairs = parse_uri_map("smb://s/pec=/mnt/pec")
+    assert local_path("smb://s/pec/./a//T1.csv", pairs) == "/mnt/pec/a/T1.csv"
+    assert local_path("smb://s/pec/..hidden/T1..csv", pairs) == "/mnt/pec/..hidden/T1..csv"
+
+
 def test_file_uri_becomes_its_path():
     assert pathlib.Path(local_path("file:///tmp/data/T1.csv", [])) == pathlib.Path("/tmp/data/T1.csv")
 

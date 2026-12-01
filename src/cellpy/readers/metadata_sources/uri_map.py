@@ -14,6 +14,7 @@ The environment variable wins.
 from __future__ import annotations
 
 import os
+import posixpath
 from urllib.parse import unquote, urlsplit
 from urllib.request import url2pathname
 
@@ -62,6 +63,26 @@ def _matches(uri: str, prefix: str) -> bool:
     return len(uri) == len(prefix) or prefix[-1] in _SEPARATORS or uri[len(prefix)] in _SEPARATORS
 
 
+def _join_inside(root: str, remainder: str, uri: str) -> str:
+    """``root`` + the decoded ``remainder``, refusing anything that leaves ``root``.
+
+    A stored URI comes from a shared database, so ``..`` (plain, ``%2e%2e``
+    or double-encoded) must not walk out of the mapped folder.
+    """
+    rest = unquote(remainder).replace("\\", "/").strip("/")
+    segments = [seg for seg in rest.split("/") if seg not in ("", ".")]
+    if any(".." in (seg, unquote(seg)) for seg in segments):
+        raise ValueError(f"Refusing {uri!r}: '..' segments would leave the mapped folder {root!r}")
+    if not segments:
+        return root
+    base = root.rstrip(_SEPARATORS)
+    joined = f"{base}/{'/'.join(segments)}"
+    norm_root = posixpath.normpath(base.replace("\\", "/"))
+    if not posixpath.normpath(joined.replace("\\", "/")).startswith(norm_root.rstrip("/") + "/"):
+        raise ValueError(f"Refusing {uri!r}: it maps outside the mapped folder {root!r}")
+    return joined
+
+
 def local_path(uri, uri_map: list[tuple[str, str]] | None = None) -> str:
     """The name cellpy opens for a stored `FileRef.uri`.
 
@@ -71,15 +92,15 @@ def local_path(uri, uri_map: list[tuple[str, str]] | None = None) -> str:
     remote schemes cellpy reads (ssh, sftp, scp) pass through unchanged.
 
     Raises:
-        ValueError: an unmapped URI whose scheme cellpy cannot open; the
-            message names the setting to add it to.
+        ValueError: a mapped URI with a ``..`` segment (decoded or not),
+            which would leave the mapped folder; or an unmapped URI whose
+            scheme cellpy cannot open (the message names the setting).
     """
     text = str(uri)
     pairs = configured_uri_map() if uri_map is None else uri_map
     for prefix, local in pairs:
         if _matches(text, prefix):
-            rest = unquote(text[len(prefix) :]).replace("\\", "/").strip("/")
-            return f"{local.rstrip(_SEPARATORS)}/{rest}" if rest else local
+            return _join_inside(local, text[len(prefix) :], text)
     scheme = urlsplit(text).scheme.lower()
     if scheme == "file":
         return url2pathname(urlsplit(text).path)

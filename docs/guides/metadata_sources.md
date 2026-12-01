@@ -233,7 +233,9 @@ uri_map = "smb://lab-share/pec=/Volumes/pec"
 
 Pairs are separated by `;`, prefix and local folder by the first `=`. The
 longest matching prefix wins, and it must match whole path segments
-(`smb://lab-share/pec` does not match `smb://lab-share/pec2/...`). The
+(`smb://lab-share/pec` does not match `smb://lab-share/pec2/...`). A mapped
+URI with a `..` segment (also when percent-encoded as `%2e%2e`) is refused
+with a `ValueError`, so a record cannot point outside the mapped folder. The
 environment variable wins over `cellpy.toml`. Unmapped `file://` URIs become
 their path; plain paths and `ssh://` / `sftp://` / `scp://` URIs are opened as
 they are. Any other unmapped scheme (`smb://`, `http://`) raises a `ValueError`
