@@ -139,6 +139,44 @@ the poll with `stopped_by="error"` unless `raise_errors=True`. Persisting
 refreshed cells to `.cellpy` is left to the caller (`c.save`); not folded
 into `refresh`.
 
+## `CellpyCell.append_raw()` (#1226)
+
+A *new* raw file for the same test (next PEC export, resumed Arbin run),
+not a grown one. Reads only files not yet in `data.raw_data_files`.
+
+- **Recorded = same name, size and mtime.** Same name and full path with
+  other stats raises `ValueError` (the history changed; rebuild, or
+  `update()` for a growing last file). Same name in another folder is a new
+  file.
+- **Offsets** are the multi-file `from_raw` ones (`_shift_continuation_raw`
+  + `_continuation_time_shift`, shared with `_append`): data points and
+  cycles continue from the cell's max, test time shifts by the start-time
+  difference. `start_datetime` coming back from a cellpy-file as an ISO
+  string is parsed.
+- **Row builder follows the base.** A base with `epoch_time_utc` came from
+  a single-file harmonized load, so the new rows come from
+  `harmonize(parse())` too; otherwise loader frame + `raw_to_native`, as
+  in a multi-file `from_raw`. Column sets must then match (else
+  `ValueError`). Base int columns are widened when the new rows need float
+  (as `pd.concat` would) before `_align_dtypes`, which would otherwise
+  truncate.
+- **Steps / summary** via `_update_from_raw_rows` with
+  `partition_col=datapoint_num`: the offset rows always start past the
+  base, so core does a gap-append (no `source_datapoint_num` overlap
+  trimming across files). Summary column order is kept.
+- **Oracle:** `cellpy.get([f1..fN])` + `append_raw(fN+1)` ==
+  `cellpy.get([f1..fN+1])` (raw / steps / summary, exact). From a
+  single-file base, steps and summary are equal and raw carries the three
+  harmonized extras.
+- Alternatives rejected for this slice: streaming raw into
+  `raw.parquet` row groups (the in-memory `Data` still holds the full raw,
+  so it needs a lazy-raw design first), and a `mode="campaign"` flag (that is
+  `c.merge(cellpy.get(new), mode="campaign")` already, reading only the new
+  file).
+
+The multi-file `from_raw` loop now collects the offset frames and calls
+`pd.concat` once (was one concat per file, re-copying the merged frame).
+
 ## Link
 
 Design §3 in `cellpy-design-and-development/active/cellpy2-live-incremental-design.md`.
