@@ -228,6 +228,12 @@ Useful methods on `CellpyCell` (non-exhaustive):
   (a differing or missing value falls back to the stat; `force=True`
   always reloads). Re-run `c.fetch_meta(...)` or `batch.from_source(...)`
   to pick up fresher values from the source.
+  Stored share URIs (`smb://lab-share/pec/T1.csv`) are mapped to this
+  machine's mount by `CELLPY_URI_MAP="smb://lab-share/pec=/mnt/pec;..."`
+  (or `config.paths.uri_map`; env wins; longest prefix, whole segments).
+  The mapped path is opened; `external_links[source].files` keeps the stored
+  URI. An unmapped unsupported scheme raises `ValueError` naming the setting.
+  Helper: `metadata_sources.local_path(uri)`.
 - `save` / `to_csv` / Excel helpers — persist for the user's workflow
 
 Deeper shape docs: [Data structure](../fundamentals/data_structure.md).

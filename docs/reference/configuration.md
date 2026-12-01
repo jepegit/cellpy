@@ -31,6 +31,7 @@ Paths used in cellpy.
 | `instrumentdir` | `Path` | `<current directory>` |
 | `db_filename` | `str` | `cellpy_db.xlsx` |
 | `env_file` | `Path` | `<home>/.env_cellpy` |
+| `uri_map` | `str` | `""` |
 
 
 ## file_names

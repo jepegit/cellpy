@@ -67,6 +67,7 @@ class PathsClass(CellPyConfig):
     instrumentdir: Union[Path, str] = wdir
     db_filename: str = "cellpy_db.xlsx"  # used for simple excel db reader
     env_file: Union[Path, str] = user_dir / ".env_cellpy"
+    uri_map: str = ""  # metadata-source URI prefix map (#1222)
 
     @property
     def rawdatadir(self) -> OtherPath:
