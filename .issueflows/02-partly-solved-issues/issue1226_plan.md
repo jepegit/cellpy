@@ -31,3 +31,23 @@ the quadratic concat. Out-of-core work is left for later.
   `c.merge(cellpy.get(new), mode="campaign")`).
 - Grown *earlier* file / grown last file in a multi-file cell (currently
   `ValueError`; `update()` still does a full reload for multi-file cells).
+
+# Second slice — bounded-memory build / append
+
+1. `cellpy.readers.streaming.build_cellpy_file(files, path, mode=...)`: fold
+   each file with `append_raw` (continuation) or `merge(get(f),
+   mode="campaign")`, spool the new raw rows to parquet parts, shrink
+   `data.raw` to the rows core still reads (last row per
+   `(test_id, cycle, step)` run + last cycle), stream `raw.parquet` into the
+   zip via a new `v9.save(raw_writer=...)`.
+2. `append_to_cellpy_file(path, files, mode=...)`: load with
+   `load_raw=False`, copy the stored raw row group by row group while
+   building the kept rows, fold only unrecorded files, save atomically.
+3. `load_raw=False` on `cellpy.get` / `CellpyCell.load` / `v9.load` (raw-less
+   cell; `save` copies the raw member).
+4. Tests (`tests/test_streaming_build.py`, essential) against the in-memory
+   paths, plus `benchmarks/streaming_build_rss.py` for peak RSS.
+5. Docs: agents index, AGENTS.md, PEC example, HISTORY, design note.
+
+Not in this slice: lazy `Data.raw`, connectors/BatBase switch-over, single-file
+footprint, `max_raw_files_to_merge` default.

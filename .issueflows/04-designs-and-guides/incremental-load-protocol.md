@@ -177,6 +177,45 @@ not a grown one. Reads only files not yet in `data.raw_data_files`.
 The multi-file `from_raw` loop now collects the offset frames and calls
 `pd.concat` once (was one concat per file, re-copying the merged frame).
 
+## Bounded-memory build / append (`cellpy.readers.streaming`, #1226)
+
+`build_cellpy_file(files, path, mode=...)` / `append_to_cellpy_file(path,
+files, mode=...)`. No lazy `Data.raw`: the cell stays an ordinary in-memory
+cell whose raw frame is *reduced*.
+
+- **Fold with the existing paths.** Continuation = `append_raw([f])`;
+  campaign = `merge(cellpy.get(f), mode="campaign")`. Parity with those is
+  the contract (tests compare after a save/load round trip).
+- **Spool after each file.** Rows past the kept prefix go to a parquet part
+  file; `data.raw` shrinks to the *kept rows*: the last row of every
+  `(test_id, cycle_num, step_num)` run, plus (continuation) the whole last
+  cycle. That is all core reads from raw outside the rebuilt tail:
+  `make_summary` selects the cycle-end data points (`datapoint_num_last` of
+  each cycle's last step), `LastIRExtractor` takes the last row per
+  `(test, cycle, step)` group, and `update_data`'s gap-append may rebuild
+  the trailing step from its first data point (inside the last cycle). So
+  `update_core_data` on the reduced raw rebuilds the full summary exactly.
+- **Guard.** The kept prefix must survive the fold unchanged (checked on
+  `datapoint_num`); `update_data` overlap trimming or a reorder raises
+  `RuntimeError` instead of writing a wrong file.
+- **Assembly.** `v9.save(raw_writer=...)` streams `raw.parquet` into the
+  zip member (`ZipFile.open(..., "w", force_zip64=True)`); parts are read
+  back in row groups and cast to `pa.unify_schemas(promote_options=
+  "permissive")` (int → float as `pd.concat` would).
+- **Append to an existing file** loads it with `load_raw=False` and copies
+  the stored raw row group by row group (the zip member is `ZIP_STORED`, so
+  seeks are cheap) while building the kept rows, then folds the new files.
+- **`load_raw=False`** (v9 only): zero-row raw with the stored columns;
+  `data._raw_source` makes `save` copy the raw member byte for byte. HDF5
+  save of such a cell raises.
+- Measured (`benchmarks/streaming_build_rss.py`, 36 synthetic Neware files,
+  3.3 M rows): peak RSS 526 MiB streaming vs 2072 MiB in memory
+  (continuation), 484 vs 1578 MiB (campaign); single file 370 MiB.
+- Not done: a lazily loaded `Data.raw`; `max_raw_files_to_merge` default
+  (streaming ignores it); single-file `pec_csv` footprint; the grown *last*
+  file of a multi-file cell; `step_kwargs` / `summary_kwargs` in
+  continuation mode (append path does not take them; raises).
+
 ## Link
 
 Design §3 in `cellpy-design-and-development/active/cellpy2-live-incremental-design.md`.

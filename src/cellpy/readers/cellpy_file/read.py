@@ -385,6 +385,7 @@ def load(
     accept_old: bool = False,
     selector=None,
     parent_level: str | None = None,
+    load_raw: bool = True,
 ) -> LoadResult:
     """Load a cellpy-file and return populated ``Data`` with explicit limits.
 
@@ -392,6 +393,7 @@ def load(
     Default ``accept_old=False`` freezes pre-v8: raises ``WrongFileVersion``
     naming ``cellpy convert`` on 1.x. Pass ``accept_old=True`` to load
     legacy vintages (escape hatch used by ``cli_api.convert``).
+    ``load_raw=False`` (v9 only) skips the raw frame; see ``v9.load``.
     """
     from cellpy.readers.cellpy_file import legacy_read
     from cellpy.readers.cellpy_file import v9 as cellpy_file_v9
@@ -411,7 +413,9 @@ def load(
     # v9 zip-of-parquet (sniff magic; extension is only a hint)
     if cellpy_file_v9.is_zip_cellpy(filename):
         logging.debug(f"Loading v9 zip cellpy-file: {filename}")
-        return cellpy_file_v9.load(filename, selector=selector)
+        return cellpy_file_v9.load(filename, selector=selector, load_raw=load_raw)
+    if not load_raw:
+        raise ValueError(f"load_raw=False needs a v9 .cellpy file; {filename} is HDF5")
 
     # From here on the file is HDF5 (v4-v8), which needs PyTables (#570).
     require_hdf5_support(f"loading the HDF5 cellpy-file {filename}")

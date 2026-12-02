@@ -136,6 +136,23 @@ config.reader.max_raw_files_to_merge = 50  # or whatever you need
 
 ```
 
+A multi-file `cellpy.get()` keeps every raw row in memory, which does not scale
+to a cell with dozens of large exports. To build (or later grow) a `.cellpy` file
+from many files in bounded memory, use the streaming builder instead. It has no
+file-count limit:
+
+```python
+from cellpy.readers.streaming import build_cellpy_file, append_to_cellpy_file
+
+build_cellpy_file(files, "my_cell.cellpy", instrument="pec_csv", mass=1.0)
+# later, when new exports arrive (only unrecorded files are read):
+append_to_cellpy_file("my_cell.cellpy", sorted(raw_dir.glob("Test*.csv")))
+c = cellpy.get("my_cell.cellpy", load_raw=False)  # steps / summary only
+```
+
+Pass `mode="campaign"` if every file is a separate test (each gets its own
+`test_id`).
+
 Multiple files can be loaded at once by passing a list of file paths to `cellpy.get()`. The files are sorted by the test number extracted from the file name.
 
 
