@@ -1540,7 +1540,8 @@ class CellpyCell:
             raise ValueError(
                 f"Too many files to merge (max allowed is {max_raw_files_to_merge})"
                 f" - could be a bug in the code (please report if you know you have"
-                f" less than {max_raw_files_to_merge} files)"
+                f" less than {max_raw_files_to_merge} files). For many files, write a"
+                f" .cellpy file with cellpy.readers.streaming.build_cellpy_file instead"
             )
 
         logging.debug("start iterating through file(s)")
@@ -1809,6 +1810,7 @@ class CellpyCell:
         return_cls=True,
         accept_old=False,
         selector=None,
+        load_raw=True,
         **kwargs,
     ):
         """Loads a cellpy file.
@@ -1823,6 +1825,10 @@ class CellpyCell:
                 ``True`` only as an escape (tests / advanced use). Prefer
                 rewriting with ``cellpy convert`` instead.
             selector (dict): Experimental feature - select specific ranges of data.
+            load_raw (bool): ``False`` reads only steps, summary and metadata
+                from a v9 file (``data.raw`` has the columns but no rows), so a
+                large cell opens in bounded memory. Methods that need raw rows
+                will not work; ``save`` copies the raw member from this file.
 
         Returns:
             cellpy.CellpyCell class if return_cls is True
@@ -1846,6 +1852,7 @@ class CellpyCell:
             accept_old=accept_old,
             selector=selector,
             parent_level=parent_level,
+            load_raw=load_raw,
         )
         data = result.data
         limits = result
@@ -2000,6 +2007,8 @@ class CellpyCell:
         logging.debug(f"trying to save to file: {outfile_all} (format={fmt})")
         # The writers stage into a temp file and replace the destination only on
         # success, so a failure here leaves any existing file untouched (#845).
+        if fmt == "hdf5" and getattr(my_data, "_raw_source", None) and not my_data.has_data:
+            raise ValueError("a cell loaded with load_raw=False can only be saved as v9 .cellpy")
         try:
             if fmt == "hdf5":
                 data_to_write = my_data
@@ -2351,6 +2360,11 @@ class CellpyCell:
             file_names = [file_names]
         if not self.native_schema:
             raise ValueError("append_raw needs a native-schema cell (the cellpy 2 default)")
+        if getattr(self.data, "_raw_source", None) and not self.data.has_data:
+            raise ValueError(
+                "this cell was loaded with load_raw=False; use "
+                "cellpy.readers.streaming.append_to_cellpy_file to append to its file"
+            )
         new_files = [f for f in file_names if not self._raw_file_recorded(f)]
         if not new_files:
             logging.info("append_raw: every file is already part of this cell")

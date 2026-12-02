@@ -221,6 +221,15 @@ current issue**. `/iflow-doctor` may audit the whole suite against this table.
 | tests/test_append_raw.py::test_append_raw_onto_single_file_cell | yes | yes | CellpyCell._continuation_raw (harmonized base) | #1226 | steps/summary == full build; raw keeps harmonized extras |
 | tests/test_append_raw.py::test_append_raw_rejects_changed_recorded_file | yes | yes | CellpyCell._raw_file_recorded | #1226 | ValueError |
 | tests/test_append_raw.py::test_append_raw_rejects_legacy_cell | yes | yes | CellpyCell.append_raw | #1226 | native schema only |
+| tests/test_streaming_build.py::test_build_continuation_matches_append_raw | yes | yes | streaming.build_cellpy_file (continuation) | #1226 | == get(f1)+append_raw(rest); PEC, Neware split mid-step, Arbin (mdbtools) |
+| tests/test_streaming_build.py::test_build_continuation_steps_and_summary_match_multi_file_get | yes | yes | streaming.build_cellpy_file | #1226 | steps (key-sorted) / summary == get([...]) values |
+| tests/test_streaming_build.py::test_build_campaign_matches_merge | yes | yes | streaming.build_cellpy_file (campaign) | #1226 | == merge(get(f), mode="campaign") per file |
+| tests/test_streaming_build.py::test_append_to_cellpy_file_reads_only_new_files | yes | yes | streaming.append_to_cellpy_file | #1226 | loader spy; no-op leaves file untouched |
+| tests/test_streaming_build.py::test_append_to_cellpy_file_campaign_to_new_path | yes | yes | streaming.append_to_cellpy_file (campaign, out=) | #1226 | == campaign build; source unchanged |
+| tests/test_streaming_build.py::test_append_to_cellpy_file_rejects_changed_recorded_file | yes | yes | streaming.append_to_cellpy_file | #1226 | ValueError |
+| tests/test_streaming_build.py::test_load_raw_false_reads_frames_but_not_raw_rows | yes | yes | v9.load(load_raw=False) + save | #1226 | 0 raw rows; save copies raw member; HDF5 save raises |
+| tests/test_streaming_build.py::test_build_keeps_raw_in_memory_bounded | yes | yes | streaming._RawSpool | #1226 | 12 files: held rows < 1.25 x one file; == in-memory |
+| tests/test_streaming_build.py::test_build_refuses_existing_target_and_bad_arguments | yes | yes | streaming.build_cellpy_file | #1226 | FileExistsError / bad mode / step_kwargs |
 | tests/test_live_poll.py::test_poll_updates_on_growth_and_stops_at_max_polls | yes | yes | utils.live.poll | #781 | fake clock grows file; result == full load |
 | tests/test_live_poll.py::test_poll_from_path_fires_on_update_for_the_initial_load | yes | yes | utils.live.poll (path input) | #781 | |
 | tests/test_live_poll.py::test_poll_stops_on_until | yes | yes | utils.live._should_stop | #781 | |

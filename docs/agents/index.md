@@ -202,6 +202,24 @@ Useful methods on `CellpyCell` (non-exhaustive):
   (atomic). A recorded file that changed on disk raises `ValueError`
   (rebuild, or `update()` if it is the last, still-growing file). For a
   *different* test use `c.merge(cellpy.get(new_file), mode="campaign")`.
+- Many raw files for one cell (e.g. ~90 PEC exports, several GiB): build or
+  grow the `.cellpy` file without holding the merged raw in memory.
+  `from cellpy.readers.streaming import build_cellpy_file, append_to_cellpy_file`,
+  then `build_cellpy_file(files, "cell.cellpy", instrument="pec_csv", mass=...)`.
+  `mode="continuation"` (default) treats the files as one resumed test
+  (same frames as `cellpy.get(files[0])` + `append_raw(files[1:])`);
+  `mode="campaign"` makes each file its own test (as
+  `merge(cellpy.get(f), mode="campaign")`). New raw rows are spooled to disk
+  after each file, so peak memory follows the largest single file;
+  `config.reader.max_raw_files_to_merge` does not apply. Pass
+  `overwrite=True` to rebuild. `append_to_cellpy_file("cell.cellpy", files)`
+  adds only files not recorded in it (returns their names, `[]` = nothing
+  written) and copies the stored raw row group by row group.
+- `cellpy.get("cell.cellpy", load_raw=False)` opens a v9 file with steps,
+  summary and metadata only (`c.data.raw` has the columns but no rows), for
+  plotting or reading summaries of a big cell. Methods that need raw rows
+  (`get_cap`, `make_step_table`, …) will not work; `c.save()` copies the raw
+  member from the source file, so metadata edits can be saved.
 - `fetch_meta(source, key=None, kind="cell_name", apply=True, strict=False)`
   — pull cell/test metadata (mass, area, nominal capacity, project, …) from
   an external source such as a lab database. `source` is a registered name

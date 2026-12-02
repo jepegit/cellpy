@@ -109,6 +109,15 @@ Quick facts:
   refreshes steps/summary from the new rows; matches `cellpy.get([f1, ...])`.
   Works after `cellpy.get(".cellpy")`; then `c.save(path)`. Returns appended
   names. A recorded file that changed raises `ValueError`.
+- Many raw files / big cell (bounded memory, #1226):
+  `from cellpy.readers.streaming import build_cellpy_file, append_to_cellpy_file`;
+  `build_cellpy_file(files, "cell.cellpy", instrument=..., mode="continuation")`
+  (`mode="campaign"` = one test per file, like `merge`) writes a v9 file without
+  holding the merged raw (peak ≈ largest file; no `max_raw_files_to_merge` cap);
+  `append_to_cellpy_file("cell.cellpy", files)` adds only unrecorded files and
+  copies the stored raw row group by row group. Open big files with
+  `cellpy.get(path, load_raw=False)` (steps/summary/meta; raw has 0 rows;
+  `save` copies the raw member).
 - External metadata (lab DB / BatBase): `c.fetch_meta("batbase", key=None,
   kind="cell_name")` pulls mass / area / nominal capacity / project onto the
   cell like a journal row and records `c.external_links["batbase"]`;

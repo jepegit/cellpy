@@ -4,6 +4,8 @@
 
 * `CellpyCell.append_raw(files)` adds new raw files to a cell, for example one loaded from a `.cellpy` file, without reloading the raw files already in it. Only the files not yet recorded on the cell are read. They continue the cell's data points, cycles, and test time, and the step table and summary are rebuilt from the first new row. The result matches `cellpy.get([f1, ..., fN])`. Multi-file `cellpy.get([...])` now joins the raw frames once instead of re-copying the merged frame for every file. Results are unchanged. (#1226)
 
+* `cellpy.readers.streaming.build_cellpy_file(files, path)` writes a v9 `.cellpy` file from many raw files without holding the merged raw data in memory, and `append_to_cellpy_file(path, files)` adds new raw files to an existing one the same way. After each file the new raw rows are written to disk, so peak memory stays near that of the largest single file rather than growing with the number of files. On 36 synthetic files (3.3 M rows), peak RSS was 0.53 GiB, against 2.0 GiB for the in-memory merge. Both functions take `mode="continuation"` (one test resumed across files) or `mode="campaign"` (one test per file), and give the same frames as `append_raw` and `merge(mode="campaign")`. `cellpy.get(path, load_raw=False)` opens a v9 file with only its steps, summary, and metadata; saving such a cell copies the raw data from the source file. (#1226)
+
 ## [2.1.6] - 2026-11-29
 
 * `checkup_readings` returns one named value per check-up quantity from a loaded cell: discharge and charge capacity in Ah, DC resistance in mOhm, and OCV in V, converted from the tester's units. A quantity that does not apply is left out. (#1221)

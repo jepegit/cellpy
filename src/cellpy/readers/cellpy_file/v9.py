@@ -14,9 +14,10 @@ from __future__ import annotations
 import io
 import json
 import logging
+import shutil
 import zipfile
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Mapping, Optional, Union
+from typing import IO, TYPE_CHECKING, Any, Callable, Mapping, Optional, Union
 
 from cellpy.exceptions import CorruptCellpyFile, WrongFileVersion
 from cellpy.readers import data_structures as ds
@@ -140,22 +141,46 @@ def _read_parquet_member(zf: zipfile.ZipFile, name: str):
     return _normalize_frame_nulls(frame)
 
 
+def _copy_raw_member(source: Path) -> Callable[[IO[bytes]], None]:
+    """``raw_writer`` that copies ``raw.parquet`` byte for byte from ``source``."""
+
+    def write(fh: IO[bytes]) -> None:
+        with zipfile.ZipFile(source, mode="r") as zf, zf.open(V9_RAW_PARQUET) as src:
+            shutil.copyfileobj(src, fh, 1 << 20)
+
+    return write
+
+
 def save(
     data: "Data",
     path: PathLike,
     *,
     cellpy_units: Optional[Mapping[str, Any]] = None,
+    raw_writer: Optional[Callable[[IO[bytes]], None]] = None,
 ) -> None:
     """Write ``Data`` as a v9 ``.cellpy`` zip (parquet tables + ``meta.json``).
 
     Frames are translated to native column names for storage. The in-memory
     ``data`` object is **not** mutated (work is done on copies).
+
+    ``raw_writer`` streams the ``raw.parquet`` member itself (native names)
+    instead of serializing ``data.raw``; the bounded-memory builder uses it
+    (#1226). A cell loaded with ``load_raw=False`` copies the raw member from
+    the file it was loaded from, so saving it keeps the raw data.
     """
     path = Path(path)
     had_test_id = _frames_had_test_id(data)
+    raw_source = getattr(data, "_raw_source", None)
+    if raw_writer is None and raw_source is not None and not data.has_data:
+        raw_writer = _copy_raw_member(Path(raw_source))
+    if raw_writer is not None:
+        had_test_id["raw"] = True
 
     scratch = ds.Data()
-    scratch.raw = data.raw.copy() if data.raw is not None else externals.pandas.DataFrame()
+    if raw_writer is not None or data.raw is None:
+        scratch.raw = externals.pandas.DataFrame()
+    else:
+        scratch.raw = data.raw.copy()
     scratch.steps = (
         data.steps.copy() if data.steps is not None else externals.pandas.DataFrame()
     )
@@ -205,7 +230,11 @@ def save(
                 json.dumps(meta_doc, indent=2, default=meta_archive._json_default),
                 compress_type=zipfile.ZIP_DEFLATED,
             )
-            zf.writestr(V9_RAW_PARQUET, _frame_to_parquet_bytes(scratch.raw))
+            if raw_writer is None:
+                zf.writestr(V9_RAW_PARQUET, _frame_to_parquet_bytes(scratch.raw))
+            else:
+                with zf.open(V9_RAW_PARQUET, mode="w", force_zip64=True) as fh:
+                    raw_writer(fh)
             zf.writestr(V9_STEPS_PARQUET, _frame_to_parquet_bytes(scratch.steps))
             zf.writestr(V9_SUMMARY_PARQUET, _frame_to_parquet_bytes(scratch.summary))
             if not fid_df.empty:
@@ -214,8 +243,26 @@ def save(
     _module_logger.debug("wrote v9 cellpy-file %s", path)
 
 
-def load(filename: PathLike, *, selector=None) -> LoadResult:
-    """Load a v9 ``.cellpy`` zip into a legacy-named ``Data`` object."""
+def _empty_raw_member(zf: zipfile.ZipFile):
+    """Zero-row raw frame with the stored columns and dtypes (footer read only)."""
+    import pyarrow.parquet as pq
+
+    try:
+        with zf.open(V9_RAW_PARQUET) as fh:
+            schema = pq.read_schema(fh)
+    except KeyError as e:
+        raise CorruptCellpyFile(f"missing zip member {V9_RAW_PARQUET!r}") from e
+    return schema.empty_table().to_pandas()
+
+
+def load(filename: PathLike, *, selector=None, load_raw: bool = True) -> LoadResult:
+    """Load a v9 ``.cellpy`` zip into a legacy-named ``Data`` object.
+
+    With ``load_raw=False`` the raw frame is left empty (zero rows, stored
+    columns) and only steps / summary / metadata are read, so a large cell opens
+    in bounded memory. ``data._raw_source`` remembers the file so a later
+    ``save`` copies its raw member.
+    """
     del selector  # max_cycle selection not implemented for v9 yet
     path = Path(filename)
     if not path.is_file():
@@ -236,7 +283,11 @@ def load(filename: PathLike, *, selector=None) -> LoadResult:
             )
 
         data = ds.Data()
-        data.raw = _read_parquet_member(zf, V9_RAW_PARQUET)
+        if load_raw:
+            data.raw = _read_parquet_member(zf, V9_RAW_PARQUET)
+        else:
+            data.raw = _empty_raw_member(zf)
+            data._raw_source = str(path)
         data.steps = _read_parquet_member(zf, V9_STEPS_PARQUET)
         data.summary = _read_parquet_member(zf, V9_SUMMARY_PARQUET)
 
