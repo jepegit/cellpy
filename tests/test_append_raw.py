@@ -15,6 +15,7 @@ import pandas as pd
 import pytest
 
 import cellpy
+import cellpy.config as config
 from cellpy.readers import cellreader
 from cellpy.readers.instruments import pec_csv
 
@@ -149,6 +150,17 @@ def test_append_raw_rejects_changed_recorded_file(tmp_path):
 
     with pytest.raises(ValueError, match="changed on disk"):
         cell.append_raw(files)
+
+
+def test_in_memory_merge_limit_points_to_streaming(monkeypatch):
+    monkeypatch.setattr(config.reader, "max_raw_files_to_merge", 1)
+
+    with pytest.raises(ValueError, match="build_cellpy_file"):
+        cellpy.get(PEC_FILES[:2], **KWARGS)
+
+    cell = cellpy.get(PEC_FILES[0], **KWARGS)
+    with pytest.raises(ValueError, match="append_to_cellpy_file"):
+        cell.append_raw(PEC_FILES[1:])
 
 
 def test_append_raw_rejects_legacy_cell():
