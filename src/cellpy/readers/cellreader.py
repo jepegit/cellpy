@@ -1538,10 +1538,10 @@ class CellpyCell:
         if len(self.file_names) > max_raw_files_to_merge:
             logging.debug("ERROR? Too many files to merge")
             raise ValueError(
-                f"Too many files to merge (max allowed is {max_raw_files_to_merge})"
-                f" - could be a bug in the code (please report if you know you have"
-                f" less than {max_raw_files_to_merge} files). For many files, write a"
-                f" .cellpy file with cellpy.readers.streaming.build_cellpy_file instead"
+                f"Too many raw files to merge in memory ({len(self.file_names)}; max allowed is"
+                f" {max_raw_files_to_merge}, see config.reader.max_raw_files_to_merge). For many"
+                f" files, write a .cellpy file with cellpy.readers.streaming.build_cellpy_file"
+                f" instead (bounded memory, no file limit)"
             )
 
         logging.debug("start iterating through file(s)")
@@ -2335,7 +2335,8 @@ class CellpyCell:
                 recorded on this cell (same name, size and mtime) are skipped,
                 so the full, growing file list can be passed every time.
                 ``config.reader.max_raw_files_to_merge`` caps the *new* files
-                per call, not the cell's total.
+                per call, not the cell's total; for more, use
+                ``cellpy.readers.streaming.append_to_cellpy_file``.
             **loader_kwargs: forwarded to ``set_instrument`` when the loader
                 has to be recreated from the stored provenance (e.g.
                 ``model="UIO"``), as in `update`.
@@ -2346,8 +2347,9 @@ class CellpyCell:
         Raises:
             ValueError: if a recorded file changed on disk (rebuild the cell,
                 or use `update` when it is the last file and still growing),
-                if the new rows do not have the cell's raw columns, or if the
-                cell is not in the native schema.
+                if the new rows do not have the cell's raw columns, if the
+                cell is not in the native schema, or if there are more new
+                files than ``config.reader.max_raw_files_to_merge``.
 
         Examples:
             ```python
@@ -2371,8 +2373,10 @@ class CellpyCell:
             return []
         if len(new_files) > config.reader.max_raw_files_to_merge:
             raise ValueError(
-                f"Too many new files to append in one call ({len(new_files)}; "
-                f"max allowed is {config.reader.max_raw_files_to_merge})"
+                f"Too many new raw files to append in memory in one call ({len(new_files)}; max allowed is"
+                f" {config.reader.max_raw_files_to_merge}, see config.reader.max_raw_files_to_merge)."
+                f" For many files, append to the .cellpy file with"
+                f" cellpy.readers.streaming.append_to_cellpy_file instead (bounded memory, no file limit)"
             )
 
         self._ensure_loader_for_update(**loader_kwargs)
