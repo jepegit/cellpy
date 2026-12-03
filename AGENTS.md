@@ -196,6 +196,14 @@ specifically conda-forge install, `environment*.yml`, or scheduled CI conda
 jobs. That overrides the generic issue-flow "if conda is documented" block
 above. Detail: `.issueflows/04-designs-and-guides/this-project.md`.
 
+## Cursor Cloud
+
+Default branch is `master`. For Cursor Project agents, use the Project multi-repo
+env (primary `cellpy-core`, CreateAgent `base_branch=main`), then create the
+feature branch from `origin/master` here. Do not use architecture-plan–primary
+envs for pushes to this repo (org token 403). Placement detail lives in the
+Project store doc `docs/cloud-agent-placement.md`.
+
 ## Cursor Cloud specific instructions
 
 Environment is already provisioned on cloud VM startup: `uv` (on PATH via
