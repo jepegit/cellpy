@@ -4,6 +4,8 @@
 
 * Pin `cellpycore==0.2.7` (additive: `CellMeta.uuid`, `renumber_cycles` / `StepDirection`).
 
+* Conda env files (`environment.yml`, `environment_dev.yml`, `github_actions_environment.yml`) pin `cellpycore ==0.2.7`, matching `pyproject.toml`. conda-forge's latest build is still 0.2.6, so a conda solve fails until the cellpycore feedstock picks up 0.2.7.
+
 * A chunked PEC CSV read (`chunk_rows=n`) now picks the value it guesses the date format from the way pandas does for the whole file: it skips `"NaT"`, `"nan"` and empty strings, as well as missing values. Before, an export whose first `Real Time` or `Position Start Time` value was `"NaT"` was parsed date by date, so rows in another format later in the file got a date where the whole-file read gives NaT.
 
 * `build_cellpy_file(..., chunk_rows=n)` and `append_to_cellpy_file(..., chunk_rows=n)` read a PEC CSV export `n` rows at a time, so a big export never sits in memory whole. Chunks are cut where a cycle ends and folded in like continuation files, and the frames are the same as without `chunk_rows`. A first pass over the cycle and capacity columns gives every chunk the whole file's cycle-number shift and forgotten-reset threshold. On a 1.4 GiB export, peak RSS is 1.3 GiB at 200 000 rows, and 0.7 GiB with `passthrough_columns=[]`. Without chunks the same build needs about 11 GiB (7.6 times the file, as measured on a 362 MiB export), or 2.9 GiB core-only. Smaller chunks use less memory but take longer, and the `.cellpy` file is up to a tenth bigger. Only `pec_csv` supports it. A file with rows that have no cycle number, or with cycle numbers that go back, raises a `LoaderError` that says to read it without `chunk_rows`.
