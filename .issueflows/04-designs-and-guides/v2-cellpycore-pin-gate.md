@@ -12,11 +12,11 @@ legacy-bridge stripping of `test_id` on steps/summary and the legacy-schema
 `merge_data` story; releasing against `0.2.1` would have frozen the #507
 workaround.
 
-**Current pin (master).** `cellpycore==0.2.6` in `[project.dependencies]` /
-`uv.lock` (core #147 empty-tail no-op + #148 gap-append mid-step trim, on top
-of 0.2.5 `#143` cycle_mode unwrapping). Keep an exact `==` pin on every
-release commit; bump only via the F9 order (core release → cellpy re-pin →
-cellpy release).
+**Current pin (master).** `cellpycore==0.2.7` in `[project.dependencies]` /
+`uv.lock` (additive: `CellMeta.uuid`, `renumber_cycles` / `StepDirection`, on
+top of 0.2.6 core #147 empty-tail no-op + #148 gap-append mid-step trim). Keep
+an exact `==` pin on every release commit; bump only via the F9 order (core
+release → cellpy re-pin → cellpy release).
 
 **`v1.x` line.** Stays on the conservative `cellpycore==0.2.1` pin unless a
 fix demands a patch bump (`cellpy-v2-branching.md`).

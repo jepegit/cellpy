@@ -445,7 +445,7 @@ requires-dist = [
     { name = "cellpy-figure", marker = "extra == 'all'", specifier = "==0.1.0" },
     { name = "cellpy-figure", marker = "extra == 'batch'", specifier = "==0.1.0" },
     { name = "cellpy-figure", marker = "extra == 'plotting-mpl'", specifier = "==0.1.0" },
-    { name = "cellpycore", specifier = "==0.2.6" },
+    { name = "cellpycore", specifier = "==0.2.7" },
     { name = "charset-normalizer" },
     { name = "cookiecutter" },
     { name = "dateparser" },
@@ -546,16 +546,16 @@ wheels = [
 
 [[package]]
 name = "cellpycore"
-version = "0.2.6"
+version = "0.2.7"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pandas" },
     { name = "polars" },
     { name = "pyarrow" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a9/db/8f05e83f927d3ea0d002855068b434cf3cc26877ffb9cde388cc6373feae/cellpycore-0.2.6.tar.gz", hash = "sha256:e447cd8d7c0fb3ecff2a8220598c401bc472bb2c58f11962736dc48a6e66c33d", size = 889148, upload-time = "2026-09-08T17:23:19.702Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/aa/27/5b0774ec7606f1db14863689c42bd700234fe3f22f07beb9a9caa01d473f/cellpycore-0.2.7.tar.gz", hash = "sha256:42e2a8ab070bdad75568a42e979ed830576c8508f84fc151e25b03ec2e26714a", size = 924732, upload-time = "2026-12-03T16:38:13.508Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/9f/96/5aa2a78f6e30ba7db99cfbc9e8a93dfecf88191561bd2eb377cf63ac22d2/cellpycore-0.2.6-py3-none-any.whl", hash = "sha256:4fe693c061b21314117743edc31facc122c64814604a917715e90b23c81dbf14", size = 93461, upload-time = "2026-09-08T17:23:18.017Z" },
+    { url = "https://files.pythonhosted.org/packages/70/03/adbb89427e6260aa5b263977b59723f15d47801e83b177e4a70b2150be3e/cellpycore-0.2.7-py3-none-any.whl", hash = "sha256:f39128b8ee9ac655b115fe4bf435eb8be359762822cc98fd3ca80bd08f7569dc", size = 96024, upload-time = "2026-12-03T16:38:12.093Z" },
 ]
 
 [[package]]
