@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+* Loading one PEC CSV export needs much less memory. The `pec_csv` loader reads the file once instead of twice, no longer copies the frame between pandas and polars three times, and converts `hh:mm:ss.xxx` time columns without a Python call per row. The step table and summary get only the raw columns they read rather than a copy of the whole raw frame (all loaders). Frames are unchanged. On a 362 MiB export, peak RSS fell from 3.8 GiB to 2.7 GiB, and load time from 11 s to 6 s. The new `passthrough_columns` option (`cellpy.get(..., instrument="pec_csv", passthrough_columns=[])`) skips the columns cellpy does not map, so they are never parsed. Steps and summary stay the same. Peak RSS is then 0.9 GiB for the 362 MiB file and 2.9 GiB for a 1.4 GiB one. List names to keep a few of those columns.
+
 * A mass, electrode area, or volume of zero or less no longer stops a load with a `ZeroDivisionError` from pint. `get_converter_to_specific` logs a warning that names the value and where it came from and returns NaN, so the gravimetric (or areal, volumetric) columns are NaN and the absolute ones are kept. (#1223)
 
 * `CellpyCell.append_raw(files)` adds new raw files to a cell, for example one loaded from a `.cellpy` file, without reloading the raw files already in it. Only the files not yet recorded on the cell are read. They continue the cell's data points, cycles, and test time, and the step table and summary are rebuilt from the first new row. The result matches `cellpy.get([f1, ..., fN])`. Multi-file `cellpy.get([...])` now joins the raw frames once instead of re-copying the merged frame for every file. Results are unchanged. (#1226)

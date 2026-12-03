@@ -52,7 +52,12 @@
   `build_cellpy_file(..., mode="campaign")` and append to
   `append_to_cellpy_file`. Lives in the connectors repo.
 - Lazy `Data.raw` (load on first access) — only `load_raw=False` so far.
-- Single-file memory footprint (~9–12x CSV for `pec_csv`).
+- Single-file memory footprint (~9–12x CSV for `pec_csv`): Phase A done on
+  `cursor/pec-csv-footprint-phase-a-74d9` (one read, no pandas/polars
+  ping-pong, schema-only core copy, opt-in `passthrough_columns=[]`). 362 MiB
+  export: 3.8 → 2.7 GiB default, 0.9 GiB core-only; 1.4 GiB synthetic: 2.9 GiB
+  core-only (`benchmarks/pec_csv_rss.py`). Left: Phase B chunked single-file
+  spool, and connectors passing `passthrough_columns=[]` for big files.
 - `config.reader.max_raw_files_to_merge` default (20) for in-memory `get`:
   maintainer decision; the error now points at `build_cellpy_file`.
 - Multi-file `from_raw` raw columns (legacy loader + `to_native`) vs

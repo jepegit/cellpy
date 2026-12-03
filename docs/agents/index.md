@@ -215,6 +215,15 @@ Useful methods on `CellpyCell` (non-exhaustive):
   `overwrite=True` to rebuild. `append_to_cellpy_file("cell.cellpy", files)`
   adds only files not recorded in it (returns their names, `[]` = nothing
   written) and copies the stored raw row group by row group.
+- One big PEC export (wide commercial CSV, ~70 columns): pass
+  `passthrough_columns=[]` to `cellpy.get` / `build_cellpy_file` with
+  `instrument="pec_csv"` to keep only the core columns (V, I, capacities,
+  energies, times, cycle/step, IR). Steps and summary are unchanged; the
+  other columns are never parsed, and peak RSS drops to ~2–2.5× the file
+  size (default, all columns: ~7.5×). List names to keep a few extras
+  (`passthrough_columns=["temp_degc"]`, sanitised name or original header).
+  Pass the same value to `append_to_cellpy_file`, or the new rows' columns
+  will not match the file's.
 - `cellpy.get("cell.cellpy", load_raw=False)` opens a v9 file with steps,
   summary and metadata only (`c.data.raw` has the columns but no rows), for
   plotting or reading summaries of a big cell. Methods that need raw rows

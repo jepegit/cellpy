@@ -118,6 +118,9 @@ Quick facts:
   copies the stored raw row group by row group. Open big files with
   `cellpy.get(path, load_raw=False)` (steps/summary/meta; raw has 0 rows;
   `save` copies the raw member).
+- One huge PEC CSV: `passthrough_columns=[]` (with `instrument="pec_csv"`)
+  keeps only core raw columns; steps/summary unchanged, peak ≈ 2–2.5× file
+  (default ≈ 7.5×). A list keeps named extras. Same value for appends.
 - External metadata (lab DB / BatBase): `c.fetch_meta("batbase", key=None,
   kind="cell_name")` pulls mass / area / nominal capacity / project onto the
   cell like a journal row and records `c.external_links["batbase"]`;
