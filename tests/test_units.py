@@ -1,5 +1,6 @@
 # Legacy unit math tests; cross-boundary parity lives in test_unit_handling_stage0.py.
 import logging
+import math
 
 import pytest
 
@@ -243,3 +244,69 @@ def test_get_units_kwarg_does_not_leak(dataset):
     _update_meta(dataset, units={"charge": "kAh"})
     assert dataset.cellpy_units["charge"] == "kAh"
     assert cellreader.CellpyCell().cellpy_units["charge"] == "mAh"
+
+
+@pytest.mark.parametrize(
+    "attribute,mode,value",
+    [
+        ("mass", "gravimetric", 0.0),
+        ("mass", "gravimetric", -1.0),
+        ("active_electrode_area", "areal", 0.0),
+        ("volume", "volumetric", 0.0),
+    ],
+)
+def test_get_converter_to_specific_non_positive_scale(
+    dataset, caplog, attribute, mode, value
+):
+    # a metadata source can give mass 0 for a cell with no stored mass (#1223)
+    setattr(dataset.data, attribute, value)
+    with caplog.at_level(logging.WARNING):
+        c = dataset.get_converter_to_specific(mode=mode)
+    assert math.isnan(c)
+    assert f"{attribute} is {value}" in caplog.text
+    assert "from the cell metadata" in caplog.text
+
+
+def test_get_converter_to_specific_non_positive_value(dataset, caplog):
+    with caplog.at_level(logging.WARNING):
+        c = dataset.get_converter_to_specific(value=0.0, mode="gravimetric")
+    assert math.isnan(c)
+    assert "mass is 0.0 (given as value)" in caplog.text
+
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        c = dataset.get_converter_to_specific(value="0 mg", mode="gravimetric")
+    assert math.isnan(c)
+    assert "given as value" in caplog.text
+
+
+def test_get_converter_to_specific_positive_scale_does_not_warn(dataset, caplog):
+    with caplog.at_level(logging.WARNING):
+        for mode in ["gravimetric", "areal", "absolute"]:
+            assert dataset.get_converter_to_specific(mode=mode) > 0
+    assert "will be NaN" not in caplog.text
+
+
+def test_make_summary_with_zero_mass(dataset, caplog):
+    # used to end in a ZeroDivisionError from pint (#1223)
+    hdr_summary = get_headers_summary()
+    dataset.data.mass = 0.0
+    with caplog.at_level(logging.WARNING):
+        dataset.make_summary()
+    summary = dataset.data.summary
+    assert "mass is 0.0" in caplog.text
+    assert summary[hdr_summary.discharge_capacity + "_gravimetric"].isna().all()
+    assert summary[hdr_summary.discharge_capacity + "_areal"].notna().all()
+    assert summary[hdr_summary.discharge_capacity + "_absolute"].notna().all()
+
+
+def test_make_summary_with_zero_area(dataset, caplog):
+    hdr_summary = get_headers_summary()
+    dataset.data.active_electrode_area = 0.0
+    with caplog.at_level(logging.WARNING):
+        dataset.make_summary()
+    summary = dataset.data.summary
+    assert "active_electrode_area is 0.0" in caplog.text
+    assert summary[hdr_summary.discharge_capacity + "_areal"].isna().all()
+    assert summary[hdr_summary.discharge_capacity + "_gravimetric"].notna().all()
+    assert summary[hdr_summary.discharge_capacity + "_absolute"].notna().all()

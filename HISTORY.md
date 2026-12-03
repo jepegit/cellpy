@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+* A mass, electrode area, or volume of zero or less no longer stops a load with a `ZeroDivisionError` from pint. `get_converter_to_specific` logs a warning that names the value and where it came from and returns NaN, so the gravimetric (or areal, volumetric) columns are NaN and the absolute ones are kept. (#1223)
+
 * `CellpyCell.append_raw(files)` adds new raw files to a cell, for example one loaded from a `.cellpy` file, without reloading the raw files already in it. Only the files not yet recorded on the cell are read. They continue the cell's data points, cycles, and test time, and the step table and summary are rebuilt from the first new row. The result matches `cellpy.get([f1, ..., fN])`. Multi-file `cellpy.get([...])` now joins the raw frames once instead of re-copying the merged frame for every file. Results are unchanged. (#1226)
 
 * `cellpy.readers.streaming.build_cellpy_file(files, path)` writes a v9 `.cellpy` file from many raw files without holding the merged raw data in memory, and `append_to_cellpy_file(path, files)` adds new raw files to an existing one the same way. After each file the new raw rows are written to disk, so peak memory stays near that of the largest single file rather than growing with the number of files. On 36 synthetic files (3.3 M rows), peak RSS was 0.53 GiB, against 2.0 GiB for the in-memory merge. Both functions take `mode="continuation"` (one test resumed across files) or `mode="campaign"` (one test per file), and give the same frames as `append_raw` and `merge(mode="campaign")`. `cellpy.get(path, load_raw=False)` opens a v9 file with only its steps, summary, and metadata; saving such a cell copies the raw data from the source file. (#1226)

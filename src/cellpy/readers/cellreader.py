@@ -309,6 +309,42 @@ _module_logger = logging.getLogger(__name__)
 DB_READER_INSTRUMENTS = ("arbin_sql", "arbin_sql_7")
 
 
+# The cell attribute each specific mode scales on (#1223).
+_SCALE_ATTRIBUTES = {
+    "gravimetric": "mass",
+    "areal": "active_electrode_area",
+    "volumetric": "volume",
+}
+
+
+def _has_non_positive_scale(dataset, value, mode) -> bool:
+    """Check if the value a specific mode scales on is zero or negative.
+
+    A metadata source can give a mass (or area, volume) of 0 when the value
+    is not stored. It cannot be used for scaling, so it is treated as missing
+    and a warning is logged (#1223).
+    """
+    attribute = _SCALE_ATTRIBUTES.get(mode)
+    if attribute is None:
+        return False
+    if value is not None:
+        scale, source = value, "given as value"
+    else:
+        scale, source = getattr(dataset, attribute, None), "from the cell metadata"
+    if isinstance(scale, str):
+        try:
+            scale = core_units.Q(scale).magnitude
+        except Exception:
+            # cellpycore reports strings it cannot parse
+            return False
+    if not isinstance(scale, numbers.Real) or scale > 0:
+        return False
+    logging.warning(
+        f"{attribute} is {scale} ({source}): {mode} values will be NaN"
+    )
+    return True
+
+
 class CellpyCell:
     """Main class for working and storing data.
 
@@ -4433,7 +4469,9 @@ class CellpyCell:
             mode (str): gravimetric, areal or absolute
 
         Returns:
-            conversion factor (float)
+            conversion factor (float). NaN if the value to scale on (mass,
+            area or volume) is zero or negative, so the specific values
+            become NaN instead of the load crashing (a warning is logged).
 
         """
         # TODO @jepe: implement handling of edge-cases
@@ -4445,6 +4483,8 @@ class CellpyCell:
             return 1.0
         if dataset is None:
             dataset = self.data
+        if _has_non_positive_scale(dataset, value, mode):
+            return np.nan
         return core_units.get_converter_to_specific(
             data=dataset,
             value=value,
