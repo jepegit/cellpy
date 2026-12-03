@@ -230,6 +230,19 @@ current issue**. `/iflow-doctor` may audit the whole suite against this table.
 | tests/test_streaming_build.py::test_load_raw_false_reads_frames_but_not_raw_rows | yes | yes | v9.load(load_raw=False) + save | #1226 | 0 raw rows; save copies raw member; HDF5 save raises |
 | tests/test_streaming_build.py::test_build_keeps_raw_in_memory_bounded | yes | yes | streaming._RawSpool | #1226 | 12 files: held rows < 1.25 x one file; == in-memory |
 | tests/test_streaming_build.py::test_build_refuses_existing_target_and_bad_arguments | yes | yes | streaming.build_cellpy_file | #1226 | FileExistsError / bad mode / step_kwargs |
+| tests/test_pec_chunked.py::test_chunked_build_matches_whole_file_build | yes | yes | streaming.build_cellpy_file(chunk_rows) | PEC Phase B | continuation + campaign, chunk 4 / 50, 3 PEC files == whole-file build |
+| tests/test_pec_chunked.py::test_chunked_build_of_one_export_matches_get | yes | yes | pec_csv.ChunkedRead | PEC Phase B | pec.csv + 54-cycle variant, passthrough None / [] == build and get |
+| tests/test_pec_chunked.py::test_chunked_rebase_of_carried_capacity_matches_whole_file | yes | yes | harmonize.ResetState | PEC Phase B | forgotten reset rebased with whole-file threshold |
+| tests/test_pec_chunked.py::test_chunked_build_with_interleaved_steps_matches_whole_file | yes | yes | ChunkedRead._next_vendor | PEC Phase B | alternating step numbers; chunks cut at cycle ends |
+| tests/test_pec_chunked.py::test_chunked_read_refuses_rows_without_a_cycle_number | yes | yes | ChunkedRead.start | PEC Phase B | LoaderError (",,,," rows) |
+| tests/test_pec_chunked.py::test_chunked_read_refuses_cycle_numbers_that_go_back | yes | yes | ChunkedRead.next_frame | PEC Phase B | LoaderError |
+| tests/test_pec_chunked.py::test_chunked_append_to_cellpy_file_matches_whole_file_append | yes | yes | streaming.append_to_cellpy_file(chunk_rows) | PEC Phase B | continuation + campaign |
+| tests/test_pec_chunked.py::test_chunked_build_holds_about_one_chunk | yes | yes | streaming._fold_chunks | PEC Phase B | parse spy == chunk_rows; held rows <= chunk + 2 cycles + steps |
+| tests/test_pec_chunked.py::test_chunked_get_loads_the_first_chunk_only | yes | yes | DataLoader.parse(chunked=) | PEC Phase B | one cycle per chunk; rows == whole read |
+| tests/test_pec_chunked.py::test_chunked_get_never_falls_back_to_a_whole_file_read | yes | yes | DataLoader.loader(chunked=) | PEC Phase B | use_harmonized_raw off => LoaderError |
+| tests/test_pec_chunked.py::test_chunked_column_whose_type_changes_raises | yes | yes | ChunkedRead.conform | PEC Phase B | LoaderError names passthrough_columns; [] passes |
+| tests/test_pec_chunked.py::test_chunked_datetime_format_is_pinned_from_the_first_chunk | yes | yes | DataLoader._to_datetime | PEC Phase B | |
+| tests/test_pec_chunked.py::test_chunk_rows_rejects_bad_arguments | yes | yes | streaming._check_chunk_rows | PEC Phase B | 0 / True / non-pec instrument / step_kwargs |
 | tests/test_live_poll.py::test_poll_updates_on_growth_and_stops_at_max_polls | yes | yes | utils.live.poll | #781 | fake clock grows file; result == full load |
 | tests/test_live_poll.py::test_poll_from_path_fires_on_update_for_the_initial_load | yes | yes | utils.live.poll (path input) | #781 | |
 | tests/test_live_poll.py::test_poll_stops_on_until | yes | yes | utils.live._should_stop | #781 | |

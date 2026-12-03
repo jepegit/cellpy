@@ -47,11 +47,14 @@ class _RawSpool:
     """The raw rows of a cell that are already on disk, as parquet part files.
 
     ``cell.data.raw`` always starts with ``n_kept`` rows that are on disk
-    already; rows after them are pending until the next `flush`.
+    already; rows after them are pending until the next `flush`. With
+    ``keep_step_starts`` the first row of every run is kept too, which a
+    campaign ``merge`` reads to give the merged steps their test id.
     """
 
-    def __init__(self, workdir: Path):
+    def __init__(self, workdir: Path, keep_step_starts: bool = False):
         self.workdir = workdir
+        self.keep_step_starts = keep_step_starts
         self.parts: list[Path] = []
         self.n_kept = 0
         self.peak_rows = 0
@@ -68,9 +71,7 @@ class _RawSpool:
         import pyarrow.parquet as pq
 
         raw = cell.data.raw
-        datapoints = raw[cell.schema.raw.datapoint_num].to_numpy()[: self.n_kept]
-        if self._kept_datapoints is not None and not np.array_equal(datapoints, self._kept_datapoints):
-            raise RuntimeError("raw rows kept in memory changed while folding a raw file; cannot stream")
+        self._check_kept(cell, raw)
         pending = raw.iloc[self.n_kept :]
         if len(pending):
             pq.write_table(
@@ -80,6 +81,60 @@ class _RawSpool:
                 compression_level=cellpy_file_v9.PARQUET_COMPRESSION_LEVEL,
                 row_group_size=ROW_GROUP_SIZE,
             )
+        self._keep(cell, raw, keep_tail)
+
+    def _check_kept(self, cell, raw) -> None:
+        datapoints = raw[cell.schema.raw.datapoint_num].to_numpy()[: self.n_kept]
+        if self._kept_datapoints is not None and not np.array_equal(datapoints, self._kept_datapoints):
+            raise RuntimeError("raw rows kept in memory changed while folding a raw file; cannot stream")
+
+    def subspool(self) -> "_RawSpool":
+        """An empty spool in a new folder under this one, for a file to `adopt`."""
+        return _RawSpool(Path(tempfile.mkdtemp(dir=self.workdir, prefix="source-")), keep_step_starts=True)
+
+    def adopt(self, cell, source: "_RawSpool", rows, keep_tail: bool) -> None:
+        """Take over ``source``'s parts after ``cell.merge(source_cell, mode="campaign")``.
+
+        ``source`` holds every raw row of the merged cell and ``rows`` is that
+        cell's raw (its kept rows) as merged. ``cell.data.raw`` ends with the
+        same rows, renumbered by the merge; the renumbering (test id, data
+        point and cycle offsets) and the merged dtypes are applied to every
+        part of ``source``, and the parts move here.
+        """
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        s = cell.schema.raw
+        raw = cell.data.raw
+        self._check_kept(cell, raw)
+        if len(raw) != self.n_kept + len(rows):
+            raise RuntimeError("merged raw rows do not line up with the merged file's rows; cannot stream")
+        merged = raw.iloc[self.n_kept :]
+        offsets = {}
+        for column in (s.datapoint_num, s.cycle_num):
+            offset = np.unique(merged[column].to_numpy() - rows[column].to_numpy())
+            if len(offset) != 1:
+                raise RuntimeError(f"cannot follow how the merge renumbered {column}; cannot stream")
+            offsets[column] = offset[0].item()
+        test_ids = merged[s.test_id].unique()
+        if len(test_ids) != 1:
+            raise RuntimeError("the merged file's rows got more than one test id; cannot stream")
+        merged_schema = pa.Schema.from_pandas(merged, preserve_index=False)
+        for part in source.parts:
+            parquet = pq.ParquetFile(part)
+            schema = _adopted_schema(merged_schema, parquet.schema_arrow)
+            with pq.ParquetWriter(
+                self._new_part(),
+                schema,
+                compression=cellpy_file_v9.PARQUET_COMPRESSION,
+                compression_level=cellpy_file_v9.PARQUET_COMPRESSION_LEVEL,
+            ) as writer:
+                for batch in parquet.iter_batches(batch_size=ROW_GROUP_SIZE):
+                    table = _renumbered(pa.Table.from_batches([batch]), offsets, s.test_id, test_ids[0])
+                    writer.write_table(_conform(table, schema))
+            parquet.close()
+            part.unlink()
+        source.parts = []
         self._keep(cell, raw, keep_tail)
 
     def copy_existing(self, cell, source: Path, keep_tail: bool) -> None:
@@ -118,7 +173,11 @@ class _RawSpool:
         s = cell.schema.raw
         keys = raw[[s.test_id, s.cycle_num, s.step_num]].to_numpy()
         keep = np.ones(len(raw), dtype=bool)
-        keep[:-1] = (keys[1:] != keys[:-1]).any(axis=1)
+        changes = (keys[1:] != keys[:-1]).any(axis=1)
+        keep[:-1] = changes
+        if self.keep_step_starts and len(raw):
+            keep[0] = True
+            keep[1:] |= changes
         if keep_tail and len(raw):
             cycles = raw[s.cycle_num].to_numpy()
             earlier = np.flatnonzero(cycles != cycles[-1])
@@ -129,7 +188,13 @@ class _RawSpool:
         self._kept_datapoints = kept[s.datapoint_num].to_numpy().copy()
 
     def write_raw(self, fh: IO[bytes]) -> None:
-        """Stream every part into ``fh`` as one parquet file (dtypes unified)."""
+        """Stream every part into ``fh`` as one parquet file (dtypes unified).
+
+        Each part keeps its row groups, so a chunked read gives row groups of
+        about ``chunk_rows`` rows: joining them up to ``ROW_GROUP_SIZE`` would
+        make the file about a tenth smaller but hold a whole row group of
+        every column while writing.
+        """
         import pyarrow as pa
         import pyarrow.parquet as pq
 
@@ -160,6 +225,110 @@ def _conform(table, schema):
     return pa.Table.from_arrays(columns, schema=schema)
 
 
+def _adopted_schema(merged, part):
+    """``merged`` with the ``part`` type for columns that are all null in ``merged``."""
+    import pyarrow as pa
+
+    fields = [
+        part.field(field.name) if pa.types.is_null(field.type) and field.name in part.names else field
+        for field in merged
+    ]
+    return pa.schema(fields, metadata=merged.metadata)
+
+
+def _renumbered(table, offsets: dict, test_id_column: str, test_id):
+    """``table`` with the offsets added to its columns and ``test_id_column`` set to ``test_id``."""
+    import pyarrow as pa
+    import pyarrow.compute as pc
+
+    for name, offset in offsets.items():
+        if offset:
+            index = table.schema.get_field_index(name)
+            column = table.column(index)
+            table = table.set_column(index, name, pc.add(column, pa.scalar(offset).cast(column.type)))
+    index = table.schema.get_field_index(test_id_column)
+    column = pa.array(np.full(table.num_rows, test_id)).cast(table.schema.field(index).type)
+    return table.set_column(index, test_id_column, column)
+
+
+def _chunked_read(chunk_rows):
+    from cellpy.readers.instruments.pec_csv import ChunkedRead
+
+    return ChunkedRead(chunk_rows)
+
+
+def _check_chunk_rows(chunk_rows, instrument, kwargs: dict) -> None:
+    if chunk_rows is None:
+        return
+    _chunked_read(chunk_rows)
+    if instrument != "pec_csv":
+        raise ValueError(f"chunk_rows reads pec_csv exports in row chunks; got instrument={instrument!r}")
+    extra = set(kwargs.get("summary_kwargs") or {}) - {"find_ir"}
+    if kwargs.get("step_kwargs") or extra:
+        raise ValueError(
+            "chunk_rows folds the chunks of a file like append_raw, which does not take step_kwargs "
+            f"or summary_kwargs {sorted(extra)}"
+        )
+
+
+def _get(file_name, kwargs: dict, spool: _RawSpool, keep_tail: bool, chunk_rows=None):
+    """``cellpy.get(file_name, **kwargs)`` with its raw rows spooled.
+
+    With ``chunk_rows`` only the first chunk (about ``chunk_rows`` rows, up
+    to the end of a cycle) is loaded; the other chunks are folded in one by
+    one (see `_fold_chunks`).
+    """
+    from cellpy.readers import cellreader
+
+    if chunk_rows is None:
+        cell = cellreader.get(file_name, **kwargs)
+    else:
+        chunks = _chunked_read(chunk_rows)
+        cell = cellreader.get(file_name, chunked=chunks, **kwargs)
+        _fold_chunks(cell, chunks, spool)
+    spool.flush(cell, keep_tail)
+    return cell
+
+
+def _fold_chunks(cell, chunks, spool: _RawSpool, shift: dict = None) -> None:
+    """Fold the chunks ``chunks`` has left into ``cell``, as `CellpyCell.append_raw` folds a file.
+
+    The rows in memory are spooled before each chunk is read, keeping the last
+    row of each step and the last cycle (as between continuation files), so
+    one chunk plus the kept rows is in memory at a time. ``shift`` holds the
+    offsets that continue the cell's earlier files
+    (``_shift_continuation_raw`` keywords).
+    """
+    from cellpy.readers.cellreader import _shift_continuation_raw
+
+    s = cell.schema.raw
+    find_ir = cell._summary_has_ir()
+    columns = list(cell.data.raw.columns)
+    try:
+        while True:
+            spool.flush(cell, keep_tail=True)
+            native = chunks.next_frame()
+            if native is None:
+                break
+            if cell.data.summary is None or cell.data.summary.empty:
+                raise ValueError(f"{chunks.loader.name}: the first chunk gives no summary to fold the other rows into")
+            raw = native.to_pandas()
+            del native
+            if shift is not None:
+                _shift_continuation_raw(raw, **shift)
+            raw[s.test_id] = cell.data.active_test_id
+            if list(raw.columns) != columns:
+                mismatch = sorted(set(raw.columns) ^ set(columns))
+                if mismatch:
+                    raise ValueError(f"{chunks.loader.name}: raw columns differ between chunks ({mismatch})")
+                raw = raw[columns]
+            cell._fold_continuation_raw(raw, find_ir=find_ir)
+            del raw
+    finally:
+        chunks.close()
+    chunks.finish(cell.data)
+
+
 def _as_list(file_names) -> list:
     if isinstance(file_names, (str, os.PathLike)):
         return [file_names]
@@ -181,13 +350,29 @@ def _local_target(path: PathLike) -> Path:
     return path
 
 
-def _fold(cell, file_name, mode: str, kwargs: dict) -> None:
+def _fold(cell, file_name, mode: str, kwargs: dict, spool: _RawSpool, chunk_rows=None) -> None:
+    """Fold one more raw file into ``cell`` and spool its raw rows."""
     from cellpy.readers import cellreader
 
-    if mode == "continuation":
-        cell.append_raw([file_name], **kwargs)
+    if chunk_rows is None:
+        if mode == "continuation":
+            cell.append_raw([file_name], **kwargs)
+        else:
+            cell.merge(cellreader.get(file_name, **kwargs), mode="campaign")
+        spool.flush(cell, keep_tail=mode == "continuation")
+    elif mode == "continuation":
+        if cell._raw_file_recorded(file_name):
+            return
+        chunks = _chunked_read(chunk_rows)
+        cell._ensure_loader_for_update(**kwargs)
+        shift = cell._append_raw_file(file_name, find_ir=cell._summary_has_ir(), chunked=chunks)
+        _fold_chunks(cell, chunks, spool, shift)
+        spool.flush(cell, keep_tail=True)
     else:
-        cell.merge(cellreader.get(file_name, **kwargs), mode="campaign")
+        subspool = spool.subspool()
+        source = _get(file_name, kwargs, subspool, False, chunk_rows)
+        cell.merge(source, mode="campaign")
+        spool.adopt(cell, subspool, source.data.raw, keep_tail=False)
 
 
 def _save(cell, path: Path, spool: _RawSpool) -> None:
@@ -205,6 +390,7 @@ def build_cellpy_file(
     *,
     mode: str = "continuation",
     overwrite: bool = False,
+    chunk_rows: int = None,
     **get_kwargs,
 ) -> Path:
     """Build a v9 ``.cellpy`` from many raw files without holding the merged raw.
@@ -223,6 +409,10 @@ def build_cellpy_file(
 
     ``config.reader.max_raw_files_to_merge`` does not apply: memory is bounded
     by the largest single file (plus one row per step), not by the file count.
+    With ``chunk_rows`` (``pec_csv`` only) it is bounded by ``chunk_rows``
+    instead: each file is read that many rows at a time and the chunks are
+    folded in like continuation files, so one big export never sits in memory
+    whole. The frames are the same as without ``chunk_rows``.
     Temporary parquet parts are written next to ``path`` and removed afterwards.
 
     Args:
@@ -230,10 +420,16 @@ def build_cellpy_file(
         path: the ``.cellpy`` file to write (atomically).
         mode: ``"continuation"`` (default) or ``"campaign"``.
         overwrite: replace an existing ``path``.
+        chunk_rows: read each raw file this many rows at a time (``pec_csv``
+            only; ``None``, the default, reads each file whole). The rows of
+            the cycle in progress are also held, so memory follows
+            ``chunk_rows`` plus the longest cycle. Smaller is leaner and
+            slower; a few hundred thousand rows suits a 1 GiB export.
         **get_kwargs: forwarded to ``cellpy.get`` (``instrument``, ``mass``,
-            ``nominal_capacity``, ...). In continuation mode the later files go
-            through ``append_raw``, which does not take ``step_kwargs`` or
-            ``summary_kwargs`` (other than ``find_ir``), so those raise.
+            ``nominal_capacity``, ...). In continuation mode, or with
+            ``chunk_rows``, rows are folded like ``append_raw``, which does
+            not take ``step_kwargs`` or ``summary_kwargs`` (other than
+            ``find_ir``), so those raise.
 
     Returns:
         The written path. Open it with ``cellpy.get(path, load_raw=False)``
@@ -241,11 +437,10 @@ def build_cellpy_file(
 
     Raises:
         FileExistsError: ``path`` exists and ``overwrite`` is False.
-        ValueError: unknown ``mode``, no files, unsupported kwargs, or a
-            remote ``path``.
+        ValueError: unknown ``mode``, no files, unsupported kwargs, a
+            remote ``path``, or ``chunk_rows`` with an instrument other than
+            ``pec_csv``.
     """
-    from cellpy.readers import cellreader
-
     _check_mode(mode)
     files = _as_list(file_names)
     if not files:
@@ -259,19 +454,18 @@ def build_cellpy_file(
                 "continuation mode folds files with append_raw, which does not take step_kwargs "
                 f"or summary_kwargs {sorted(extra)}; use mode='campaign' or cellpy.get"
             )
+    _check_chunk_rows(chunk_rows, get_kwargs.get("instrument"), get_kwargs)
     path = _local_target(path)
     if path.exists() and not overwrite:
         raise FileExistsError(f"{path} exists (pass overwrite=True to replace it)")
 
     keep_tail = mode == "continuation"
-    cell = cellreader.get(files[0], **get_kwargs)
     with tempfile.TemporaryDirectory(dir=path.parent, prefix=f".{path.name}.raw-") as workdir:
         spool = _RawSpool(Path(workdir))
-        spool.flush(cell, keep_tail)
+        cell = _get(files[0], get_kwargs, spool, keep_tail, chunk_rows)
         fold_kwargs = {} if mode == "continuation" else get_kwargs
         for file_name in files[1:]:
-            _fold(cell, file_name, mode, fold_kwargs)
-            spool.flush(cell, keep_tail)
+            _fold(cell, file_name, mode, fold_kwargs, spool, chunk_rows)
             _module_logger.info(f"build_cellpy_file: folded {Path(str(file_name)).name} ({spool.n_kept} rows kept)")
         _save(cell, path, spool)
     _module_logger.info(f"build_cellpy_file: wrote {path} from {len(files)} raw file(s); peak {spool.peak_rows} rows")
@@ -284,6 +478,7 @@ def append_to_cellpy_file(
     *,
     mode: str = "continuation",
     out: PathLike = None,
+    chunk_rows: int = None,
     **kwargs,
 ) -> list:
     """Append new raw files to an existing v9 ``.cellpy`` in bounded memory.
@@ -301,6 +496,8 @@ def append_to_cellpy_file(
         file_names: raw files, in order.
         mode: ``"continuation"`` (default) or ``"campaign"``.
         out: where to write the result (default: replace ``path`` atomically).
+        chunk_rows: read each new raw file this many rows at a time
+            (``pec_csv`` only), as in `build_cellpy_file`.
         **kwargs: continuation: forwarded to ``append_raw`` (loader keywords
             such as ``model``); campaign: forwarded to ``cellpy.get`` for each
             new file (``instrument``, ``mass``, ...).
@@ -311,13 +508,19 @@ def append_to_cellpy_file(
 
     Raises:
         ValueError: a recorded file changed on disk, ``path`` is not a v9
-            file, or unknown ``mode``.
+            file, unknown ``mode``, or ``chunk_rows`` for a cell that is not
+            from ``pec_csv`` exports.
     """
     from cellpy.readers import cellreader
 
     _check_mode(mode)
     path = Path(path)
     cell = cellreader.get(path, load_raw=False)
+    if chunk_rows is not None:
+        instrument = kwargs.get("instrument")
+        if mode == "continuation":
+            instrument = (getattr(cell.data, "_provenance", None) or {}).get("source_type") or cell.tester
+        _check_chunk_rows(chunk_rows, instrument, kwargs)
     new_files = [f for f in _as_list(file_names) if not cell._raw_file_recorded(f)]
     if not new_files:
         _module_logger.info(f"append_to_cellpy_file: every file is already part of {path.name}")
@@ -329,8 +532,7 @@ def append_to_cellpy_file(
         spool = _RawSpool(Path(workdir))
         spool.copy_existing(cell, path, keep_tail)
         for file_name in new_files:
-            _fold(cell, file_name, mode, kwargs)
-            spool.flush(cell, keep_tail)
+            _fold(cell, file_name, mode, kwargs, spool, chunk_rows)
         _save(cell, out, spool)
     appended = [Path(str(f)).name for f in new_files]
     _module_logger.info(f"append_to_cellpy_file: appended {appended} to {out}; peak {spool.peak_rows} rows")

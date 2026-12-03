@@ -212,9 +212,48 @@ cell whose raw frame is *reduced*.
   3.3 M rows): peak RSS 526 MiB streaming vs 2072 MiB in memory
   (continuation), 484 vs 1578 MiB (campaign); single file 370 MiB.
 - Not done: a lazily loaded `Data.raw`; `max_raw_files_to_merge` default
-  (streaming ignores it); single-file `pec_csv` footprint; the grown *last*
+  (streaming ignores it); the grown *last*
   file of a multi-file cell; `step_kwargs` / `summary_kwargs` in
   continuation mode (append path does not take them; raises).
+
+### One file in chunks (`chunk_rows`, `pec_csv` only, PEC Phase B)
+
+`build_cellpy_file(..., chunk_rows=n)` / `append_to_cellpy_file(...,
+chunk_rows=n)` treat one export as a run of continuation files.
+
+- **Chunks end at cycle ends.** `pec_csv.ChunkedRead` reads `n` rows at a
+  time and hands on chunks cut at the last cycle start in them. Core's
+  gap-append (`_trim_steps_for_overlap`) reopens only the last step, and
+  only when the first new row continues it; PEC loops interleave two step
+  numbers row by row, so a cut inside a cycle gave extra step rows on a
+  real 1.3 M-row export. Cost: memory is `n` plus the longest cycle.
+- **Whole-file context from a pre-pass** over the cycle and
+  capacity/energy columns: the zero-based cycle shift
+  (`cycle_number_not_zero` looks at the whole file) and, per capacity
+  column, the largest magnitude that sets the forgotten-reset threshold
+  (`harmonize.ResetState`, `PER_CYCLE` only).
+- **Per-chunk pandas quirks pinned:** the datetime format is guessed once
+  (`guess_datetime_format`, else `"mixed"`); an all-null chunk column is
+  cast to the dtype the column has elsewhere (`ChunkedRead.conform`), and a
+  real conflict raises (pointing at `passthrough_columns`).
+- **Refused, not approximated:** rows with no cycle number (a whole read
+  groups them into one NaN step across the file) and cycle numbers that
+  come back in a later chunk. Both raise `LoaderError`.
+- **Campaign:** each file is chunk-built into a sub-spool whose kept rows
+  include each step's first row (`keep_step_starts`; `merge` maps steps to
+  test ids through `datapoint_num_first`), merged, then the sub-spool's
+  parts are renumbered (data point / cycle offsets, test id) and adopted.
+- **Spool parts are one per chunk**, so row groups follow `n` (file ~11 %
+  bigger at `n=50 000`); joining them to 250 000-row groups cost ~400 MiB
+  at write time and was dropped.
+- Measured (`benchmarks/pec_csv_rss.py`, peak RSS): 362 MiB export, whole
+  build 2735 MiB, chunked 1166 MiB at `n=200 000` and 654 MiB at 50 000;
+  4× synthetic (1444 MiB) 1313 / 785 MiB, core-only 694 / 594 MiB (whole
+  core-only 2927 MiB). The rest is mostly allocator high-water marks
+  (pandas, polars, arrow) and the per-chunk copies in the fold path.
+- The interleaved-step limit is core's and also applies to `update()` /
+  `append_raw` when a *file* boundary cuts a PEC loop (follow-up for
+  cellpy-core).
 
 ## Link
 

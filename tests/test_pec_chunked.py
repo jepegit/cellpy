@@ -1,0 +1,248 @@
+"""Chunked ``pec_csv`` reads for big exports (``chunk_rows``).
+
+Oracle: the same build without ``chunk_rows``. A chunked build reads each
+export ``chunk_rows`` rows at a time and folds the chunks in like continuation
+files, so its frames, file records and metadata must equal the whole-file
+build's. The chunk sizes here are tiny, so every file is read in many pieces
+cut mid-step and mid-cycle, which the read joins into chunks of whole cycles.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+import cellpy
+import cellpy.config as config
+from cellpy.exceptions import LoaderError
+from cellpy.readers import streaming
+from cellpy.readers.instruments import pec_csv
+from cellpy.readers.instruments.pec_csv import ChunkedRead
+from cellpy.readers.streaming import append_to_cellpy_file, build_cellpy_file
+
+pytestmark = pytest.mark.essential
+
+DATA = Path(__file__).resolve().parents[1] / "testdata" / "data"
+PEC_CSV = DATA / "pec.csv"
+PEC_FILES = [DATA / "pec_multiple_tests" / name for name in ("Test25195.csv", "Test25205.csv", "Test25209.csv")]
+PEC_KWARGS = dict(instrument="pec_csv", mass=1.0, testing=True)
+
+
+def _pec_table(src: Path):
+    """``src``'s preamble lines and its table lines (header row first)."""
+    lines = src.read_text(encoding="utf-8-sig").splitlines(keepends=True)
+    start = next(i for i, line in enumerate(lines) if line.startswith("Test,Cell,"))
+    return lines[:start], lines[start:]
+
+
+def _rewritten(src: Path, dst: Path, column: str, value) -> Path:
+    """``src`` with ``column`` of data row ``i`` set to ``value(i, old)``."""
+    preamble, table = _pec_table(src)
+    index = table[0].rstrip("\r\n").split(",").index(column)
+    rows = []
+    for i, line in enumerate(table[1:]):
+        cells = line.rstrip("\r\n").split(",")
+        cells[index] = value(i, cells[index])
+        rows.append(",".join(cells) + "\n")
+    dst.write_text("".join(preamble + table[:1] + rows), encoding="utf-8")
+    return dst
+
+
+def _assert_same_cells(left, right):
+    for name in ("raw", "steps", "summary"):
+        pd.testing.assert_frame_equal(getattr(left.data, name), getattr(right.data, name), obj=name)
+    for attr in ("name", "last_data_point", "size"):
+        assert [getattr(f, attr) for f in left.data.raw_data_files] == [
+            getattr(f, attr) for f in right.data.raw_data_files
+        ]
+    assert left.data.raw_data_files_length == right.data.raw_data_files_length
+    assert left.data.custom_info == right.data.custom_info
+    assert left.data.tests.test_ids == right.data.tests.test_ids
+
+
+def _build_both(files, tmp_path, chunk_rows, **kwargs):
+    kwargs = {**PEC_KWARGS, **kwargs}
+    whole = build_cellpy_file(files, tmp_path / "whole.cellpy", **kwargs)
+    chunked = build_cellpy_file(files, tmp_path / "chunked.cellpy", chunk_rows=chunk_rows, **kwargs)
+    return cellpy.get(whole, testing=True), cellpy.get(chunked, testing=True)
+
+
+@pytest.mark.parametrize("mode", ["continuation", "campaign"])
+@pytest.mark.parametrize("chunk_rows", [4, 50])
+def test_chunked_build_matches_whole_file_build(tmp_path, mode, chunk_rows):
+    whole, chunked = _build_both(PEC_FILES, tmp_path, chunk_rows, mode=mode)
+    _assert_same_cells(chunked, whole)
+
+
+@pytest.fixture(scope="module")
+def many_cycles(tmp_path_factory):
+    """``pec.csv`` with a new cycle every 300 rows (54 cycles)."""
+    return _rewritten(
+        PEC_CSV, tmp_path_factory.mktemp("pec") / "many_cycles.csv", "Cycle", lambda i, cycle: str(i // 300)
+    )
+
+
+@pytest.mark.parametrize("passthrough", [None, []])
+@pytest.mark.parametrize("export", ["pec", "many_cycles"])
+def test_chunked_build_of_one_export_matches_get(tmp_path, many_cycles, export, passthrough):
+    """``pec.csv``: 16k rows, cycle numbers from 0, sparse passthrough columns."""
+    src = PEC_CSV if export == "pec" else many_cycles
+    kwargs = {} if passthrough is None else {"passthrough_columns": passthrough}
+    whole, chunked = _build_both([src], tmp_path, 1000, **kwargs)
+    _assert_same_cells(chunked, whole)
+
+    got = cellpy.get(src, **PEC_KWARGS, **kwargs)
+    got.save(tmp_path / "get.cellpy")
+    _assert_same_cells(chunked, cellpy.get(tmp_path / "get.cellpy", testing=True))
+
+
+def test_chunked_rebase_of_carried_capacity_matches_whole_file(tmp_path):
+    """Charge capacity carried over between cycles is rebased per cycle with the
+    whole file's threshold, not the chunk's."""
+    preamble, table = _pec_table(PEC_CSV)
+    header = table[0].rstrip("\r\n").split(",")
+    capacity, cycle = header.index("Charge Capacity (mAh)"), header.index("Cycle")
+    rows = []
+    for line in table[1:]:
+        cells = line.rstrip("\r\n").split(",")
+        cells[capacity] = repr(float(cells[capacity]) + 5000.0 * int(cells[cycle]))
+        rows.append(",".join(cells) + "\n")
+    carried = tmp_path / "carried.csv"
+    carried.write_text("".join(preamble + table[:1] + rows), encoding="utf-8")
+
+    whole, chunked = _build_both([carried], tmp_path, 300)
+    _assert_same_cells(chunked, whole)
+    starts = chunked.data.raw.groupby("cycle_num")["cumulative_charge_capacity"].first()
+    assert len(starts) > 2
+    assert (starts.abs() < 1.0).all()
+
+
+def test_chunked_build_with_interleaved_steps_matches_whole_file(tmp_path, many_cycles):
+    """PEC loops can alternate two step numbers row by row; chunks end at
+    cycle ends, so no step is cut in two."""
+    looped = _rewritten(
+        many_cycles, tmp_path / "looped.csv", "Step", lambda i, step: str(int(step) + 50) if i % 2 else step
+    )
+    whole, chunked = _build_both([looped], tmp_path, 700)
+    steps = whole.data.steps
+    assert (steps["datapoint_num_first"].to_numpy()[1:] < steps["datapoint_num_last"].to_numpy()[:-1]).any()
+    _assert_same_cells(chunked, whole)
+
+
+def test_chunked_read_refuses_rows_without_a_cycle_number(tmp_path):
+    """A whole-file read groups such rows (``,,,,`` lines) into one step
+    across the file, which chunks cannot reproduce."""
+    preamble, table = _pec_table(PEC_CSV)
+    noisy = tmp_path / "noisy.csv"
+    noisy.write_text("".join(preamble + table[:4000] + [",,,,\n"] * 3 + table[4000:]), encoding="utf-8")
+    with pytest.raises(LoaderError, match="3 row.s. have no cycle number"):
+        build_cellpy_file([noisy], tmp_path / "noisy.cellpy", chunk_rows=1000, **PEC_KWARGS)
+
+
+def test_chunked_read_refuses_cycle_numbers_that_go_back(tmp_path):
+    n_rows = len(_pec_table(PEC_CSV)[1]) - 1
+    back = _rewritten(PEC_CSV, tmp_path / "back.csv", "Cycle", lambda i, cycle: "0" if i > n_rows - 500 else cycle)
+    with pytest.raises(LoaderError, match="comes back"):
+        build_cellpy_file([back], tmp_path / "back.cellpy", chunk_rows=1000, **PEC_KWARGS)
+
+
+@pytest.mark.parametrize("mode", ["continuation", "campaign"])
+def test_chunked_append_to_cellpy_file_matches_whole_file_append(tmp_path, mode):
+    results = []
+    for chunk_rows in (None, 6):
+        base = build_cellpy_file(PEC_FILES[:1], tmp_path / f"cell-{chunk_rows}.cellpy", mode=mode, **PEC_KWARGS)
+        kwargs = PEC_KWARGS if mode == "campaign" else {}
+        appended = append_to_cellpy_file(base, PEC_FILES, mode=mode, chunk_rows=chunk_rows, **kwargs)
+        assert appended == [f.name for f in PEC_FILES[1:]]
+        results.append(cellpy.get(base, testing=True))
+    _assert_same_cells(results[1], results[0])
+
+
+def test_chunked_build_holds_about_one_chunk(tmp_path, many_cycles, monkeypatch):
+    """Rows are parsed ``chunk_rows`` at a time, and the cell holds one chunk
+    (up to the end of its last cycle), the cycle before it and one row per step."""
+    parsed, held = [], []
+    vendor_frame, keep = pec_csv.DataLoader._vendor_frame, streaming._RawSpool._keep
+
+    def parse_spy(self, df, chunked=None):
+        parsed.append(len(df))
+        return vendor_frame(self, df, chunked)
+
+    def keep_spy(self, cell, raw, keep_tail):
+        held.append(len(raw))
+        return keep(self, cell, raw, keep_tail)
+
+    monkeypatch.setattr(pec_csv.DataLoader, "_vendor_frame", parse_spy)
+    monkeypatch.setattr(streaming._RawSpool, "_keep", keep_spy)
+    path = build_cellpy_file([many_cycles], tmp_path / "cell.cellpy", chunk_rows=1000, **PEC_KWARGS)
+
+    built = cellpy.get(path, testing=True)
+    assert max(parsed) == 1000
+    assert sum(parsed) == len(built.data.raw)
+    assert len(held) > 10
+    assert max(held) <= 1000 + 2 * 300 + len(built.data.steps)
+
+
+def test_chunked_get_loads_the_first_chunk_only():
+    """Each chunk ends where a cycle ends; the load holds the first one."""
+    whole = cellpy.get(PEC_CSV, **PEC_KWARGS).data.raw
+    chunks = ChunkedRead(1000)
+    cell = cellpy.get(PEC_CSV, chunked=chunks, **PEC_KWARGS)
+    frames = [cell.data.raw]
+    while (frame := chunks.next_frame()) is not None:
+        frames.append(frame.to_pandas())
+    assert len(frames) == whole["cycle_num"].nunique()
+    for frame, (_, cycle) in zip(frames, whole.groupby("cycle_num")):
+        assert frame["datapoint_num"].tolist() == cycle["datapoint_num"].tolist()
+    assert chunks.rows == len(whole)
+
+
+def test_chunked_get_never_falls_back_to_a_whole_file_read(monkeypatch):
+    monkeypatch.setattr(config.reader, "use_harmonized_raw", False, raising=False)
+    with pytest.raises(LoaderError, match="chunked"):
+        cellpy.get(PEC_CSV, chunked=ChunkedRead(1000), **PEC_KWARGS)
+
+
+def test_chunked_column_whose_type_changes_raises(tmp_path):
+    """A text column empty for the first chunk reads as float there; folding
+    text into it later would corrupt it, so the read stops and says why."""
+    preamble, table = _pec_table(PEC_CSV)
+    header = table[0].rstrip("\r\n").split(",")
+    note = header.index("ReasonCode")
+    rows = []
+    for i, line in enumerate(table[1:]):
+        cells = line.rstrip("\r\n").split(",")
+        cells[note] = "" if i < 3000 else "pause"
+        rows.append(",".join(cells) + "\n")
+    odd = tmp_path / "odd.csv"
+    odd.write_text("".join(preamble + table[:1] + rows), encoding="utf-8")
+    with pytest.raises(LoaderError, match="passthrough_columns"):
+        build_cellpy_file([odd], tmp_path / "odd.cellpy", chunk_rows=1000, **PEC_KWARGS)
+    build_cellpy_file([odd], tmp_path / "odd.cellpy", chunk_rows=1000, passthrough_columns=[], **PEC_KWARGS)
+
+
+def test_chunked_datetime_format_is_pinned_from_the_first_chunk():
+    """pandas guesses a date format per call; each chunk must use the first guess."""
+    first = pd.Series(["02/22/2019 16:23:27", "02/22/2019 16:23:31"], name="date_time")
+    later = pd.Series(["13/02/2019 10:00:00", "02/23/2019 10:00:00"], name="date_time", index=[2, 3])
+    formats = {}
+    chunks = pd.concat([pec_csv.DataLoader._to_datetime(s, formats) for s in (first, later)])
+    whole = pd.to_datetime(pd.concat([first, later]), errors="coerce")
+    pd.testing.assert_series_equal(chunks, whole)
+    assert formats == {"date_time": "%m/%d/%Y %H:%M:%S"}
+
+
+@pytest.mark.parametrize(
+    "kwargs, match",
+    [
+        (dict(chunk_rows=0), "positive integer"),
+        (dict(chunk_rows=True), "positive integer"),
+        (dict(chunk_rows=100, instrument="neware_txt"), "pec_csv"),
+        (dict(chunk_rows=100, step_kwargs={"usteps": True}), "step_kwargs"),
+    ],
+)
+def test_chunk_rows_rejects_bad_arguments(tmp_path, kwargs, match):
+    with pytest.raises(ValueError, match=match):
+        build_cellpy_file(PEC_FILES, tmp_path / "x.cellpy", **{**PEC_KWARGS, **kwargs})
