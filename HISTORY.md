@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+* `checkup_readings(..., cycle_policy="balanced")` is an opt-in guard that picks
+  the last complete cycle whose charge and discharge capacities are within
+  `balance_tolerance` of each other (default 0.1, so `Qch/Qdis` in
+  `[0.9, 1.1]`). The default `cycle_policy="complete"` keeps the previous
+  behaviour (last cycle with both a charge and a discharge step). Use the
+  balanced policy to skip HPPC / pulse blocks that move far more Ah in one
+  direction than the other. Falls back to the last complete cycle when none
+  are balanced. Explicit `cycle=` still wins.
+
 * Pin `cellpycore==0.2.7` (additive: `CellMeta.uuid`, `renumber_cycles` / `StepDirection`).
 
 * A chunked PEC CSV read (`chunk_rows=n`) now picks the value it guesses the date format from the way pandas does for the whole file: it skips `"NaT"`, `"nan"` and empty strings, as well as missing values. Before, an export whose first `Real Time` or `Position Start Time` value was `"NaT"` was parsed date by date, so rows in another format later in the file got a date where the whole-file read gives NaT.
