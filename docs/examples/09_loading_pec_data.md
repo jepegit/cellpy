@@ -166,6 +166,26 @@ build_cellpy_file(files, "my_cell.cellpy", instrument="pec_csv", passthrough_col
 append_to_cellpy_file("my_cell.cellpy", files, passthrough_columns=[])  # same value as the build
 ```
 
+An export can be too big to load whole even so. Then let the streaming
+builder read it in chunks with `chunk_rows`. The file is read that many rows
+at a time, and each chunk (cut where a cycle ends) is folded in like a
+continuation file. The frames are the same as for a whole-file build, but
+peak memory follows `chunk_rows` instead of the file size. For a 1.4 GiB
+export, peak RSS is 1.3 GiB at 200 000 rows, or 0.7 GiB with
+`passthrough_columns=[]`; a whole-file load needs about 11 GiB. Smaller
+chunks use less memory but take longer.
+
+```python
+build_cellpy_file(["Test17868.csv"], "my_cell.cellpy", instrument="pec_csv", chunk_rows=200_000)
+append_to_cellpy_file("my_cell.cellpy", files, chunk_rows=200_000)
+```
+
+A chunked read refuses (with a `LoaderError`) files that it cannot split
+into the same frames as a whole read: rows without a cycle number, cycle
+numbers that go back, or a text column that is empty in the first chunks
+(leave that column out with `passthrough_columns`). Read such files without
+`chunk_rows`.
+
 Multiple files can be loaded at once by passing a list of file paths to `cellpy.get()`. The files are sorted by the test number extracted from the file name.
 
 

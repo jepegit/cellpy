@@ -16,7 +16,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Callable, Mapping
+from typing import Any, Callable, Mapping
 
 from cellpycore.config import default_schema
 from cellpycore.units import CellpyUnits, validate_units
@@ -124,6 +124,9 @@ class LoaderDeclarations:
     #: - ``"arbin_epoch"``   — integer 100 ns ticks since the Unix epoch, the
     #:   form the Arbin SQL Server / h5 exports use (``epoch seconds x 1e7``).
     datetime_kind: str | None = None
+    #: Whole-file context when one raw file is harmonized in row chunks
+    #: (``harmonize.ResetState``); ``None`` for a whole-file read.
+    reset_state: Any = None
 
     def __post_init__(self) -> None:
         self._validate()

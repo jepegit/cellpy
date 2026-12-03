@@ -28,6 +28,7 @@ from __future__ import annotations
 import logging
 import re
 import warnings
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone as dt_timezone
 from typing import Any
 
@@ -46,6 +47,23 @@ _NS_PER_SECOND = 1_000_000_000
 #: realistic sampling rate; a carried-over cycle is about the whole previous
 #: cycle (#989).
 CYCLE_START_RTOL = 1e-2
+
+
+@dataclass(frozen=True, eq=False)
+class ResetState:
+    """What `normalize_reset_granularity` needs from the whole file when it
+    sees the file in chunks of whole cycles.
+
+    Set as ``LoaderDeclarations.reset_state`` for every chunk of the file.
+    Only ``PER_CYCLE`` columns are supported.
+
+    Args:
+        scales: native cumulative column → its largest magnitude over the whole
+            file (``None`` when the column holds no value), so the
+            forgotten-reset threshold is the one a whole-file read would use.
+    """
+
+    scales: dict[str, float | None]
 
 
 def _cumulative_columns(schema) -> tuple[str, ...]:
@@ -120,11 +138,17 @@ def normalize_reset_granularity(
             f"loader did not produce; declare it in column_map."
         )
 
+    state = declarations.reset_state
     out = raw
     rebased: list[str] = []
     for column, granularity in granularities.items():
+        if state is not None and granularity is not ResetGranularity.PER_CYCLE:
+            raise LoaderError(f"a chunked read supports per-cycle reset granularity only; {column!r} is {granularity}")
         if granularity is ResetGranularity.PER_CYCLE:
-            scale = out.get_column(column).abs().max()
+            if state is None:
+                scale = out.get_column(column).abs().max()
+            else:
+                scale = state.scales.get(column)
             if scale is None or scale <= 0:
                 continue
             threshold = CYCLE_START_RTOL * scale

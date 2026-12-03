@@ -9,6 +9,7 @@ import warnings
 import numpy as np
 import pandas as pd
 from dateutil.parser import parse
+from pandas.tseries.api import guess_datetime_format
 
 from cellpy.parameters.internal_settings import (
     base_columns_float,
@@ -113,6 +114,217 @@ def _update_pec_group_metadata(cell, lot_id, files):
     cell.data.custom_info["pec_group_metadata"] = group_metadata
 
 
+class ChunkedRead:
+    """Read one PEC export in chunks of whole cycles.
+
+    Pass it as the ``chunked`` loader keyword, as
+    `cellpy.readers.streaming` does with ``chunk_rows``::
+
+        chunks = ChunkedRead(500_000)
+        c = cellpy.get(path, instrument="pec_csv", chunked=chunks)
+        while (raw := chunks.next_frame()) is not None:
+            ...  # fold the harmonized rows into c
+        chunks.finish(c.data)
+
+    The file is read ``chunk_rows`` rows at a time, and the rows are handed on
+    in chunks that end where a cycle ends: about ``chunk_rows`` rows, plus the
+    rest of the cycle in progress. No step then spans two chunks (PEC loops
+    can interleave two step numbers row by row), so each chunk folds in like a
+    file of its own. The load holds the first chunk only, and `next_frame`
+    returns the others as harmonized native frames. A pre-pass over the cycle
+    and capacity/energy columns gives each chunk what harmonizing needs from
+    the whole file (the zero-based cycle shift and the forgotten-reset
+    threshold), so the chunks together equal a whole-file read.
+    """
+
+    def __init__(self, chunk_rows):
+        if isinstance(chunk_rows, bool) or not isinstance(chunk_rows, int) or chunk_rows < 1:
+            raise ValueError(f"chunk_rows must be a positive integer, got {chunk_rows!r}")
+        self.chunk_rows = chunk_rows
+        self.loader = None
+        self.shift_cycles = False
+        self.scales = {}
+        #: rows read so far
+        self.rows = 0
+        self.cell_id = None
+        #: datetime column → format pinned from the first chunk with a value
+        self.formats = {}
+        #: the file's record on the loaded cell (set by ``DataLoader.loader``)
+        self.fid = None
+        self.pec_metadata = None
+        #: why ``parse`` failed (the load swallows parse errors)
+        self.error = None
+        self._dtypes = {}
+        self._reader = None
+        self._declarations = None
+        self._tail = []
+        self._previous_cycle = None
+        self._last_cycle = None
+        self._reset_state = None
+        self._last_valid = None
+        self._last_row = None
+
+    def start(self, loader):
+        """Scan the whole file and return its first chunk (called by ``parse``)."""
+        self.loader = loader
+        self.shift_cycles, self.scales, missing = loader._scan_whole_file(self.chunk_rows)
+        if missing:
+            raise LoaderError(
+                f"{loader.name}: {missing} row(s) have no cycle number; a chunked read "
+                "cannot group them as a whole-file read does - read the file without chunk_rows"
+            )
+        self._reader = loader._read_csv(chunksize=self.chunk_rows)
+        try:
+            first = self._next_vendor()
+        except Exception:
+            self.close()
+            raise
+        if first is None:
+            return loader._vendor_frame(loader._read_csv(nrows=0), self)
+        self._last_cycle = first.get_column("cycle").max()
+        return first
+
+    def close(self):
+        """Close the file (`next_frame` closes it at the end of the file)."""
+        if self._reader is not None:
+            self._reader.close()
+            self._reader = None
+        self._tail = []
+
+    def _next_vendor(self):
+        """The next vendor frame of the file, ending where a cycle ends (``None`` at the end).
+
+        A method rather than a generator, so no chunk stays referenced while
+        the caller folds it in.
+        """
+        import polars as pl
+
+        pieces = self._tail
+        while self._reader is not None:
+            df = next(self._reader, None)
+            if df is None:
+                self.close()
+                break
+            frame = self.loader._vendor_frame(df, self)
+            del df
+            if not frame.height:
+                continue
+            cycles = frame.get_column("cycle").to_numpy()
+            new = np.empty(len(cycles), dtype=bool)
+            new[1:] = cycles[1:] != cycles[:-1]
+            new[0] = self._previous_cycle is None or cycles[0] != self._previous_cycle
+            self._previous_cycle = cycles[-1]
+            starts = np.flatnonzero(new)
+            if not len(starts):
+                pieces.append(frame)
+                continue
+            cut = int(starts[-1])
+            # filter copies the tail; a slice would keep all of frame alive
+            self._tail = [frame.filter(pl.int_range(pl.len()) >= cut)]
+            pieces = [piece for piece in (*pieces, frame.slice(0, cut)) if piece.height]
+            del frame
+            if pieces:
+                return pl.concat(pieces, how="vertical_relaxed")
+            pieces = self._tail
+        self._tail = []
+        pieces = [piece for piece in pieces if piece.height]
+        return pl.concat(pieces, how="vertical_relaxed") if pieces else None
+
+    def reset_state(self, column_map):
+        """The ``harmonize.ResetState`` shared by all chunks of the file."""
+        from cellpy.readers.instruments.harmonize import ResetState
+
+        if self._reset_state is None:
+            scales = {column_map[name]: value for name, value in self.scales.items() if name in column_map}
+            self._reset_state = ResetState(scales=scales)
+        return self._reset_state
+
+    def track(self, df, cell_id, valid):
+        """Note what the whole-file record needs from a chunk (canonical names)."""
+        if self.cell_id is None:
+            self.cell_id = cell_id
+        if len(valid):
+            self._last_valid = df.iloc[[valid[-1]]]
+        if len(df):
+            self._last_row = df.iloc[[-1]]
+        self.rows += len(df)
+
+    def conform(self, vendor):
+        """Keep each column's dtype from chunk to chunk.
+
+        pandas infers dtypes per chunk: a column with no value in a chunk is
+        cast to the dtype the column has where it holds values. Numeric types
+        that differ are left for the fold to widen; any other difference
+        raises.
+        """
+        import polars as pl
+
+        casts = []
+        for name, dtype in vendor.schema.items():
+            empty = vendor.get_column(name).null_count() == vendor.height
+            known, has_values = self._dtypes.get(name, (None, False))
+            if known is None or (not has_values and not empty):
+                if known is not None and not _compatible(dtype, known):
+                    self._dtype_conflict(name, known, dtype)
+                self._dtypes[name] = (dtype, not empty)
+                continue
+            if dtype == known:
+                continue
+            if empty:
+                casts.append(pl.col(name).cast(known))
+            elif not _compatible(dtype, known):
+                self._dtype_conflict(name, known, dtype)
+        return vendor.with_columns(casts) if casts else vendor
+
+    def _dtype_conflict(self, name, known, dtype):
+        raise LoaderError(
+            f"{self.loader.name}: column {name!r} reads as {known} in one chunk and "
+            f"{dtype} in another; leave it out with passthrough_columns, or read "
+            "the file without chunking"
+        )
+
+    def next_frame(self):
+        """The harmonized native frame of the next chunk after the first (``None`` at the end)."""
+        from cellpy.readers.instruments.harmonize import harmonize
+
+        if self.loader is None:
+            return None
+        vendor = self._next_vendor()
+        if vendor is None:
+            return None
+        cycles = vendor.get_column("cycle")
+        if cycles.min() <= self._last_cycle:
+            self.close()
+            raise LoaderError(
+                f"{self.loader.name}: cycle {cycles.min()} comes back after cycle {self._last_cycle}; "
+                "a chunked read needs cycle numbers that do not decrease - read the file without chunk_rows"
+            )
+        self._last_cycle = cycles.max()
+        if self._declarations is None:
+            self._declarations = self.loader.declarations()
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return harmonize(vendor, self._declarations, strict=False)
+
+    def finish(self, data):
+        """Make ``data``'s record of the file cover all its rows, not just the first chunk."""
+        rows = [frame for frame in (self._last_valid, self._last_row) if frame is not None]
+        last = 0
+        if rows:
+            shell = pd.concat(rows)
+            last = shell["data_point"].max()
+        self.fid.last_data_point = last if last > 0 else 0
+        for index, fid in enumerate(data.raw_data_files):
+            if fid is self.fid:
+                data.raw_data_files_length[index] = self.rows
+        if self.pec_metadata is not None and self.pec_metadata.get("cell_id") is None:
+            self.pec_metadata["cell_id"] = self.cell_id
+
+
+def _compatible(dtype, other):
+    return dtype.base_type() == other.base_type() or (dtype.is_numeric() and other.is_numeric())
+
+
 class DataLoader(BaseLoader):
     """Class for loading exported data from PEC."""
 
@@ -215,6 +427,7 @@ class DataLoader(BaseLoader):
         self._shell = None
         self._shell_of = None
         self._reuse_temp_of = None
+        self._chunked = None
 
     @staticmethod
     def _check_passthrough_columns(value):
@@ -324,29 +537,56 @@ class DataLoader(BaseLoader):
                 ones (original header or sanitised name); ``[]`` keeps only
                 the core columns. The other columns are never parsed, which
                 is most of the memory for wide commercial exports.
+            chunked: a `ChunkedRead`; only its first chunk of rows is parsed
+                here, and it yields the rest.
 
         Returns:
             A polars frame whose recognised columns carry canonical names in
             canonical units, plus the file's other columns under sanitised
             names (passthroughs).
         """
-        import polars as pl
-
         self._set_passthrough_columns(kwargs)
+        chunked = kwargs.get("chunked")
+        self._chunked = chunked
         self.name = source
         self._reuse_temp_of = None
         self.copy_to_temporary()
         self._reuse_temp_of = str(self.name)
         self.number_of_header_lines = self._find_header_length()
 
-        df = self._read_csv()
+        if chunked is None:
+            vendor = self._vendor_frame(self._read_csv())
+        else:
+            try:
+                vendor = chunked.start(self)
+            except Exception as exc:
+                chunked.error = exc
+                raise
+        self._parsed = True
+        return vendor
+
+    def _vendor_frame(self, df, chunked=None):
+        """The canonical, unit-normalised polars frame of ``df`` (consumed).
+
+        ``df`` is the whole data table, or the next chunk of rows of a
+        ``chunked`` read; the chunks then together give the whole-table frame.
+        """
+        import polars as pl
+
+        cell_id = self._take_cell_id(df)
         pec_columns = self._find_pec_columns(df.columns)
         self._rename_to_canonical(df, pec_columns)
         self._sanitize_non_canonical_columns(df)
-        self._convert_units_canonical(df, pec_columns)
-        self._add_missing_canonical_columns(df)
-        self._keep_shell(df)
-        self._parsed_columns = list(df.columns)
+        self._convert_units_canonical(df, pec_columns, formats=None if chunked is None else chunked.formats)
+        self._add_missing_canonical_columns(df, start=0 if chunked is None else chunked.rows)
+        first = chunked is None or chunked.rows == 0
+        if chunked is not None:
+            chunked.track(df, cell_id, self._valid_rows(df))
+            cell_id = chunked.cell_id
+        if first:
+            self._cell_id = cell_id
+            self._keep_shell(df)
+            self._parsed_columns = list(df.columns)
 
         # Column by column, so each pandas column is freed once it is copied
         # (a whole-frame from_pandas holds both copies at once).
@@ -354,17 +594,17 @@ class DataLoader(BaseLoader):
             [pl.from_pandas(df.pop(name)).alias(name) for name in list(df.columns)]
         )
         del df
+        if chunked is not None:
+            vendor = chunked.conform(vendor)
         if "cycle" in vendor.columns:
-            vendor = cycle_number_not_zero(cycle_column="cycle")(vendor)
-        self._parsed = True
+            if chunked is None:
+                vendor = cycle_number_not_zero(cycle_column="cycle")(vendor)
+            elif chunked.shift_cycles:
+                vendor = vendor.with_columns(pl.col("cycle") + 1)
         return vendor
 
-    def _read_csv(self):
-        """Read the data table, skipping the columns this load does not keep.
-
-        Also records the export's cell id; with ``passthrough_columns`` set,
-        the cell id column itself is dropped unless it is listed.
-        """
+    def _wanted_columns(self):
+        """``usecols`` callable: the columns this load keeps."""
         keep = self.passthrough_columns
         extra = None if keep is None else set(keep)
 
@@ -381,24 +621,95 @@ class DataLoader(BaseLoader):
                 or sanitized in extra
             )
 
-        df = pd.read_csv(
+        return wanted
+
+    def _read_csv(self, **read_kwargs):
+        """Read the data table, skipping the columns this load does not keep.
+
+        ``read_kwargs`` go to ``pandas.read_csv`` (``chunksize`` gives a
+        reader of row chunks).
+        """
+        return pd.read_csv(
             self.temp_file_path,
             skiprows=self.number_of_header_lines,
             encoding="utf-8-sig",
-            usecols=wanted,
+            usecols=self._wanted_columns(),
+            **read_kwargs,
         )
 
-        self._cell_id = None
+    def _take_cell_id(self, df):
+        """The export's cell id: the first value of its cell id column.
+
+        With ``passthrough_columns`` set, the cell id column itself is dropped
+        from ``df`` unless it is listed.
+        """
+        extra = None if self.passthrough_columns is None else set(self.passthrough_columns)
+        cell_id = None
         for column in df.columns:
             if self._sanitize_column_name(column) != "cell_id":
                 continue
             first = df[column].first_valid_index()
             if first is not None:
-                self._cell_id = df[column].loc[first]
+                cell_id = df[column].loc[first]
             if extra is not None and not {column, "cell_id"} & extra:
                 df.drop(columns=column, inplace=True)
             break
-        return df
+        return cell_id
+
+    def _scan_whole_file(self, chunk_rows):
+        """What harmonizing a chunk needs from the whole data table.
+
+        Reads only the cycle and capacity/energy columns, ``chunk_rows`` rows at
+        a time, converted as `parse` converts them.
+
+        Returns:
+            ``(shift_cycles, scales, missing)``: whether the cycle numbers
+            start at 0 (and are shifted by one, see ``cycle_number_not_zero``),
+            the largest magnitude of each capacity/energy column (canonical
+            name → value, ``None`` when the column has no value), and how many
+            rows have no cycle number.
+        """
+        wanted = self._wanted_columns()
+        header = self._read_csv(nrows=0).columns
+        pec_columns = self._find_pec_columns(header)
+        scanned = ("cycle", "charge_capacity", "discharge_capacity", "charge_energy", "discharge_energy")
+        columns = {semantic: pec_columns[semantic] for semantic in scanned if semantic in pec_columns}
+        headers = set(columns.values())
+        cycle_min = None
+        missing = 0
+        scales = {semantic: None for semantic in columns if semantic != "cycle"}
+        with pd.read_csv(
+            self.temp_file_path,
+            skiprows=self.number_of_header_lines,
+            encoding="utf-8-sig",
+            usecols=lambda column: column in headers and wanted(column),
+            chunksize=chunk_rows,
+        ) as reader:
+            for df in reader:
+                for semantic, column in columns.items():
+                    values = pd.to_numeric(df[column], errors="coerce")
+                    if semantic == "cycle":
+                        missing += int(values.isna().sum())
+                        low = values.min()
+                        if not pd.isna(low) and (cycle_min is None or low < cycle_min):
+                            cycle_min = low
+                        continue
+                    factor = self._get_unit_factor(semantic, column)
+                    if factor != 1.0:
+                        values = values * factor
+                    high = values.abs().max()
+                    if not pd.isna(high) and (scales[semantic] is None or high > scales[semantic]):
+                        scales[semantic] = high
+        return cycle_min == 0, scales, missing
+
+    def _valid_rows(self, df):
+        """Positions of the rows whose must-have columns are all set."""
+        must_have = [
+            canonical
+            for canonical, attr in self._COLUMN_KEY_TO_CELLPY_HEADER.items()
+            if attr in self._MUST_HAVE_RAW_COLUMNS and canonical in df.columns
+        ]
+        return np.flatnonzero(df[must_have].notna().all(axis=1).to_numpy())
 
     def _keep_shell(self, df):
         """Keep the rows `loader` needs when it does not re-read the file.
@@ -407,14 +718,14 @@ class DataLoader(BaseLoader):
         keeps it) plus the very last row (so the last data point and the file
         length match a full read), under legacy names.
         """
-        hn = self.headers_normal
-        must_have = [
-            canonical
-            for canonical, attr in self._COLUMN_KEY_TO_CELLPY_HEADER.items()
-            if attr in self._MUST_HAVE_RAW_COLUMNS and canonical in df.columns
-        ]
-        valid = np.flatnonzero(df[must_have].notna().all(axis=1).to_numpy())
+        valid = self._valid_rows(df)
         rows = sorted({len(df) - 1, *valid[-1:]}) if len(df) else []
+        self._shell = (df.iloc[rows].rename(columns=self._shell_renaming()), len(df))
+        self._shell_of = str(self.name)
+
+    def _shell_renaming(self):
+        """Canonical → legacy names of the shell rows."""
+        hn = self.headers_normal
         renaming = {
             canonical: hn[attr]
             for canonical, attr in self._COLUMN_KEY_TO_CELLPY_HEADER.items()
@@ -424,8 +735,7 @@ class DataLoader(BaseLoader):
             sub_step_index=hn.sub_step_index_txt,
             sub_step_time=hn.sub_step_time_txt,
         )
-        self._shell = (df.iloc[rows].rename(columns=renaming), len(df))
-        self._shell_of = str(self.name)
+        return renaming
 
     def declarations(self):
         """The declarations for the file most recently parsed.
@@ -480,6 +790,7 @@ class DataLoader(BaseLoader):
             if hasattr(CellpyUnits(), key)
         }
 
+        chunked = self._chunked
         return LoaderDeclarations(
             column_map=column_map,
             raw_units=CellpyUnits(**raw_units),
@@ -487,6 +798,7 @@ class DataLoader(BaseLoader):
             # parse() already converts the vendor date_time to a datetime, so
             # harmonize() only has to derive epoch_time_utc from it.
             datetime_kind="datetime",
+            reset_state=None if chunked is None else chunked.reset_state(column_map),
         )
 
     def _rename_to_canonical(self, df, pec_columns):
@@ -510,13 +822,10 @@ class DataLoader(BaseLoader):
         if renaming:
             df.rename(columns=renaming, inplace=True)
 
-    def _convert_units_canonical(self, df, pec_columns):
-        if "date_time" in df.columns:
-            df["date_time"] = pd.to_datetime(df["date_time"], errors="coerce")
-        if "position_start_time" in df.columns:
-            df["position_start_time"] = pd.to_datetime(
-                df["position_start_time"], errors="coerce"
-            )
+    def _convert_units_canonical(self, df, pec_columns, formats=None):
+        for column in ("date_time", "position_start_time"):
+            if column in df.columns:
+                df[column] = self._to_datetime(df[column], formats)
 
         for semantic, original_header in pec_columns.items():
             canonical = self._CANONICAL.get(semantic)
@@ -532,9 +841,32 @@ class DataLoader(BaseLoader):
             if factor != 1.0:
                 df[canonical] = df[canonical] * factor
 
-    def _add_missing_canonical_columns(self, df):
+    @staticmethod
+    def _to_datetime(series, formats=None):
+        """``pd.to_datetime(series, errors="coerce")``.
+
+        pandas guesses the format from the first value, so a chunk would get
+        its own guess. With ``formats`` (column → format, filled in here) the
+        guess from the first chunk with a value is used for every chunk; a
+        value pandas makes no guess for is parsed per element (``"mixed"``),
+        as a whole-table read would.
+        """
+        if formats is None:
+            return pd.to_datetime(series, errors="coerce")
+        if not (pd.api.types.is_string_dtype(series) or series.dtype == object):
+            return pd.to_datetime(series, errors="coerce")
+        if series.name not in formats:
+            first = series.first_valid_index()
+            if first is None:
+                return pd.to_datetime(series, errors="coerce")
+            value = series.loc[first]
+            guess = guess_datetime_format(value) if isinstance(value, str) else None
+            formats[series.name] = guess or "mixed"
+        return pd.to_datetime(series, errors="coerce", format=formats[series.name])
+
+    def _add_missing_canonical_columns(self, df, start=0):
         if "data_point" not in df.columns:
-            df.insert(0, "data_point", range(1, len(df) + 1))
+            df.insert(0, "data_point", range(start + 1, start + len(df) + 1))
         if "sub_step_index" not in df.columns:
             df["sub_step_index"] = 0
         if "sub_step_time" not in df.columns:
@@ -552,9 +884,17 @@ class DataLoader(BaseLoader):
         self._set_passthrough_columns(kwargs)
 
         self.number_of_header_lines = self._find_header_length()
+        chunked = kwargs.get("chunked")
         prefetched = getattr(self, "_harmonized_prefetch_ok", False)
         if prefetched and self._shell_of == str(self.name):
             raw, n_rows = self._shell
+        elif chunked is not None:
+            if chunked.error is not None:
+                raise chunked.error
+            raise LoaderError(
+                f"{self.name}: a chunked pec_csv read takes the raw from parse(), "
+                "which did not run for this file (is config.reader.use_harmonized_raw off?)"
+            )
         else:
             raw = self._load_pec_data()
             n_rows = len(raw)
@@ -585,6 +925,9 @@ class DataLoader(BaseLoader):
         data.raw = raw
         data.raw_data_files_length.append(n_rows)
         data.summary = pd.DataFrame()
+        if chunked is not None:
+            chunked.fid = self.fid
+            chunked.pec_metadata = data.custom_info["pec_metadata"]
 
         data = self.identify_last_data_point(data)
         return self.validate(data)
@@ -630,6 +973,7 @@ class DataLoader(BaseLoader):
 
     def _load_pec_data(self):
         df = self._read_csv()
+        self._cell_id = self._take_cell_id(df)
         pec_columns = self._find_pec_columns(df.columns)
         self._rename_pec_columns(df, pec_columns)
         self._sanitize_non_cellpy_columns(df)

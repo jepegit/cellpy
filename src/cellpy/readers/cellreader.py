@@ -2421,24 +2421,35 @@ class CellpyCell:
         appended = []
         for file_name in new_files:
             file_name = internals.OtherPath(file_name)
-            if not file_name.is_external and not file_name.is_file():
-                raise NoDataFound(f"Could not find the file {file_name}")
-            new_raw, new_data = self._continuation_raw(file_name)
-            self._fold_continuation_raw(new_raw, find_ir=find_ir)
-            data = self.data
-            if not isinstance(data.loaded_from, (list, tuple)):
-                data.loaded_from = [data.loaded_from]
-            data.loaded_from.append(new_data.loaded_from)
-            data.raw_data_files.extend(new_data.raw_data_files)
-            data.raw_data_files_length.extend(new_data.raw_data_files_length)
+            self._append_raw_file(file_name, find_ir=find_ir)
             appended.append(file_name.name)
-            logging.info(f"append_raw: appended {len(new_raw)} raw rows from {file_name.name}")
+        return appended
+
+    def _append_raw_file(self, file_name, find_ir=True, **parse_kwargs) -> dict:
+        """`append_raw` for one file (the loader is already set up).
+
+        ``parse_kwargs`` go to the loader (``chunked=`` for a chunked
+        ``pec_csv`` read). Returns the offsets applied to the file's rows, as
+        ``_shift_continuation_raw`` keywords.
+        """
+        file_name = internals.OtherPath(file_name)
+        if not file_name.is_external and not file_name.is_file():
+            raise NoDataFound(f"Could not find the file {file_name}")
+        new_raw, new_data, shift = self._continuation_raw(file_name, **parse_kwargs)
+        self._fold_continuation_raw(new_raw, find_ir=find_ir)
+        data = self.data
+        if not isinstance(data.loaded_from, (list, tuple)):
+            data.loaded_from = [data.loaded_from]
+        data.loaded_from.append(new_data.loaded_from)
+        data.raw_data_files.extend(new_data.raw_data_files)
+        data.raw_data_files_length.extend(new_data.raw_data_files_length)
+        logging.info(f"append_raw: appended {len(new_raw)} raw rows from {file_name.name}")
 
         provenance = getattr(self.data, "_provenance", None)
         if provenance is not None:
             provenance["raw_file_names"] = [f.name for f in self.data.raw_data_files if f is not None]
         self._load_marker = None
-        return appended
+        return shift
 
     def _raw_file_recorded(self, file_name) -> bool:
         """True if ``file_name`` is one of this cell's raw files, unchanged on disk.
@@ -2468,13 +2479,15 @@ class CellpyCell:
                 )
         return False
 
-    def _continuation_raw(self, file_name):
+    def _continuation_raw(self, file_name, **parse_kwargs):
         """Read one raw file and offset it to continue this cell's raw (native names).
 
         The rows are built the way the cell's raw was: the harmonized frame when
         the cell came from a single-file harmonized load (it has
         ``epoch_time_utc``), else the loader frame translated to native, as in
-        a multi-file ``from_raw``. Returns ``(raw, loader_data)``.
+        a multi-file ``from_raw``. ``parse_kwargs`` go to the loader. Returns
+        ``(raw, loader_data, shift)``; ``shift`` holds the
+        ``_shift_continuation_raw`` keywords used.
         """
         from cellpy.readers.cellpy_file import translate
 
@@ -2482,15 +2495,14 @@ class CellpyCell:
         s = self.schema.raw
         native = None
         if s.epoch_time_utc in data.raw.columns:
-            native = self._try_harmonized_raw_frame(source=file_name)
+            native = self._try_harmonized_raw_frame(source=file_name, **parse_kwargs)
         if self.loader_class is not None:
             self.loader_class._harmonized_prefetch_ok = native is not None
-        new_data = self.loader(file_name)
+        new_data = self.loader(file_name, **parse_kwargs)
         if new_data is None or not new_data.has_data:
             raise IOError(f"Could not read any data from {file_name}. Aborting.")
         raw = native if native is not None else translate.raw_to_native(new_data.raw)
-        _shift_continuation_raw(
-            raw,
+        shift = dict(
             last_data_point=_max_or(data.raw, s.datapoint_num, None),
             last_cycle=_max_or(data.raw, s.cycle_num, None),
             diff_time=self._continuation_time_shift(
@@ -2500,6 +2512,7 @@ class CellpyCell:
             cycle_col=s.cycle_num,
             test_time_col=s.test_time,
         )
+        _shift_continuation_raw(raw, **shift)
         raw[s.test_id] = data.active_test_id
         mismatch = sorted(set(raw.columns) ^ set(data.raw.columns))
         if mismatch:
@@ -2507,7 +2520,7 @@ class CellpyCell:
                 f"{file_name.name}: raw columns differ from this cell's raw ({mismatch}); "
                 f"rebuild the cell from all raw files instead"
             )
-        return raw[list(data.raw.columns)], new_data
+        return raw[list(data.raw.columns)], new_data, shift
 
     def _fold_continuation_raw(self, new_raw, find_ir=True):
         """Append continuation rows and refresh steps / summary from them."""

@@ -121,6 +121,12 @@ Quick facts:
 - One huge PEC CSV: `passthrough_columns=[]` (with `instrument="pec_csv"`)
   keeps only core raw columns; steps/summary unchanged, peak ≈ 2–2.5× file
   (default ≈ 7.5×). A list keeps named extras. Same value for appends.
+  Too big even so: `build_cellpy_file([f], out, instrument="pec_csv",
+  chunk_rows=200_000)` (also `append_to_cellpy_file(..., chunk_rows=)`)
+  reads it in chunks of whole cycles; same frames, peak follows
+  `chunk_rows` not the file (1.4 GiB export: 1.3 GiB, core-only 0.7 GiB).
+  `pec_csv` only; rows with no cycle number or cycles that go back ⇒
+  `LoaderError`.
 - External metadata (lab DB / BatBase): `c.fetch_meta("batbase", key=None,
   kind="cell_name")` pulls mass / area / nominal capacity / project onto the
   cell like a journal row and records `c.external_links["batbase"]`;
