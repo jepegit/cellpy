@@ -174,6 +174,28 @@ def test_append_raw_renumbers_the_new_rows(tmp_path):
     assert _directions(full)[0] == "DDD"
 
 
+def test_batch_load_forwards_cycle_opening(renumbered, tmp_path, monkeypatch):
+    import polars as pl
+
+    from cellpy.batch import load
+    from cellpy.batch.journal import FILENAME
+
+    monkeypatch.chdir(tmp_path)
+    frame = pl.DataFrame(
+        {
+            FILENAME: ["nw"],
+            "raw_file_names": [str(NEWARE_UIO)],
+            "instrument": ["neware_txt"],
+            "model": ["UIO"],
+            "cycle_mode": ["full_cell"],
+        }
+    )
+    b = load(name="n", project="p", frame=frame, journal_dir=tmp_path, save_cellpy=False, cycle_opening="charge")
+    cell = b.cells["nw"]
+    assert cell.cycle_opening == "charge"
+    assert _directions(cell) == _directions(renumbered)
+
+
 def test_invalid_value_raises():
     c = CellpyCell()
     with pytest.raises(ValueError, match="cycle_opening must be"):

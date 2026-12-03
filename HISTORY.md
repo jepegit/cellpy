@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+* `cycle_opening` renumbers the cycles of a test that starts with the "wrong" half-cycle, for example a full cell started with a discharge, where the tester counts discharge-charge as one cycle. `cellpy.get(path, cycle_mode="full_cell", cycle_opening="charge")` makes every cycle open with a charge: the leading discharge stays cycle 1 on its own, and each charge is paired with the discharge after it in the coulombic efficiency and the extracted curves. The raw cycle numbers and cycle-cumulative capacities are rewritten (cellpy-core `renumber_cycles`), and steps and summary are rebuilt. `"discharge"` does the mirror image. The default, `None`, keeps the tester's counter, so nothing changes unless you set it. The value is stored in the `.cellpy` file. `update()` always does a full reload for such a cell, `append_raw()` rebuilds from the whole raw, and `batch.load(..., cycle_opening="charge")` passes it to every cell. The streaming continuation and `chunk_rows` builds raise `ValueError` for it. (#359)
+
 * Pin `cellpycore==0.2.7` (additive: `CellMeta.uuid`, `renumber_cycles` / `StepDirection`).
 
 * A chunked PEC CSV read (`chunk_rows=n`) now picks the value it guesses the date format from the way pandas does for the whole file: it skips `"NaT"`, `"nan"` and empty strings, as well as missing values. Before, an export whose first `Real Time` or `Position Start Time` value was `"NaT"` was parsed date by date, so rows in another format later in the file got a date where the whole-file read gives NaT.

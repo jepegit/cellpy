@@ -342,6 +342,23 @@ current issue**. `/iflow-doctor` may audit the whole suite against this table.
 | tests/test_neware_nda_two_stage.py::test_bts85_ndax_keeps_cell_temperature | no | | neware_nda load of testdata BTS85 ndax | #1184 | end to end; raw_plot(y="aux_temperature_cell") |
 | tests/test_raw_cycle_info_prepare.py::test_cycle_info_plot_backend_matplotlib | yes | yes | plotutils.cycle_info_plot matplotlib return | #1158 | None, or an axes tuple with get_axes |
 | tests/test_raw_cycle_info_prepare.py::test_cycle_info_plot_plotly_returns_none_unless_get_axes | yes | yes | plotutils.cycle_info_plot plotly return | #1158 | None, or a figure with show |
+| tests/test_cycle_opening.py::test_default_is_off_and_keeps_the_tester_counter | yes | yes | CellpyCell.cycle_opening default | #359 | None == today's frames |
+| tests/test_cycle_opening.py::test_charge_opening_regroups_a_discharge_first_test | yes | yes | CellpyCell._renumber_cycles | #359 | neware_uio [D..C]x4 -> [D] [C D].. [C] |
+| tests/test_cycle_opening.py::test_capacities_follow_the_new_cycles | yes | yes | make_step_table + make_summary | #359 | totals conserved; charge pairs with next discharge |
+| tests/test_cycle_opening.py::test_raw_cumulative_capacity_restarts_each_new_cycle | yes | yes | _renumber_cycles raw write-back | #359 | cumulative_* reset at new boundaries |
+| tests/test_cycle_opening.py::test_already_charge_first_test_is_unchanged | yes | yes | _renumber_cycles no-op | #359 | pec.csv identical frames |
+| tests/test_cycle_opening.py::test_make_step_table_again_is_a_noop | yes | yes | make_step_table idempotence | #359 | |
+| tests/test_cycle_opening.py::test_cellpy_file_round_trip | yes | yes | meta_archive cycle_opening key | #359 | v9 meta.json |
+| tests/test_cycle_opening.py::test_files_without_the_setting_load_as_off | yes | yes | meta_archive | #359 | key absent -> None |
+| tests/test_cycle_opening.py::test_get_cellpy_file_with_new_opening_renumbers | yes | yes | cellpy.get (cellpy-file path) | #359 | rebuild when value changes |
+| tests/test_cycle_opening.py::test_get_cellpy_file_without_raw_refuses_renumbering | yes | yes | cellpy.get load_raw=False | #359 | ValueError |
+| tests/test_cycle_opening.py::test_update_keeps_the_renumbering | yes | yes | CellpyCell.update (full reload) | #359 | head + grown file == full renumbered get |
+| tests/test_cycle_opening.py::test_append_raw_renumbers_the_new_rows | yes | yes | CellpyCell.append_raw | #359 | == get([p0,p1,p2], cycle_opening) |
+| tests/test_cycle_opening.py::test_batch_load_forwards_cycle_opening | yes | yes | batch.load kwarg routing | #359 | |
+| tests/test_cycle_opening.py::test_invalid_value_raises | yes | yes | cycle_opening setter | #359 | StepDirection validation |
+| tests/test_cycle_opening.py::test_legacy_schema_cell_refuses | yes | yes | _renumber_cycles | #359 | native schema only |
+| tests/test_cycle_opening.py::test_streaming_continuation_refuses | yes | yes | streaming.build_cellpy_file | #359 | ValueError |
+| tests/test_cycle_opening.py::test_streaming_append_to_renumbered_file_refuses | yes | yes | streaming.append_to_cellpy_file | #359 | ValueError |
 
 **Columns**
 
