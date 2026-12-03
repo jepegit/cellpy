@@ -47,7 +47,10 @@ table and drops the summary.
      equals `cellpy.get([f1..fN], cycle_opening=…)`.
    - `streaming.build_cellpy_file` / `append_to_cellpy_file` hold only the raw tail in
      continuation folds and `chunk_rows` reads, so they raise `ValueError`. Campaign mode
-     renumbers each file on its own (an append inherits the file's value).
+     renumbers each file on its own (an append inherits the file's value). An append whose
+     files are all recorded already stays a no-op (returns `[]`) and does not raise.
+   - `make_step_table(usteps=True)` raises before building anything, so the cell keeps
+     its step table (core also refuses ustep tables, but only after cellpy stored one).
 6. **`get(cellpy_file, cycle_opening=…)` rebuilds** steps + summary when the value
    differs from the stored one. It raises with `load_raw=False`. Going back to `None` on
    a renumbered file needs a reload from raw, because the tester's counter is not kept

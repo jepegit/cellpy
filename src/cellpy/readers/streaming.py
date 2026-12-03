@@ -536,14 +536,14 @@ def append_to_cellpy_file(
         if mode == "continuation":
             instrument = (getattr(cell.data, "_provenance", None) or {}).get("source_type") or cell.tester
         _check_chunk_rows(chunk_rows, instrument, kwargs)
-    if cell.cycle_opening is not None:
-        _check_cycle_opening(mode, chunk_rows)
-        if mode == "campaign":
-            kwargs.setdefault("cycle_opening", cell.cycle_opening)
     new_files = [f for f in _as_list(file_names) if not cell._raw_file_recorded(f)]
     if not new_files:
         _module_logger.info(f"append_to_cellpy_file: every file is already part of {path.name}")
         return []
+    if cell.cycle_opening is not None:
+        _check_cycle_opening(mode, chunk_rows)
+        if mode == "campaign":
+            kwargs.setdefault("cycle_opening", cell.cycle_opening)
     out = _local_target(out if out is not None else path)
 
     keep_tail = mode == "continuation"

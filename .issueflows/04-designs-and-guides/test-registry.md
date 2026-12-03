@@ -359,6 +359,8 @@ current issue**. `/iflow-doctor` may audit the whole suite against this table.
 | tests/test_cycle_opening.py::test_legacy_schema_cell_refuses | yes | yes | _renumber_cycles | #359 | native schema only |
 | tests/test_cycle_opening.py::test_streaming_continuation_refuses | yes | yes | streaming.build_cellpy_file | #359 | ValueError |
 | tests/test_cycle_opening.py::test_streaming_append_to_renumbered_file_refuses | yes | yes | streaming.append_to_cellpy_file | #359 | ValueError |
+| tests/test_cycle_opening.py::test_streaming_append_of_recorded_files_is_a_noop | yes | yes | streaming.append_to_cellpy_file | #359 | recorded files: [] before the cycle_opening check |
+| tests/test_cycle_opening.py::test_usteps_refuses_and_keeps_the_step_table | yes | yes | make_step_table | #359 | usteps=True raises early; steps untouched |
 
 **Columns**
 

@@ -3336,6 +3336,8 @@ class CellpyCell:
             sort_rows=sort_rows,
             from_data_point=from_data_point,
         )
+        if usteps and self.cycle_opening is not None:
+            raise ValueError("cycle_opening does not support usteps=True")
         result = self.core.make_core_step_table(self.data, **core_kwargs)
 
         if from_data_point is None and self.cycle_opening is not None:

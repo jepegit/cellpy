@@ -213,6 +213,13 @@ def test_legacy_schema_cell_refuses(tester_cell):
         c.make_step_table()
 
 
+def test_usteps_refuses_and_keeps_the_step_table(renumbered):
+    steps = renumbered.data.steps.copy()
+    with pytest.raises(ValueError, match="usteps"):
+        renumbered.make_step_table(usteps=True)
+    pd.testing.assert_frame_equal(renumbered.data.steps, steps)
+
+
 def test_streaming_continuation_refuses(tmp_path):
     parts = _split(tmp_path)
     with pytest.raises(ValueError, match="cycle_opening"):
@@ -223,4 +230,10 @@ def test_streaming_append_to_renumbered_file_refuses(renumbered, tmp_path):
     path = tmp_path / "renumbered.cellpy"
     renumbered.save(path)
     with pytest.raises(ValueError, match="cycle_opening"):
-        streaming.append_to_cellpy_file(path, [tmp_path / "new.csv"])
+        streaming.append_to_cellpy_file(path, _split(tmp_path)[:1])
+
+
+def test_streaming_append_of_recorded_files_is_a_noop(renumbered, tmp_path):
+    path = tmp_path / "renumbered.cellpy"
+    renumbered.save(path)
+    assert streaming.append_to_cellpy_file(path, [NEWARE_UIO]) == []
