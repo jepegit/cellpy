@@ -99,6 +99,9 @@ def build_meta_document(
             name: (link.to_dict() if hasattr(link, "to_dict") else dict(link))
             for name, link in links.items()
         }
+    cycle_opening = getattr(data, "cycle_opening", None)
+    if cycle_opening is not None:
+        doc["cycle_opening"] = cycle_opening
     return doc
 
 
@@ -183,6 +186,7 @@ def apply_meta_document(data: "Data", meta_doc: Mapping[str, Any]) -> None:
             for name, payload in links_doc.items()
             if isinstance(payload, Mapping)
         }
+    data.cycle_opening = meta_doc.get("cycle_opening")
 
     tests_doc = meta_doc.get("tests") or {}
     cell_fallback = meta_doc.get("cell") or {}
