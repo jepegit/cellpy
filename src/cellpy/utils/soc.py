@@ -1,9 +1,8 @@
 """Derived state-of-charge (SOC) and Ah-balance summary columns.
 
 Coulomb-count SOC from per-cycle charge/discharge Ah and a nominal reference.
-Opt-in only — call :meth:`cellpy.readers.cellreader.CellpyCell.add_soc` (or
-:func:`add_soc_to_summary`) after ``make_summary``. Default ``make_summary``
-output is unchanged.
+Opt-in only — call `CellpyCell.add_soc` (or `add_soc_to_summary`) after
+`make_summary`. Default `make_summary` output is unchanged.
 
 MVP rules (see Project ``docs/cellpy-soc-column-scope.md``):
 
