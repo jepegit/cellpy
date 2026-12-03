@@ -115,6 +115,18 @@ def test_build_campaign_matches_merge(tmp_path):
     assert built.data.tests.test_ids == expected.data.tests.test_ids
 
 
+@pytest.mark.parametrize("mode", ["continuation", "campaign"])
+def test_build_pec_without_passthrough_columns(tmp_path, mode):
+    """``passthrough_columns=[]`` reaches every file (append_raw reuses the loader)."""
+    full = cellpy.get(build_cellpy_file(PEC_FILES, tmp_path / "full.cellpy", mode=mode, **PEC_KWARGS), testing=True)
+    slim_path = build_cellpy_file(PEC_FILES, tmp_path / "slim.cellpy", mode=mode, passthrough_columns=[], **PEC_KWARGS)
+    slim = cellpy.get(slim_path, testing=True)
+    columns = list(slim.data.raw.columns)
+    assert len(columns) < len(full.data.raw.columns)
+    pd.testing.assert_frame_equal(slim.data.raw, full.data.raw[columns])
+    _assert_same_frames(slim, full, frames=("steps", "summary"))
+
+
 @pytest.fixture
 def neware_reads(monkeypatch):
     """File names the Neware loader reads from here on."""

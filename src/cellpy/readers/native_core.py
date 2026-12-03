@@ -87,6 +87,18 @@ def _add_summary_extras(summary, schema):
     return _summary_extras_block(summary, cc_col, dc_col, ce_col)
 
 
+def _core_raw(raw, schema):
+    """``raw`` as polars, with only the schema-owned columns the engine reads.
+
+    Passthrough columns (wide vendor exports carry dozens) are never read by
+    the step table or summary, so they are not copied across the seam.
+    """
+    import polars as pl
+
+    columns = [column for column in schema.raw.dtype_map() if column in raw.columns]
+    return pl.from_pandas(raw[columns])
+
+
 def _apply_spec_info(steps, step_specifications, schema, short):
     """Propagate the ``info`` column from step specifications to the step table.
 
@@ -147,12 +159,10 @@ class NativeCellpyCellCore(CellpyCellCore):
         from_data_point: Optional[int] = None,
     ) -> Union[object, "externals.pandas.DataFrame"]:
         """Build the native step table (pandas in / pandas out, native names)."""
-        import polars as pl
-
         from cellpycore import summarizers
 
         tmp = CoreData()
-        tmp.raw = pl.from_pandas(data.raw)
+        tmp.raw = _core_raw(data.raw, self.schema)
 
         kwargs = dict(
             schema=self.schema,
@@ -206,7 +216,11 @@ class NativeCellpyCellCore(CellpyCellCore):
             )
 
         tmp = CoreData()
-        tmp.raw = pl.from_pandas(data.raw)
+        if ir_extractor is None:
+            tmp.raw = _core_raw(data.raw, self.schema)
+        else:
+            # A custom ir_extractor may read any raw column.
+            tmp.raw = pl.from_pandas(data.raw)
         tmp.steps = pl.from_pandas(data.steps)
         tmp.meta_test_dependent = data.meta_test_dependent
 

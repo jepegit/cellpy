@@ -6,6 +6,7 @@ import pathlib
 import re
 import warnings
 
+import numpy as np
 import pandas as pd
 from dateutil.parser import parse
 
@@ -150,6 +151,7 @@ class DataLoader(BaseLoader):
             "internalresistance1ohm",
         },
     }
+    _ALL_ALIASES = frozenset().union(*_HEADER_ALIASES.values())
     _REQUIRED_HEADER_FIELDS = {
         "test",
         "step",
@@ -206,6 +208,44 @@ class DataLoader(BaseLoader):
         self.pec_settings = {}
         self.pec_file_delimiter = ","
         self.number_of_header_lines = None
+        self.passthrough_columns = self._check_passthrough_columns(
+            kwargs.get("passthrough_columns")
+        )
+        self._cell_id = None
+        self._shell = None
+        self._shell_of = None
+        self._reuse_temp_of = None
+
+    @staticmethod
+    def _check_passthrough_columns(value):
+        if value is None:
+            return None
+        if isinstance(value, str) or not all(isinstance(v, str) for v in value):
+            raise TypeError(
+                "passthrough_columns must be None (keep every column) or a list of "
+                f"column names to keep besides the core columns, got {value!r}"
+            )
+        return list(value)
+
+    def _set_passthrough_columns(self, kwargs):
+        if "passthrough_columns" in kwargs:
+            self.passthrough_columns = self._check_passthrough_columns(
+                kwargs["passthrough_columns"]
+            )
+
+    def copy_to_temporary(self):
+        """Reuse the temporary copy ``parse()`` just made for the same file.
+
+        ``loader_executor`` copies again right after ``parse()``; for a big
+        export that is a second full copy of the file. One-shot, so a later
+        ``parse()`` of a file that grew on disk still gets a fresh copy.
+        """
+        if self._reuse_temp_of is not None and self._reuse_temp_of == str(self.name):
+            self._reuse_temp_of = None
+            logging.debug("reusing the temporary copy made by parse()")
+            return
+        self._reuse_temp_of = None
+        super().copy_to_temporary()
 
     @staticmethod
     def _normalize_header_token(token):
@@ -273,6 +313,18 @@ class DataLoader(BaseLoader):
         to its canonical name and converted to the canonical unit, leaving a
         frame ``harmonize()`` can treat like any other (decision, plan §2.6a).
 
+        The file is read once per load: ``parse()`` also keeps the few rows
+        ``loader()`` needs to build its ``Data`` shell when ``from_raw`` has
+        already taken the harmonized raw from here (see `loader`).
+
+        Args:
+            source: the PEC csv export.
+            passthrough_columns: ``None`` (default) keeps every column of the
+                export. A list keeps only the core columns plus the listed
+                ones (original header or sanitised name); ``[]`` keeps only
+                the core columns. The other columns are never parsed, which
+                is most of the memory for wide commercial exports.
+
         Returns:
             A polars frame whose recognised columns carry canonical names in
             canonical units, plus the file's other columns under sanitised
@@ -280,30 +332,100 @@ class DataLoader(BaseLoader):
         """
         import polars as pl
 
+        self._set_passthrough_columns(kwargs)
         self.name = source
+        self._reuse_temp_of = None
         self.copy_to_temporary()
+        self._reuse_temp_of = str(self.name)
         self.number_of_header_lines = self._find_header_length()
 
-        df = pd.read_csv(
-            self.temp_file_path,
-            skiprows=self.number_of_header_lines,
-            encoding="utf-8-sig",
-        )
-        df = df.loc[:, ~df.columns.str.contains("^Unnamed")]
-
+        df = self._read_csv()
         pec_columns = self._find_pec_columns(df.columns)
         self._rename_to_canonical(df, pec_columns)
         self._sanitize_non_canonical_columns(df)
         self._convert_units_canonical(df, pec_columns)
         self._add_missing_canonical_columns(df)
-
-        if "cycle" in df.columns:
-            cycle_shift = cycle_number_not_zero(cycle_column="cycle")
-            df = cycle_shift(pl.from_pandas(df)).to_pandas()
-
+        self._keep_shell(df)
         self._parsed_columns = list(df.columns)
+
+        # Column by column, so each pandas column is freed once it is copied
+        # (a whole-frame from_pandas holds both copies at once).
+        vendor = pl.DataFrame(
+            [pl.from_pandas(df.pop(name)).alias(name) for name in list(df.columns)]
+        )
+        del df
+        if "cycle" in vendor.columns:
+            vendor = cycle_number_not_zero(cycle_column="cycle")(vendor)
         self._parsed = True
-        return pl.from_pandas(df)
+        return vendor
+
+    def _read_csv(self):
+        """Read the data table, skipping the columns this load does not keep.
+
+        Also records the export's cell id; with ``passthrough_columns`` set,
+        the cell id column itself is dropped unless it is listed.
+        """
+        keep = self.passthrough_columns
+        extra = None if keep is None else set(keep)
+
+        def wanted(column):
+            if column.startswith("Unnamed"):
+                return False
+            if extra is None:
+                return True
+            sanitized = self._sanitize_column_name(column)
+            return (
+                self._normalize_header_token(column) in self._ALL_ALIASES
+                or sanitized == "cell_id"
+                or column in extra
+                or sanitized in extra
+            )
+
+        df = pd.read_csv(
+            self.temp_file_path,
+            skiprows=self.number_of_header_lines,
+            encoding="utf-8-sig",
+            usecols=wanted,
+        )
+
+        self._cell_id = None
+        for column in df.columns:
+            if self._sanitize_column_name(column) != "cell_id":
+                continue
+            first = df[column].first_valid_index()
+            if first is not None:
+                self._cell_id = df[column].loc[first]
+            if extra is not None and not {column, "cell_id"} & extra:
+                df.drop(columns=column, inplace=True)
+            break
+        return df
+
+    def _keep_shell(self, df):
+        """Keep the rows `loader` needs when it does not re-read the file.
+
+        The last row whose must-have columns are all set (so ``validate()``
+        keeps it) plus the very last row (so the last data point and the file
+        length match a full read), under legacy names.
+        """
+        hn = self.headers_normal
+        must_have = [
+            canonical
+            for canonical, attr in self._COLUMN_KEY_TO_CELLPY_HEADER.items()
+            if attr in self._MUST_HAVE_RAW_COLUMNS and canonical in df.columns
+        ]
+        valid = np.flatnonzero(df[must_have].notna().all(axis=1).to_numpy())
+        rows = sorted({len(df) - 1, *valid[-1:]}) if len(df) else []
+        renaming = {
+            canonical: hn[attr]
+            for canonical, attr in self._COLUMN_KEY_TO_CELLPY_HEADER.items()
+        }
+        renaming.update(
+            data_point=hn.data_point_txt,
+            sub_step_index=hn.sub_step_index_txt,
+            sub_step_time=hn.sub_step_time_txt,
+        )
+        self._shell = (df.iloc[rows].rename(columns=renaming), len(df))
+        self._shell_of = str(self.name)
 
     def declarations(self):
         """The declarations for the file most recently parsed.
@@ -419,16 +541,26 @@ class DataLoader(BaseLoader):
             df["sub_step_time"] = 0.0
 
     def loader(self, file_name, bad_steps=None, **kwargs):
+        """Build the ``Data`` for one PEC csv export.
+
+        When ``from_raw`` already took the harmonized raw from `parse` for this
+        file, the legacy raw built here is thrown away, so the file is not read
+        again: ``data.raw`` holds only the rows `parse` kept for the shell.
+        """
         if bad_steps is not None:
             warnings.warn("bad_steps is not implemented yet for this instrument")
+        self._set_passthrough_columns(kwargs)
 
         self.number_of_header_lines = self._find_header_length()
-        raw = self._load_pec_data()
+        prefetched = getattr(self, "_harmonized_prefetch_ok", False)
+        if prefetched and self._shell_of == str(self.name):
+            raw, n_rows = self._shell
+        else:
+            raw = self._load_pec_data()
+            n_rows = len(raw)
+        self._shell = self._shell_of = None
         metadata = self._parse_metadata()
-        cell_id = None
-        if "cell_id" in raw.columns and not raw["cell_id"].empty:
-            if raw["cell_id"].notna().any():
-                cell_id = raw["cell_id"].dropna().iloc[0]
+        cell_id = self._cell_id
 
         data = Data()
         self.generate_fid()
@@ -451,7 +583,7 @@ class DataLoader(BaseLoader):
             }
         }
         data.raw = raw
-        data.raw_data_files_length.append(len(raw))
+        data.raw_data_files_length.append(n_rows)
         data.summary = pd.DataFrame()
 
         data = self.identify_last_data_point(data)
@@ -497,13 +629,7 @@ class DataLoader(BaseLoader):
         return data
 
     def _load_pec_data(self):
-        df = pd.read_csv(
-            self.temp_file_path,
-            skiprows=self.number_of_header_lines,
-            encoding="utf-8-sig",
-        )
-        df = df.loc[:, ~df.columns.str.contains("^Unnamed")]
-
+        df = self._read_csv()
         pec_columns = self._find_pec_columns(df.columns)
         self._rename_pec_columns(df, pec_columns)
         self._sanitize_non_cellpy_columns(df)
@@ -597,8 +723,22 @@ class DataLoader(BaseLoader):
             values = pd.to_numeric(series, errors="coerce")
             return values * self._TIME_FACTORS[normalized]
         if normalized == "hoursinhhmmssxxx":
-            return series.apply(self.timestamp_to_seconds)
+            return self._clock_to_seconds(series)
         return pd.to_numeric(series, errors="coerce")
+
+    @staticmethod
+    def _clock_to_seconds(series):
+        """Vectorised `timestamp_to_seconds` (unparseable values become NaN)."""
+        import polars as pl
+
+        if not (pd.api.types.is_string_dtype(series) or series.dtype == object):
+            return pd.to_numeric(series, errors="coerce")
+        parts = pl.from_pandas(series).cast(pl.String).str.split_exact(":", 2).struct
+        h, m, s = (
+            parts.field(f"field_{i}").cast(pl.Float64, strict=False) for i in range(3)
+        )
+        seconds = (h * 3600 + m * 60 + s).to_numpy()
+        return pd.Series(seconds, index=series.index, name=series.name)
 
     def _get_unit_factor(self, semantic_name, header):
         unit = self._normalize_header_token(self._extract_unit_label(header))

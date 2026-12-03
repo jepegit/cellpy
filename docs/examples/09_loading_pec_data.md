@@ -153,6 +153,19 @@ c = cellpy.get("my_cell.cellpy", load_raw=False)  # steps / summary only
 Pass `mode="campaign"` if every file is a separate test (each gets its own
 `test_id`).
 
+Commercial PEC exports often carry ~70 columns (temperatures, peak power,
+test-regime variables, ...), and a single export can be over a GiB. If you only
+need the electrochemical data, pass `passthrough_columns=[]` so the other
+columns are never parsed. Steps and summary are the same; peak memory drops to
+about 2–2.5× the file size instead of ~7.5×. List the extra columns you want to
+keep, by original header or sanitised name:
+
+```python
+c = cellpy.get("Test17868.csv", instrument="pec_csv", passthrough_columns=["temp_degc"])
+build_cellpy_file(files, "my_cell.cellpy", instrument="pec_csv", passthrough_columns=[])
+append_to_cellpy_file("my_cell.cellpy", files, passthrough_columns=[])  # same value as the build
+```
+
 Multiple files can be loaded at once by passing a list of file paths to `cellpy.get()`. The files are sorted by the test number extracted from the file name.
 
 

@@ -1713,8 +1713,8 @@ class CellpyCell:
             if harmonized_raw is not None:
                 # Raw is already native — only rename steps/summary so we do
                 # not pay for a redundant raw_to_native pass (#560 Phase C).
-                # Stamp the grouping key now that the loader set active_test_id.
-                harmonized_raw = harmonized_raw.copy()
+                # Stamp the grouping key now that the loader set active_test_id
+                # (in place: the prefetched frame is not shared).
                 harmonized_raw[cellpy_file_translate._TEST_ID] = data.active_test_id
                 if getattr(data, "steps", None) is not None and len(data.steps.columns):
                     steps = cellpy_file_translate.steps_to_native(data.steps)
@@ -1783,6 +1783,7 @@ class CellpyCell:
                 vendor = loader.parse(source, **parse_kwargs)
                 declarations = loader.declarations()
                 native = harmonize(vendor, declarations, strict=False)
+                del vendor
         except Exception as exc:  # noqa: BLE001 — any failure -> legacy fallback
             logging.info(
                 f"harmonized raw unavailable for {source} ({exc}); "
