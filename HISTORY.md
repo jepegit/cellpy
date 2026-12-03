@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+* Opt-in derived SOC / Ah-balance summary columns via `c.add_soc()` (and
+  `cellpy.utils.soc.add_soc_to_summary`): `soc_start`, `soc_end`, and
+  `ah_balance_{start,end,max,min}`. Coulomb count from per-cycle
+  charge−discharge Ah vs absolute nominal capacity; resets per `test_id`;
+  default anchor is the first deep discharge ≈ nominal (`first_full_state`).
+  Unclamped percent SOC; Ah-balance always in Ah. Default `make_summary`
+  output is unchanged.
+
 * Pin `cellpycore==0.2.7` (additive: `CellMeta.uuid`, `renumber_cycles` / `StepDirection`).
 
 * A chunked PEC CSV read (`chunk_rows=n`) now picks the value it guesses the date format from the way pandas does for the whole file: it skips `"NaT"`, `"nan"` and empty strings, as well as missing values. Before, an export whose first `Real Time` or `Position Start Time` value was `"NaT"` was parsed date by date, so rows in another format later in the file got a date where the whole-file read gives NaT.

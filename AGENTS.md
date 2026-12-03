@@ -149,6 +149,10 @@ Quick facts:
   loader; a `UserWarning` names the columns and how many cycles carried over
   (#989). `.cellpy` files written by cellpy ≤ 2.1.5 keep the un-rebased raw;
   regenerate them from raw (`batch.load(..., force_raw_file=True)`).
+- Opt-in SOC: `c.add_soc()` adds `soc_start` / `soc_end` and `ah_balance_*`
+  (Ah) on the summary from per-cycle charge−discharge vs `nom_cap_abs`
+  (default anchor `first_full_state`; resets per `test_id`). Not in default
+  `make_summary`.
 - Example data: `from cellpy.utils import example_data` → `example_data.raw_file()`.
 - ICA/DVA: `from cellpy import ica` then `ica.dqdv(c)` / `ica.dvdq(c)`.
   Recipe: `opts = ica.IcaOptions(...)` then `options=opts` (or one-off kwargs).

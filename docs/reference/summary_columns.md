@@ -128,6 +128,30 @@ These offset each cycle's curve by the irreversible capacity accumulated so
 far, so that a stack of voltage curves lines up the way the electrode actually
 drifted. Handy for silicon and other high-loss electrodes.
 
+## SOC and Ah balance (opt-in)
+
+Not filled by a plain `make_summary()`. Call `c.add_soc()` afterwards:
+
+```python
+c.add_soc()  # reference="nominal", anchor="first_full_state"
+c.data.summary[["cycle_num", "soc_start", "soc_end", "ah_balance_end"]]
+```
+
+| Column | Meaning |
+| --- | --- |
+| `soc_start` / `soc_end` | Unclamped coulomb-SOC in **percent** at the start / end of the cycle |
+| `ah_balance_start` / `ah_balance_end` | Running Ah balance (always **Ah**) |
+| `ah_balance_max` / `ah_balance_min` | Intra-cycle extrema from a discharge-then-charge walk of the cycle capacities |
+
+`ΔAh = charge_capacity − discharge_capacity` per cycle, accumulated within each
+`test_id` (campaign merges reset). Divided by absolute nominal capacity
+(`nom_cap_abs`). Default anchor `first_full_state`: after the first deep
+discharge ≈ nominal, set balance to empty (0 Ah) at that mid-cycle point, then
+continue. Values are unclamped (can be &lt;0 or &gt;100). Half-cell / anode
+`cycle_mode` sign flip is not applied in this MVP. Column name strings live in
+`cellpy.utils.soc` for now (not yet on `HeadersSummary` / cellpy-core
+`CycleCols`).
+
 ## RIC — relative irreversible capacity
 
 Three cumulative ageing indicators, each a running sum over cycles
