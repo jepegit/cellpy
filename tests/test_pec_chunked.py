@@ -235,6 +235,37 @@ def test_chunked_datetime_format_is_pinned_from_the_first_chunk():
 
 
 @pytest.mark.parametrize(
+    "first",
+    [["NaT", "02/22/2019 16:23:27"], ["", "02/22/2019 16:23:27"], ["nan", "NaT"], [None, "02/22/2019 16:23:27"]],
+)
+def test_chunked_datetime_format_skips_what_pandas_skips(first):
+    """pandas guesses from the first value that is not NaN, ``"NaT"``/``"nan"``
+    or empty; a chunk starting with one of those must not decide the format."""
+    first = pd.Series(first, name="date_time", dtype=object)
+    later = pd.Series(["02/22/2019 16:23:31", "2019-02-23 10:00:00"], name="date_time", index=[2, 3], dtype=object)
+    formats = {}
+    chunks = pd.concat([pec_csv.DataLoader._to_datetime(s, formats) for s in (first, later)])
+    whole = pd.to_datetime(pd.concat([first, later]), errors="coerce")
+    pd.testing.assert_series_equal(chunks, whole)
+    assert chunks.iloc[-1] is pd.NaT
+    assert formats == {"date_time": "%m/%d/%Y %H:%M:%S"}
+
+
+def test_chunked_build_with_leading_nat_dates_matches_whole_file(tmp_path):
+    def real_time(i, old):
+        if i < 3:
+            return "NaT"
+        if i >= 8000:
+            return pd.Timestamp(old).isoformat(sep=" ")
+        return old
+
+    odd = _rewritten(PEC_CSV, tmp_path / "odd.csv", "Real Time", real_time)
+    whole, chunked = _build_both([odd], tmp_path, chunk_rows=1000)
+    assert whole.data.raw[whole.schema.raw.epoch_time_utc].isna().sum() > 3
+    _assert_same_cells(whole, chunked)
+
+
+@pytest.mark.parametrize(
     "kwargs, match",
     [
         (dict(chunk_rows=0), "positive integer"),

@@ -21,6 +21,9 @@ from cellpy.readers.data_structures import Data
 from cellpy.readers.instruments.base import BaseLoader
 from cellpy.readers.instruments.hooks import cycle_number_not_zero
 
+# Strings pandas skips, like NaN, when it picks the value to guess a date format from.
+_NAT_STRINGS = frozenset({"NaT", "nat", "NAT", "nan", "NaN", "NAN"})
+
 
 def inspect_pec_csv_metadata(file_name):
     """Inspect PEC CSV preamble metadata without loading the full dataset."""
@@ -849,20 +852,29 @@ class DataLoader(BaseLoader):
         its own guess. With ``formats`` (column → format, filled in here) the
         guess from the first chunk with a value is used for every chunk; a
         value pandas makes no guess for is parsed per element (``"mixed"``),
-        as a whole-table read would.
+        as a whole-table read would. The first value is picked as pandas
+        picks it, so a leading ``"NaT"`` or empty string does not decide.
         """
         if formats is None:
             return pd.to_datetime(series, errors="coerce")
         if not (pd.api.types.is_string_dtype(series) or series.dtype == object):
             return pd.to_datetime(series, errors="coerce")
         if series.name not in formats:
-            first = series.first_valid_index()
-            if first is None:
+            value = DataLoader._first_date_value(series)
+            if value is None:
                 return pd.to_datetime(series, errors="coerce")
-            value = series.loc[first]
-            guess = guess_datetime_format(value) if isinstance(value, str) else None
+            guess = guess_datetime_format(value) if type(value) is str else None
             formats[series.name] = guess or "mixed"
         return pd.to_datetime(series, errors="coerce", format=formats[series.name])
+
+    @staticmethod
+    def _first_date_value(series):
+        for value in series:
+            if isinstance(value, str) and (not value or value in _NAT_STRINGS):
+                continue
+            if not pd.isna(value):
+                return value
+        return None
 
     def _add_missing_canonical_columns(self, df, start=0):
         if "data_point" not in df.columns:
