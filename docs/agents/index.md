@@ -105,6 +105,11 @@ c.save("out/my_cell.cellpy")  # cellpy file — fast reload later
 c.to_csv("out/csv_export")
 ```
 
+Bio-Logic `.mpr` files load with `instrument="biologics_mpr"`. Data-module
+versions 0, 2 and 3 are read. Version 3 uses the version-2 record layout
+with one extra byte before the data array. A file that uses the longer
+EC-Lab 11.50 module header is still not read.
+
 `save` is atomic: it writes a staged file next to the destination and replaces it
 only once complete, so an interrupted save leaves any previous file intact and
 never produces a half-written archive. No app-side staging needed for a single
