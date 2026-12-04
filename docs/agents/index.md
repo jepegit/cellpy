@@ -568,6 +568,11 @@ Other measured knobs for a slow first batch load:
   folders (remote path URIs are skipped); do not commit those.
 - **Plot backends in headless CI** — set `MPLBACKEND=Agg` when running tests
   or batch plot export without a display.
+- **SSH Host aliases** — `scp://odin/...` connects when `~/.ssh/config` has
+  `Host odin` / `HostName` (and `IdentityFile`, or `CELLPY_KEY_FILENAME`).
+  The saved path stays the alias. `Include` is followed; `ProxyJump` is not.
+  `check_connection(uri)` prints the rewrite. See
+  [Remote paths](../guides/remote_paths.md).
 
 ## Where to read next
 

@@ -169,7 +169,7 @@ file:
 | Setting | Environment variable |
 | --- | --- |
 | password | `CELLPY_PASSWORD` |
-| ssh key file | `CELLPY_KEY_FILENAME` (required for reliable remotes; see [Remote paths](../guides/remote_paths.md) / #687) |
+| ssh key file | `CELLPY_KEY_FILENAME`, or `IdentityFile` in `~/.ssh/config` (see [Remote paths](../guides/remote_paths.md)) |
 | host | `CELLPY_HOST` |
 | user | `CELLPY_USER` |
 
