@@ -5695,6 +5695,52 @@ def merge_cells(cells, mode="campaign", **kwargs) -> "CellpyCell":
     return merged
 
 
+def _get_chunked(filename, *, chunk_rows, **get_kwargs):
+    """Load raw PEC files through ``build_cellpy_file`` and return the cell.
+
+    The CSV is read ``chunk_rows`` rows at a time into a temporary ``.cellpy``
+    file, which is then opened in full. ``max_raw_files_to_merge`` does not
+    apply. The temporary file is removed; ``loaded_from`` points at the raw
+    files again.
+    """
+    import tempfile
+    from pathlib import Path
+
+    from cellpy.readers.streaming import build_cellpy_file
+
+    if get_kwargs.pop("load_raw", None) is False:
+        raise ValueError(
+            "chunk_rows reads raw pec_csv files and returns the full cell; "
+            "load_raw=False applies to an existing .cellpy file"
+        )
+    get_kwargs.pop("_keep_cell", None)
+    testing = bool(get_kwargs.get("testing", False))
+    logging.info(f"Loading raw file(s) in chunks of {chunk_rows} rows")
+    # v9 does not store loader custom_info; keep the in-memory cell's copy.
+    built_cell: list = []
+    with tempfile.TemporaryDirectory(prefix="cellpy-chunk-") as work:
+        built = build_cellpy_file(
+            filename,
+            Path(work) / "cell.cellpy",
+            chunk_rows=chunk_rows,
+            _keep_cell=built_cell,
+            **get_kwargs,
+        )
+        cell = get(built, testing=testing)
+    if built_cell and built_cell[0].data.custom_info:
+        cell.data.custom_info = built_cell[0].data.custom_info
+    names = [
+        f.full_name
+        for f in (cell.data.raw_data_files or [])
+        if getattr(f, "full_name", None)
+    ]
+    if len(names) == 1:
+        cell.data.loaded_from = names[0]
+    elif names:
+        cell.data.loaded_from = names
+    return cell
+
+
 def get(
     filename=None,
     instrument=None,
@@ -5727,6 +5773,7 @@ def get(
     source_extra=None,
     strict=None,
     cycle_opening=None,
+    chunk_rows: Optional[int] = None,
     **kwargs,
 ):
     """Create a CellpyCell object.
@@ -5746,7 +5793,18 @@ def get(
             tester's cycle counter). Use ``"charge"`` for a full cell whose test
             starts with a discharge. For a cellpy-file, a new value re-makes the
             step table and summary (needs the raw rows). See
-            ``CellpyCell.cycle_opening``.
+            ``CellpyCell.cycle_opening``. Not with ``chunk_rows`` (``ValueError``).
+        chunk_rows (int): read each raw ``pec_csv`` file this many rows at a time
+            (default ``None``: read each file whole). The CSV is parsed through
+            ``build_cellpy_file``, so the parse stays bounded by ``chunk_rows``
+            (plus the longest cycle). The returned cell holds the full raw,
+            steps, and summary, matching a ``get`` without ``chunk_rows`` for
+            one file. Several files are one continued test, and
+            ``max_raw_files_to_merge`` does not apply. Only ``instrument="pec_csv"``.
+            A cellpy file, no raw file, ``load_raw=False``, ``step_kwargs``,
+            ``summary_kwargs`` other than ``find_ir``, or ``cycle_opening``
+            raises ``ValueError``. Rows with no cycle number, or cycle numbers
+            that go back, raise ``LoaderError``.
         mass (float or str): mass of active material in cellpy_units (default mg)
             (defaults to mass given in cellpy-file or 1.0). Pass a string with unit
             (e.g. "1.14 mg") to override cellpy_units.
@@ -5841,6 +5899,9 @@ def get(
         >>> # load three subsequent raw-files (of one cell) and merge them:
         >>> c = cellpy.get(["my_data_01.res", "my_data_02.res", "my_data_03.res"])
         >>>
+        >>> # load a large PEC csv in row chunks (same frames as a whole read):
+        >>> c = cellpy.get("big_export.csv", instrument="pec_csv", chunk_rows=200_000)
+        >>>
         >>> # load a data set and get the summary charge and discharge capacities
         >>> # in Ah/g:
         >>> c = cellpy.get("my_data.res", units=dict(capacity="Ah"))
@@ -5897,6 +5958,8 @@ def get(
     # used if all you want is an empty CellpyCell object
     if filename is None:
         if cellpy_file is None:
+            if chunk_rows is not None:
+                raise ValueError("chunk_rows needs one or more raw pec_csv files")
             logging.info("Running cellpy.get without a filename")
             logging.info("Returning an empty CellpyCell object.")
             cellpy_instance = _update_meta(
@@ -5944,6 +6007,11 @@ def get(
             logging.debug(f"Error during checking if similar: {e}")
             logging.debug("Setting load_cellpy_file to False")
 
+    if chunk_rows is not None and load_cellpy_file:
+        raise ValueError(
+            "chunk_rows reads raw pec_csv files in row chunks; this call loads a cellpy file"
+        )
+
     if load_cellpy_file:
         logging.info(f"Loading cellpy-file: {filename}")
         if kwargs.pop("post_processor_hook", None) is not None:
@@ -5982,6 +6050,56 @@ def get(
             cellpy_instance.make_step_table(**step_kwargs)
             cellpy_instance.make_summary(**summary_kwargs)
         return cellpy_instance
+
+    if chunk_rows is not None:
+        # Legacy callers put nom_cap_specifics inside summary_kwargs. Pull it
+        # out before the streaming checks, which only allow find_ir there.
+        if nom_cap_specifics is None:
+            nom_cap_specifics = summary_kwargs.pop("nom_cap_specifics", None)
+        cell = _get_chunked(
+            filename,
+            chunk_rows=chunk_rows,
+            instrument=instrument,
+            instrument_file=instrument_file,
+            cycle_mode=cycle_mode,
+            mass=mass,
+            nominal_capacity=nominal_capacity,
+            nom_cap_specifics=nom_cap_specifics,
+            loading=loading,
+            area=area,
+            estimate_area=estimate_area,
+            logging_mode=logging_mode,
+            custom_log_dir=custom_log_dir,
+            custom_log_config_path=custom_log_config_path,
+            auto_summary=auto_summary,
+            units=units,
+            step_kwargs=step_kwargs or None,
+            summary_kwargs=summary_kwargs,
+            testing=testing,
+            refuse_copying=refuse_copying,
+            debug=debug,
+            cycle_opening=cycle_opening,
+            **kwargs,
+        )
+        if source_record is not None:
+            # Same order as a raw get: source, then explicit keywords, then summary.
+            applied = cell._apply_meta_record(source_record, files=source_files)
+            cell = _update_meta(
+                cell,
+                cycle_mode=cycle_mode,
+                cycle_opening=cycle_opening,
+                mass=mass,
+                nominal_capacity=nominal_capacity,
+                nom_cap_specifics=nom_cap_specifics,
+                area=area,
+                loading=loading,
+                estimate_area=estimate_area,
+                units=units,
+            )
+            if applied and auto_summary:
+                cell.make_step_table(**step_kwargs)
+                cell.make_summary(**summary_kwargs)
+        return cell
 
     logging.debug("Prepare for loading raw-file(s)")
     logging.debug("checking instrument and instrument_file")

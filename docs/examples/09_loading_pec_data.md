@@ -175,10 +175,22 @@ export, peak RSS is 1.3 GiB at 200 000 rows, or 0.7 GiB with
 `passthrough_columns=[]`; a whole-file load needs about 11 GiB. Smaller
 chunks use less memory but take longer.
 
+The same chunked read is available from `cellpy.get`. It returns the cell
+(full raw, steps, and summary, matching a load without `chunk_rows` for one
+file). The CSV is still parsed in chunks; the cell then holds the frames. Use
+the builder when the cell itself is too big to keep in memory, and open it
+with `load_raw=False`.
+
 ```python
+c = cellpy.get("Test17868.csv", instrument="pec_csv", chunk_rows=200_000)
 build_cellpy_file(["Test17868.csv"], "my_cell.cellpy", instrument="pec_csv", chunk_rows=200_000)
 append_to_cellpy_file("my_cell.cellpy", files, chunk_rows=200_000)
 ```
+
+`chunk_rows` is only for raw `pec_csv` files. Another instrument, a `.cellpy`
+file, `step_kwargs` (including `usteps`), or `cycle_opening` raises
+`ValueError`. `max_raw_files_to_merge` does not apply to this path.
+`batch.load` does not take `chunk_rows`.
 
 A chunked read refuses (with a `LoaderError`) files that it cannot split
 into the same frames as a whole read: rows without a cycle number, cycle

@@ -277,3 +277,76 @@ def test_chunked_build_with_leading_nat_dates_matches_whole_file(tmp_path):
 def test_chunk_rows_rejects_bad_arguments(tmp_path, kwargs, match):
     with pytest.raises(ValueError, match=match):
         build_cellpy_file(PEC_FILES, tmp_path / "x.cellpy", **{**PEC_KWARGS, **kwargs})
+
+
+@pytest.mark.parametrize("passthrough", [None, []])
+def test_get_chunk_rows_matches_whole_file_get(passthrough, monkeypatch):
+    """``cellpy.get(..., chunk_rows=)`` goes through the streaming builder."""
+    seen = {}
+    real = streaming.build_cellpy_file
+
+    def spy(files, path, **kwargs):
+        seen["chunk_rows"] = kwargs.get("chunk_rows")
+        return real(files, path, **kwargs)
+
+    monkeypatch.setattr(streaming, "build_cellpy_file", spy)
+    extra = {} if passthrough is None else {"passthrough_columns": passthrough}
+    whole = cellpy.get(PEC_CSV, **PEC_KWARGS, **extra)
+    chunked = cellpy.get(PEC_CSV, chunk_rows=1000, **PEC_KWARGS, **extra)
+    assert seen["chunk_rows"] == 1000
+    assert "cellpy-chunk-" not in str(chunked.data.loaded_from)
+    _assert_same_cells(chunked, whole)
+
+
+def test_get_chunk_rows_several_files_skip_the_merge_cap(monkeypatch):
+    """The chunked path is ``build_cellpy_file``: no ``max_raw_files_to_merge`` cap.
+
+    Steps and summary match an in-memory multi-file ``get``. Raw follows the
+    streaming continuation (integer widths can differ from the legacy loader).
+    """
+    monkeypatch.setattr(config.reader, "max_raw_files_to_merge", 1)
+    chunked = cellpy.get(PEC_FILES, chunk_rows=50, **PEC_KWARGS)
+    with pytest.raises(ValueError, match="max_raw_files_to_merge"):
+        cellpy.get(PEC_FILES, **PEC_KWARGS)
+
+    monkeypatch.setattr(config.reader, "max_raw_files_to_merge", 20)
+    whole = cellpy.get(PEC_FILES, **PEC_KWARGS)
+    keys = ["test_id", "cycle_num", "step_num"]
+    for cell in (chunked, whole):
+        cell.data.steps = cell.data.steps.sort_values(keys).reset_index(drop=True)
+    pd.testing.assert_frame_equal(chunked.data.summary, whole.data.summary, check_dtype=False)
+    pd.testing.assert_frame_equal(chunked.data.steps, whole.data.steps, check_dtype=False)
+    # Multi-file get uses the legacy raw columns. Continuation (this path)
+    # matches get(first) + append_raw, including the harmonized columns.
+    continued = cellpy.get(PEC_FILES[0], **PEC_KWARGS)
+    continued.append_raw(PEC_FILES[1:])
+    _assert_same_cells(chunked, continued)
+
+
+@pytest.mark.parametrize(
+    "kwargs, match",
+    [
+        (dict(instrument="neware_txt", chunk_rows=100), "pec_csv"),
+        (dict(**PEC_KWARGS, chunk_rows=0), "positive integer"),
+        (dict(**PEC_KWARGS, chunk_rows=True), "positive integer"),
+        (dict(**PEC_KWARGS, chunk_rows=100, step_kwargs={"usteps": True}), "step_kwargs"),
+        (dict(**PEC_KWARGS, chunk_rows=100, cycle_opening="charge"), "cycle_opening"),
+        (dict(**PEC_KWARGS, chunk_rows=100, load_raw=False), "load_raw=False"),
+    ],
+)
+def test_get_chunk_rows_rejects_what_cannot_chunk(kwargs, match):
+    with pytest.raises(ValueError, match=match):
+        cellpy.get(PEC_CSV, **kwargs)
+
+
+def test_get_chunk_rows_rejects_a_cellpy_file(tmp_path):
+    cell = cellpy.get(PEC_CSV, **PEC_KWARGS)
+    path = tmp_path / "cell.cellpy"
+    cell.save(path)
+    with pytest.raises(ValueError, match="cellpy file"):
+        cellpy.get(path, chunk_rows=100, testing=True)
+
+
+def test_get_chunk_rows_needs_a_raw_file():
+    with pytest.raises(ValueError, match="raw pec_csv"):
+        cellpy.get(chunk_rows=100)

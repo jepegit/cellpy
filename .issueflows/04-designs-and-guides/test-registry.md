@@ -245,6 +245,11 @@ current issue**. `/iflow-doctor` may audit the whole suite against this table.
 | tests/test_pec_chunked.py::test_chunked_datetime_format_skips_what_pandas_skips | yes | yes | DataLoader._first_date_value | PEC Phase B follow-up | leading "NaT" / "" / "nan" / None; later other format == whole read (NaT) |
 | tests/test_pec_chunked.py::test_chunked_build_with_leading_nat_dates_matches_whole_file | yes | yes | DataLoader._to_datetime | PEC Phase B follow-up | "NaT" first rows + ISO rows after 8000; chunk 1000 == whole-file build |
 | tests/test_pec_chunked.py::test_chunk_rows_rejects_bad_arguments | yes | yes | streaming._check_chunk_rows | PEC Phase B | 0 / True / non-pec instrument / step_kwargs |
+| tests/test_pec_chunked.py::test_get_chunk_rows_matches_whole_file_get | yes | yes | cellreader.get(chunk_rows) | #1251 | one pec.csv, passthrough None / []; routes through build_cellpy_file; frames == get |
+| tests/test_pec_chunked.py::test_get_chunk_rows_several_files_skip_the_merge_cap | yes | yes | cellreader.get(chunk_rows) | #1251 | 3 files under max_raw_files_to_merge=1; steps/summary/raw values == get |
+| tests/test_pec_chunked.py::test_get_chunk_rows_rejects_what_cannot_chunk | yes | yes | cellreader.get(chunk_rows) | #1251 | neware / 0 / True / usteps / cycle_opening / load_raw=False |
+| tests/test_pec_chunked.py::test_get_chunk_rows_rejects_a_cellpy_file | yes | yes | cellreader.get(chunk_rows) | #1251 | ValueError, does not chunk a .cellpy |
+| tests/test_pec_chunked.py::test_get_chunk_rows_needs_a_raw_file | yes | yes | cellreader.get(chunk_rows) | #1251 | no filename |
 | tests/test_live_poll.py::test_poll_updates_on_growth_and_stops_at_max_polls | yes | yes | utils.live.poll | #781 | fake clock grows file; result == full load |
 | tests/test_live_poll.py::test_poll_from_path_fires_on_update_for_the_initial_load | yes | yes | utils.live.poll (path input) | #781 | |
 | tests/test_live_poll.py::test_poll_stops_on_until | yes | yes | utils.live._should_stop | #781 | |
