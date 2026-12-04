@@ -542,6 +542,10 @@ class Data:
         # ExternalLink (external id, uri, fetched_at, fields supplied).
         # Filled by CellpyCell.fetch_meta; persisted in v9 meta.json.
         self.external_links: Dict[str, Any] = {}
+        # Step direction that opens a cycle ("charge" / "discharge"), or None to
+        # keep the tester's counter (#359). Set via CellpyCell.cycle_opening;
+        # persisted in v9 meta.json.
+        self.cycle_opening: Optional[str] = None
         # Compact per-test grouping key of the active test (0 = single,
         # unmerged; matches the engine's test_id convention). Note: the legacy
         # ``meta_test_dependent.test_ID`` is the *tester-assigned* id (e.g.
