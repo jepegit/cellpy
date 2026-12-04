@@ -21,7 +21,7 @@ Stage 6 is a draft with no tracking issue. Each bullet is (size, release).
 
 ## 2. Carry the rest of Stage 5 into 2.3 so the 2.2.0 tag is not waiting on it
 
-- #312, split one CCCV step into CC and CV substeps; needs a core index (medium, waits on cellpycore)
+- #312, split one CCCV step into CC and CV substeps; needs a core index first (medium, 2.3)
 - #888, pick reference performance tests out of a lifetime run (large, 2.3)
 - #338, add opt-in CSV sniffing so a wrong guess cannot change the loader (medium, 2.3)
 - #306, export one test from an Arbin database (large, 2.3)
@@ -110,7 +110,7 @@ Outside this plan: cellpy-simple-gui #176 color schemes (small), #135 server-sid
 - J5. Confirm Stage 6 (§9 decisions 1–8), including P0 and the X1/F3 amendments. Undecided. After the 2.2.0 tag, then F1 and X1.
 - J6. `max_raw_files_to_merge` stays 20 until you change it. Raising the default widens the in-memory path that runs out of memory.
 - Stage 6 §9.4. Delete the legacy bridge in 2.4, or call that deletion 3.0. Undecided.
-- J2 and J3 are decided: the next release is 2.2.0, and #312, #888, #338, #306, #827, #691, #352, and CEL-21 go to 2.3. That list is not ticked on #783 yet.
+- J2 and J3 are decided: the next release is 2.2.0, and #312, #888, #338, #306, #827, #691, and #352 go to 2.3. CEL-21 is grouped with that set here. The list is not ticked on #783 yet.
 
 ## Manual steps for Jan
 
