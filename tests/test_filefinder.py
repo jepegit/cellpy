@@ -350,7 +350,7 @@ def test_find_in_raw_file_directory_remote_no_isfile_stat(
     # filefinder does not pass testing=True; skip real key-file existence check.
     monkeypatch.setattr(
         "cellpy.internals.otherpath._credentials_from_env",
-        lambda *, testing=False: {},
+        lambda *, testing=False, identity_files=None: {},
     )
 
     from cellpy.internals.connections import OtherPath

@@ -22,6 +22,9 @@ Branch: `687-ssh-config-host-alias`.
 
 - `uv run pytest tests/test_otherpath_ssh_config.py`: 9 passed.
 - `uv run pytest -m essential`: 1123 passed, 77 skipped.
+- CI full suite: `test_find_in_raw_file_directory_remote_no_isfile_stat`
+  stubbed `_credentials_from_env` without the new `identity_files` argument,
+  so the remote dump came back empty. The stub now accepts that argument.
 
 ## Remaining
 
