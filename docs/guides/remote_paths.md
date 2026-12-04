@@ -34,35 +34,43 @@ Set one of these environment variables (or in your `.env_cellpy` file):
 | `CELLPY_PASSWORD` | Password fallback if no key is set |
 | `CELLPY_HOST` / `CELLPY_USER` | Optional helpers used by some tools/tests |
 
-Paramiko may also use your SSH agent for keys. Do not put passwords in the
-cellpy YAML config file.
+Paramiko may also use your SSH agent for keys that the agent already holds.
+Do not put passwords in the cellpy YAML config file.
 
-### OpenSSH `Host` aliases (known limitation, #687)
+### OpenSSH `Host` aliases
 
-URIs that use a short **`Host` alias** from `~/.ssh/config` (for example
-`scp://odin/...` when `Host odin` maps to a real `HostName`) often fail with
-`getaddrinfo` / DNS errors after the OtherPath → UPath switch. OpenSSH resolves
-the alias; Paramiko/fsspec as used today typically does **not**.
+A URI may use the short name from `~/.ssh/config`:
 
-**Workaround (supported today):**
-
-1. Put the **fully resolvable hostname** (or IP) in the URI, not the short alias.
-2. Export the private key explicitly (OpenSSH `IdentityFile` alone is not enough
-   for this path):
-
-```bash
-export CELLPY_KEY_FILENAME="/path/to/your/private_key"
+```text
+scp://odin/home/user/projects
 ```
 
-```yaml
-Paths:
-  # use the real HostName from ssh config, not the Host alias
-  rawdatadir: scp://d1-odin-01.example.org/home/user/projects
+```text
+Host odin
+  HostName d1-odin-01.example.org
+  User jepe
+  IdentityFile ~/.ssh/id_odin
 ```
 
-If an earlier failed run left journal `raw_file_names` empty, recreate the
-journal after fixing the URI. Restoring full `~/.ssh/config` Host-alias support
-is tracked in [#687](https://github.com/jepegit/cellpy/issues/687).
+cellpy reads that file when it connects (Paramiko, including `Include`).
+The URI text stays `scp://odin/...`; the connection uses the real host.
+
+| SSH config key | Effect |
+| --- | --- |
+| `HostName` | DNS name or IP used for the connection |
+| `User` | Used when the URI has no `user@`. A user in the URI wins |
+| `Port` | Used when the URI has no port. A port in the URI wins |
+| `IdentityFile` | Used when `CELLPY_KEY_FILENAME` and `CELLPY_PASSWORD` are both unset |
+
+`CELLPY_KEY_FILENAME` wins over `IdentityFile`. `CELLPY_PASSWORD` is used only
+when no key file is set. `ProxyJump` and `ProxyCommand` are not applied.
+
+`check_connection` prints the rewrite (`odin` → the resolved authority)
+before it tries the network. A short name with no `HostName` in that file
+is still used as a DNS name, and the diagnostic says so.
+
+If an earlier failed listing left journal `raw_file_names` empty, recreate
+the journal after the alias resolves.
 
 ## Configuring a remote raw-data directory
 

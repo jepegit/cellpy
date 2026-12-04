@@ -11,9 +11,12 @@ speak SSH/SFTP.
 **Supported product schemes:** `ssh://`, `sftp://`, `scp://` (`scp` aliased to
 `sftp`). Other schemes are rejected with a clear error even if UPath could open them.
 
-**Credentials:** `CELLPY_KEY_FILENAME` / `CELLPY_PASSWORD` (and host/user env where
-used) map into fsspec/Paramiko `storage_options`. SSH agent / `~/.ssh/config` follow
-Paramiko defaults.
+**Credentials:** `CELLPY_KEY_FILENAME` / `CELLPY_PASSWORD` map into fsspec/Paramiko
+`storage_options` (`CELLPY_KEY_FILENAME` wins over the password). At connect time
+cellpy also reads `~/.ssh/config` (Paramiko, `Include` inlined) and applies
+`HostName`, `User`, `Port`, and `IdentityFile` when the env vars are unset.
+The URI string is not rewritten. `ProxyJump` / `ProxyCommand` are not applied
+(#687).
 
 **Not a `pathlib.Path` subclass:** call sites must accept `OtherPath` / `PathLike`
 explicitly; do not rely on `isinstance(x, pathlib.Path)`.

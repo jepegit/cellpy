@@ -3,6 +3,10 @@
 ``OtherPath`` is a thin compatibility wrapper around ``upath.UPath``. Remote
 reads use fsspec/Paramiko; callers that need a local file should use
 ``copy()`` (or the cellpy load seams that call it).
+
+OpenSSH ``Host`` aliases in ``~/.ssh/config`` are applied at connect time
+(``HostName``, ``User``, ``Port``, ``IdentityFile``). The URI string the
+caller wrote is left unchanged.
 """
 
 from __future__ import annotations
@@ -10,6 +14,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 import fnmatch
+import glob
+import io
 import logging
 import os
 import pathlib
@@ -17,7 +23,7 @@ import posixpath
 import shlex
 import shutil
 import tempfile
-from typing import Any, Dict, Generator, List, Optional, Set, Tuple, Union
+from typing import Any, Dict, Generator, List, Optional, Sequence, Set, Tuple, Union
 
 from upath import UPath
 
@@ -37,6 +43,7 @@ def _as_epoch_seconds(value: Any) -> int:
     except (TypeError, ValueError):
         return 0
 
+
 URI_PREFIXES = ["ssh:", "sftp:", "scp:", "http:", "https:", "ftp:", "ftps:", "smb:"]
 IMPLEMENTED_PROTOCOLS = ["ssh:", "sftp:", "scp:"]
 # Map cellpy/product schemes to the fsspec protocol UPath understands.
@@ -45,6 +52,8 @@ _UPATH_PROTOCOL_ALIASES = {
 }
 ENV_VAR_CELLPY_KEY_FILENAME = "CELLPY_KEY_FILENAME"
 ENV_VAR_CELLPY_PASSWORD = "CELLPY_PASSWORD"
+# OpenSSH allows nested Include; stop rather than loop.
+_MAX_SSH_INCLUDES = 5
 
 
 @dataclass
@@ -103,22 +112,205 @@ def _scheme_from_uri_prefix(uri_prefix: str) -> str:
     return uri_prefix.replace("://", "").replace(":", "")
 
 
-def _credentials_from_env(*, testing: bool = False) -> Dict[str, Any]:
-    """Build Paramiko/fsspec ``storage_options`` from cellpy credentials."""
+@dataclass(frozen=True)
+class SshConfigHint:
+    """OpenSSH settings that apply to one URL host.
+
+    ``hostname`` is set only when ``HostName`` differs from the name that was
+    looked up. ``identity_files`` is empty when the config names none.
+    """
+
+    hostname: Optional[str] = None
+    user: Optional[str] = None
+    port: Optional[int] = None
+    identity_files: Tuple[str, ...] = ()
+    config_path: Optional[str] = None
+    error: Optional[str] = None
+
+
+def _ssh_config_path() -> pathlib.Path:
+    """User OpenSSH config. Tests monkeypatch this; there is no cellpy override."""
+    return pathlib.Path.home() / ".ssh" / "config"
+
+
+def _expand_ssh_includes(text: str, *, depth: int = 0) -> str:
+    """Inline ``Include`` directives. Paramiko's parser does not follow them.
+
+    Relative paths resolve under ``~/.ssh``, matching OpenSSH user configs.
+    A pattern that matches nothing is skipped.
+    """
+    if depth >= _MAX_SSH_INCLUDES:
+        logging.debug("SSH config Include depth exceeded; stopping")
+        return text
+    out: List[str] = []
+    for line in text.splitlines():
+        parts = line.strip().split(None, 1)
+        if len(parts) == 2 and parts[0].lower() == "include":
+            out.extend(_ssh_include_lines(parts[1].strip().strip("\"'"), depth))
+        else:
+            out.append(line)
+    return "\n".join(out)
+
+
+def _ssh_include_lines(spec: str, depth: int) -> List[str]:
+    spec = os.path.expanduser(spec)
+    if not os.path.isabs(spec):
+        spec = str(pathlib.Path.home() / ".ssh" / spec)
+    lines: List[str] = []
+    for match in sorted(glob.glob(spec)):
+        child = pathlib.Path(match)
+        if not child.is_file():
+            continue
+        try:
+            child_text = child.read_text(encoding="utf-8")
+        except OSError as exc:
+            logging.debug("Could not read SSH config Include %s: %s", child, exc)
+            continue
+        expanded = _expand_ssh_includes(child_text, depth=depth + 1)
+        lines.extend(expanded.splitlines())
+    return lines
+
+
+def _ssh_config_for_host(host: str) -> SshConfigHint:
+    """Look up ``host`` in the user SSH config. No network."""
+    path = _ssh_config_path()
+    if not path.is_file():
+        return SshConfigHint()
+    try:
+        from paramiko import SSHConfig
+        from paramiko.ssh_exception import ConfigParseError
+
+        text = path.read_text(encoding="utf-8")
+        parsed = SSHConfig()
+        parsed.parse(io.StringIO(_expand_ssh_includes(text)))
+        found = parsed.lookup(host)
+    except ConfigParseError as exc:
+        logging.warning("Could not parse SSH config %s: %s", path, exc)
+        return SshConfigHint(config_path=str(path), error=str(exc))
+    except OSError as exc:
+        logging.debug("Could not read SSH config %s: %s", path, exc)
+        return SshConfigHint(config_path=str(path), error=str(exc))
+
+    hostname = str(found.get("hostname") or "").strip()
+    if not hostname or hostname == host:
+        hostname = None
+    user = str(found.get("user") or "").strip() or None
+    port: Optional[int] = None
+    raw_port = found.get("port")
+    if raw_port not in (None, ""):
+        try:
+            port = int(raw_port)
+        except (TypeError, ValueError):
+            port = None
+    raw_keys = found.get("identityfile") or []
+    if isinstance(raw_keys, str):
+        raw_keys = [raw_keys]
+    identity_files = tuple(str(pathlib.Path(item).expanduser()) for item in raw_keys if str(item).strip())
+    return SshConfigHint(
+        hostname=hostname,
+        user=user,
+        port=port,
+        identity_files=identity_files,
+        config_path=str(path),
+    )
+
+
+def _split_authority(location: str) -> Tuple[Optional[str], str, Optional[int]]:
+    """Split an OtherPath location into ``(user, host, port)``.
+
+    ``user`` and ``port`` are ``None`` when the URI did not set them.
+    """
+    user: Optional[str] = None
+    hostport = location
+    if "@" in hostport:
+        user, hostport = hostport.rsplit("@", 1)
+        user = user or None
+    if hostport.startswith("[") and "]" in hostport:
+        host, _, rest = hostport[1:].partition("]")
+        if rest.startswith(":") and rest[1:].isdigit():
+            return user, host, int(rest[1:])
+        return user, host, None
+    if hostport.count(":") == 1:
+        host, port_s = hostport.rsplit(":", 1)
+        if port_s.isdigit():
+            return user, host, int(port_s)
+    return user, hostport, None
+
+
+def _join_authority(user: Optional[str], host: str, port: Optional[int]) -> str:
+    hostport = f"[{host}]" if ":" in host and not host.startswith("[") else host
+    if port is not None:
+        hostport = f"{hostport}:{port}"
+    if user:
+        return f"{user}@{hostport}"
+    return hostport
+
+
+def _resolved_authority(location: str) -> Tuple[str, SshConfigHint]:
+    """Apply SSH config to a URL authority. The original location is not stored."""
+    user, host, port = _split_authority(location)
+    hint = _ssh_config_for_host(host)
+    resolved_user = user or hint.user
+    resolved_host = hint.hostname or host
+    resolved_port = port if port is not None else hint.port
+    resolved = _join_authority(resolved_user, resolved_host, resolved_port)
+    if resolved != location:
+        logging.debug("SSH config rewrote %s -> %s", location, resolved)
+    return resolved, hint
+
+
+def _existing_identity_files(identity_files: Sequence[str], *, testing: bool) -> List[str]:
+    paths = [str(pathlib.Path(item).expanduser()) for item in identity_files if str(item).strip()]
+    if testing or not paths:
+        return paths
+    existing = [item for item in paths if pathlib.Path(item).is_file()]
+    if existing:
+        return existing
+    listed = ", ".join(paths)
+    raise FileNotFoundError(
+        f"SSH config IdentityFile not found ({listed}). "
+        f"Set {ENV_VAR_CELLPY_KEY_FILENAME} or fix {_ssh_config_path()}."
+    )
+
+
+def _key_filename_option(paths: Sequence[str]) -> Union[str, List[str]]:
+    resolved = [str(pathlib.Path(item).expanduser().resolve()) for item in paths]
+    if len(resolved) == 1:
+        return resolved[0]
+    return resolved
+
+
+def _credentials_from_env(
+    *,
+    testing: bool = False,
+    identity_files: Optional[Sequence[str]] = None,
+) -> Dict[str, Any]:
+    """Build Paramiko/fsspec ``storage_options`` from cellpy credentials.
+
+    ``CELLPY_KEY_FILENAME`` wins over ``CELLPY_PASSWORD``, which wins over an
+    OpenSSH ``IdentityFile``. ``identity_files`` is that fallback; ``None``
+    means the caller did not consult SSH config (the message stays the old one).
+    """
     # Single resolution path (config plan Step 6): session config first, live
     # environment as fallback — see cellpy.config.credentials.
     from cellpy.config import credentials
 
     password = credentials.get_password()
     key_filename = credentials.get_key_filename()
-    if password is None and key_filename is None:
-        raise UnderDefined(credentials.missing_remote_credentials_message())
     if key_filename is not None:
         key_path = pathlib.Path(key_filename).expanduser().resolve()
         if not testing and not key_path.is_file():
             raise FileNotFoundError(f"Could not find key file {key_path}")
         return {"key_filename": str(key_path)}
-    return {"password": password}
+    if password is not None:
+        return {"password": password}
+    from_config = _existing_identity_files(identity_files or (), testing=testing)
+    if from_config:
+        return {"key_filename": _key_filename_option(from_config)}
+    message = credentials.missing_remote_credentials_message()
+    if identity_files is not None:
+        message += " An IdentityFile for this host in ~/.ssh/config is also accepted."
+    raise UnderDefined(message)
 
 
 def _upath_url(uri_prefix: str, location: str, raw_path: str) -> str:
@@ -334,7 +526,8 @@ class OtherPath:
         """
         if not self.is_external:
             return self._upath
-        url = str(self._upath)
+        resolved_location, hint = _resolved_authority(self._location)
+        url = _upath_url(self._uri_prefix, resolved_location, self._raw_other_path)
         cache_key = (url, bool(testing))
         cached = getattr(self, "_credentialed_upath", None)
         if cached is not None and self._credentialed_key == cache_key:
@@ -342,8 +535,16 @@ class OtherPath:
         scheme = _scheme_from_uri_prefix(self._uri_prefix)
         if f"{scheme}:" not in IMPLEMENTED_PROTOCOLS:
             raise ValueError(f"uri_prefix {scheme} not implemented yet")
-        creds = _credentials_from_env(testing=testing)
-        options = {**dict(self._upath.storage_options), **self._extra_storage_options, **creds}
+        creds = _credentials_from_env(testing=testing, identity_files=hint.identity_files)
+        # The plain UPath still carries the alias as ``host``. Passing that
+        # through would override the rewritten URL (UPath lets storage
+        # options win). Caller-supplied options still win after this.
+        carried = {
+            key: value
+            for key, value in dict(self._upath.storage_options).items()
+            if key not in {"host", "hostname", "username", "port", "password", "key_filename"}
+        }
+        options = {**carried, **self._extra_storage_options, **creds}
         upath = UPath(url, **options)
         self._credentialed_upath = upath
         self._credentialed_key = cache_key
@@ -360,8 +561,11 @@ class OtherPath:
         """Return ``(storage_options, host)`` for remote paths (empty if local)."""
         if not self.is_external:
             return {}, ""
-        opts = _credentials_from_env(testing=testing)
-        # Preserve Fabric-era shape: host may be ``user@host``.
+        _resolved, hint = _resolved_authority(self._location)
+        opts = _credentials_from_env(testing=testing, identity_files=hint.identity_files)
+        # Second value stays the URI authority (alias included). The
+        # credentialed UPath uses the rewritten host; check_connection
+        # prints that rewrite.
         return opts, self.location
 
     def exists(self, *args: Any, **kwargs: Any) -> bool:

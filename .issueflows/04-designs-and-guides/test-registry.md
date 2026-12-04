@@ -366,6 +366,15 @@ current issue**. `/iflow-doctor` may audit the whole suite against this table.
 | tests/test_cycle_opening.py::test_streaming_append_to_renumbered_file_refuses | yes | yes | streaming.append_to_cellpy_file | #359 | ValueError |
 | tests/test_cycle_opening.py::test_streaming_append_of_recorded_files_is_a_noop | yes | yes | streaming.append_to_cellpy_file | #359 | recorded files: [] before the cycle_opening check |
 | tests/test_cycle_opening.py::test_usteps_refuses_and_keeps_the_step_table | yes | yes | make_step_table | #359 | usteps=True raises early; steps untouched |
+| tests/test_otherpath_ssh_config.py::test_host_alias_rewrites_endpoint_and_uses_identity_file | yes | yes | otherpath SSH HostName / IdentityFile | #687 | alias stays in the URI; connect uses HostName |
+| tests/test_otherpath_ssh_config.py::test_relative_include_is_read_from_ssh_dir | yes | yes | otherpath Include | #687 | relative Include is under ~/.ssh |
+| tests/test_otherpath_ssh_config.py::test_uri_user_and_port_win_over_ssh_config | yes | yes | otherpath authority precedence | #687 | URI user and port win |
+| tests/test_otherpath_ssh_config.py::test_env_key_wins_over_identity_file | yes | yes | otherpath._credentials_from_env | #687 | CELLPY_KEY_FILENAME wins |
+| tests/test_otherpath_ssh_config.py::test_env_password_wins_over_identity_file | yes | yes | otherpath._credentials_from_env | #687 | password used only when no key |
+| tests/test_otherpath_ssh_config.py::test_plain_hostname_is_not_rewritten | yes | yes | otherpath._resolved_authority | #687 | a real hostname is unchanged |
+| tests/test_otherpath_ssh_config.py::test_other_host_does_not_pick_up_the_alias_key | yes | yes | otherpath._ssh_config_for_host | #687 | another Host block does not leak |
+| tests/test_otherpath_ssh_config.py::test_missing_identity_file_names_the_ssh_config | yes | yes | otherpath._credentials_from_env | #687 | missing IdentityFile is FileNotFoundError |
+| tests/test_otherpath_ssh_config.py::test_check_connection_reports_the_short_name_rewrite | yes | yes | connections.check_connection | #687 | diagnostic prints the rewrite |
 
 **Columns**
 

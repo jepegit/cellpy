@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
 import pathlib
 import time
 from typing import Any, Dict, Optional, Union
@@ -15,6 +14,8 @@ from cellpy.internals.otherpath import (
     IMPLEMENTED_PROTOCOLS,
     OtherPath,
     URI_PREFIXES,
+    _resolved_authority,
+    _split_authority,
     get_otherpath_class,
 )
 
@@ -27,6 +28,16 @@ __all__ = [
     "check_connection",
     "get_otherpath_class",
 ]
+
+
+def _looks_like_dns_failure(exc: BaseException) -> bool:
+    text = str(exc).lower()
+    return (
+        "getaddrinfo" in text
+        or "name or service not known" in text
+        or "nodename nor servname" in text
+        or "temporary failure in name resolution" in text
+    )
 
 
 def check_connection(
@@ -71,19 +82,44 @@ def check_connection(
 
     from cellpy.config import credentials
 
+    resolved, hint = _resolved_authority(p.location)
+    info["resolved_location"] = resolved
+    info["ssh_hostname"] = hint.hostname
+    _user, url_host, _port = _split_authority(p.location)
+    if hint.error:
+        print(f"   - SSH config problem ({hint.config_path}): {hint.error}")
+    elif resolved != p.location:
+        print(f"   - SSH config: {p.location} -> {resolved}")
+        if hint.config_path:
+            print(f"     ({hint.config_path})")
+    elif "." not in url_host:
+        if hint.config_path:
+            print(
+                f"   - SSH config ({hint.config_path}) has no HostName for {url_host!r}. "
+                "The short name is used as a DNS name."
+            )
+        else:
+            print(
+                f"   - No ~/.ssh/config; {url_host!r} is used as a DNS name. "
+                "Host aliases need a Host / HostName entry in that file."
+            )
+
     password = credentials.get_password()
     info["password"] = "********" if password is not None else None
 
     key_filename = credentials.get_key_filename()
-    if password is None and key_filename is None:
-        print(f"   - {credentials.missing_remote_credentials_message()}")
     if key_filename is not None:
         key_path = pathlib.Path(key_filename).expanduser().resolve()
         info["key_filename"] = str(key_path)
         if not key_path.is_file():
             print(f"   - Could not find key file {key_path}")
-    else:
+    elif password is not None:
         print("   - Using password")
+    elif hint.identity_files:
+        info["key_filename"] = hint.identity_files[0]
+        print(f"   - Using SSH config IdentityFile {hint.identity_files[0]}")
+    else:
+        print(f"   - {credentials.missing_remote_credentials_message()}")
 
     for key, value in info.items():
         print(f" {key}: {value}")
@@ -108,8 +144,16 @@ def check_connection(
             print(f"   - Path does not exist on {host}: {p.raw_path}")
     except UnderDefined as exc:
         print(f"   - UnderDefined: {exc}")
+    except FileNotFoundError as exc:
+        print(f"   - {exc}")
     except Exception as exc:  # noqa: BLE001 - diagnostic helper should surface any failure
         print(f"   - Could not connect to {p.location}")
         print(f"     {exc}")
+        if _looks_like_dns_failure(exc) and hint.hostname is None:
+            print(
+                "   - The URL host was not rewritten. Add Host / HostName to "
+                "~/.ssh/config, or put a DNS name in the URI. Include is "
+                "followed; ProxyJump and ProxyCommand are not."
+            )
 
     return info

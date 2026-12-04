@@ -158,6 +158,12 @@ Quick facts:
  `CELLPY_URI_MAP="smb://lab-share/pec=/mnt/pec;…"` (or `config.paths.uri_map`;
  env wins, longest whole-segment prefix). Opens the mapped path; `files`
  keeps the stored URI; unmapped unsupported scheme ⇒ `ValueError` naming it.
+- Remote `scp://` / `sftp://` / `ssh://` short names: a `Host` alias in
+  `~/.ssh/config` is rewritten at connect time to `HostName` (plus `User`,
+  `Port`, and `IdentityFile` when `CELLPY_KEY_FILENAME` / `CELLPY_PASSWORD`
+  are unset). The path string stays the alias. `Include` is followed;
+  `ProxyJump` / `ProxyCommand` are not. Diagnose with
+  `cellpy.utils.helpers.check_connection(uri)`. (#687)
 - Frames: `c.data.raw` / `.steps` / `.summary`; columns via `c.schema.*`.
   After a raw load, each cycle's raw capacity starts at 0. A forgotten tester
   reset that 1.x plotted as doubled capacity is rebased on load for every

@@ -10,8 +10,9 @@ the 2.0 → 2.1 shim removals (headers, ICA, plotting, batch, config).
 After **cellpy 2.0.0**, the `v1.x` line is **bugfix-only for 12 months** from
 the 2.0 release date (decision #438-6). Feature work lands only on 2.x.
 
-**Remote paths:** if `scp://` / `sftp://` short SSH `Host` aliases stop
-resolving, use a real hostname + `CELLPY_KEY_FILENAME` — see
+**Remote paths:** `scp://` / `sftp://` / `ssh://` short names work when
+`~/.ssh/config` has a `Host` entry with `HostName` (and `IdentityFile`, or
+`CELLPY_KEY_FILENAME`). The URI text stays the alias. See
 [Remote paths](../guides/remote_paths.md) (#687).
 
 ## Support matrix (files)
