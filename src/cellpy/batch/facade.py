@@ -1224,7 +1224,7 @@ def load(
     update_kwargs = {
         k: kwargs.pop(k)
         for k in list(kwargs)
-        if k in policy_field_names or k in {"testing", "executor", "on_progress"}
+        if k in policy_field_names or k in {"testing", "executor", "on_progress", "cycle_opening"}
     }
     db_kwargs = dict(kwargs)
     if batch_col is not None:

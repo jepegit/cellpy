@@ -198,6 +198,55 @@ c.make_step_table(...)
 c.make_summary()
 ```
 
+## Cells that start with a discharge
+
+Commercial and other full cells are often started with a discharge. The
+tester then counts the half-cycles in the wrong pairs. Cycle 1 might be
+discharge-charge-discharge, or every cycle might be discharge-charge. Both
+pair each discharge with the wrong charge in the coulombic efficiency and in
+the extracted curves. `cycle_opening` renumbers the cycles so that each one
+opens with the direction you give:
+
+```python
+c = cellpy.get("commercial_cell.res", cycle_mode="full_cell", cycle_opening="charge")
+```
+
+| Tester counts | `cycle_opening="charge"` gives |
+| --- | --- |
+| `[D C D] [C D] [C D]` | `[D] [C D] [C D] [C D]` |
+| `[D C] [D C] [D C]` | `[D] [C D] [C D] [C]` |
+| `[D] [C D] [C D]` | unchanged |
+
+- A leading discharge stays cycle 1 on its own. Its coulombic efficiency is
+  `inf` under the full-cell convention (no charge in that cycle).
+- Rest, IR and OCV steps stay in the cycle they occur in. A test with no
+  charge or discharge steps at all ends up as one cycle.
+- The cycle numbers and the cycle-cumulative capacity / energy columns in
+  `raw` are rewritten. The step table and summary are rebuilt from them.
+- `"discharge"` does the mirror image (for example an anode half-cell started
+  with a charge).
+- The default, `None`, keeps the tester's counter. `cycle_mode` still only
+  sets the coulombic-efficiency convention, so set both for a full cell.
+
+The setting is stored in the `.cellpy` file. It is kept by `c.update()`,
+which then always does a full reload, and by `c.append_raw(...)`, which then
+rebuilds the step table and summary from the whole raw. On a loaded cell, set
+it and rebuild:
+
+```python
+c.cycle_opening = "charge"
+c.make_step_table()
+c.make_summary()
+```
+
+`cellpy.get("cell.cellpy", cycle_opening="charge")` does that for you. It
+needs the raw rows, so it does not work with `load_raw=False`. To go back to
+the tester's numbering, reload from the raw file. Not supported: `usteps=True`,
+the legacy (`native_schema=False`) cell, and the streaming continuation /
+`chunk_rows` builds in `cellpy.readers.streaming`. Those raise `ValueError`.
+For a batch, `batch.load(name=..., project=..., cycle_opening="charge")` (or
+`b.update(cycle_opening="charge")`) passes it to every cell.
+
 ## Repeated steps in one cycle — GITT
 
 A GITT cycle has the same tester step number many times over. By default cellpy

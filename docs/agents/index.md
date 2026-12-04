@@ -172,6 +172,17 @@ Useful methods on `CellpyCell` (non-exhaustive):
   (see [Compute ICA / DVA](../guides/ica.md))
 - `make_step_table()` / `make_summary()` — usually already run by `get`
   (`find_ir=True` so `ir_charge` / `ir_discharge` exist for `b.plot(ir=True)`)
+- Full cell whose test starts with a discharge (tester counts `[D C][D C]…`
+  or `[D C D][C D]…`): `cellpy.get(path, cycle_mode="full_cell",
+  cycle_opening="charge")` renumbers raw / steps / summary so each cycle opens
+  with a charge (a leading lone discharge stays cycle 1; its CE is `inf`).
+  Default `None` keeps the tester's counter. `"discharge"` is the mirror.
+  Stored in the `.cellpy` file. Kept by `update()` (always a full reload then)
+  and `append_raw()` (whole rebuild). `cellpy.get("x.cellpy",
+  cycle_opening=...)` rebuilds when the value changes (not with
+  `load_raw=False`). Batch: `batch.load(..., cycle_opening="charge")`. Streaming
+  continuation / `chunk_rows` builds refuse it (`ValueError`). See
+  [step table guide](../guides/step_table.md#cells-that-start-with-a-discharge).
 - `refresh_after(("mass",))` — after editing mass / area / `nominal_capacity` /
   `cycle_mode` on a cell that already has a summary, rebuild only the
   meta-dependent columns (cheaper than a full `make_summary()`). See
