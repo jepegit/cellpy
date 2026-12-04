@@ -10,6 +10,7 @@ import cellpy
 from cellpy.utils.readings import (
     CYCLE_POLICY_BALANCED,
     DEFAULT_BALANCE_TOLERANCE,
+    DEFAULT_RATE_TOLERANCE,
     Reading,
     checkup_readings,
 )
@@ -42,10 +43,12 @@ def _by_name(readings):
 
 
 def _synthetic_checkup_cell(cycles):
-    """Minimal cell: each cycle is (cycle_num, Qch, Qdis, has_charge, has_discharge)."""
+    """Minimal cell: each cycle is (cycle_num, Qch, Qdis, has_charge, has_discharge[, c_rate])."""
     summary_rows = []
     step_rows = []
-    for cycle_num, qch, qdis, has_charge, has_discharge in cycles:
+    for row in cycles:
+        cycle_num, qch, qdis, has_charge, has_discharge = row[:5]
+        c_rate = row[5] if len(row) > 5 else None
         summary_rows.append(
             {
                 "cycle_num": cycle_num,
@@ -55,9 +58,15 @@ def _synthetic_checkup_cell(cycles):
             }
         )
         if has_charge:
-            step_rows.append({"cycle_num": cycle_num, "step_type": "charge"})
+            step = {"cycle_num": cycle_num, "step_type": "charge"}
+            if c_rate is not None:
+                step["c_rate"] = c_rate
+            step_rows.append(step)
         if has_discharge:
-            step_rows.append({"cycle_num": cycle_num, "step_type": "discharge"})
+            step = {"cycle_num": cycle_num, "step_type": "discharge"}
+            if c_rate is not None:
+                step["c_rate"] = c_rate
+            step_rows.append(step)
     data = SimpleNamespace(
         summary=pd.DataFrame(summary_rows),
         steps=pd.DataFrame(step_rows),
@@ -233,3 +242,141 @@ def test_test13311_balanced_policy_skips_hppc_pulse_block():
     assert balanced["capacity"].cycle == 4
     assert balanced["capacity"].value == pytest.approx(65.65, abs=0.05)
     assert balanced["charge_capacity"].value == pytest.approx(65.98, abs=0.05)
+
+
+def test_rates_emit_rated_names_and_omit_anonymous_capacity():
+    cell = _synthetic_checkup_cell(
+        [
+            (2, 62.4, 62.3, True, True, 0.75),
+            (3, 64.5, 64.3, True, True, 0.25),
+            (4, 66.0, 65.6, True, True, 0.05),
+            (5, 19.3, 85.0, True, True, 0.75),  # peak 0.75 but also need multi-regime
+        ]
+    )
+    # Make cycle 5 multi-regime so it does not steal 3c4.
+    cell.data.steps = pd.concat(
+        [
+            cell.data.steps,
+            pd.DataFrame([{"cycle_num": 5, "step_type": "discharge", "c_rate": 0.25}]),
+        ],
+        ignore_index=True,
+    )
+
+    readings = _by_name(checkup_readings(cell, rates=("3c4", "c4", "c20")))
+
+    assert "capacity" not in readings
+    assert readings["capacity_3c4"].cycle == 2
+    assert readings["capacity_3c4"].value == pytest.approx(62.3)
+    assert readings["capacity_c4"].cycle == 3
+    assert readings["capacity_c4"].value == pytest.approx(64.3)
+    assert readings["capacity_c20"].cycle == 4
+    assert readings["capacity_c20"].value == pytest.approx(65.6)
+    assert readings["charge_capacity_c4"].value == pytest.approx(64.5)
+
+
+def test_rates_none_keeps_default_behaviour():
+    cell = _synthetic_checkup_cell(
+        [
+            (2, 62.0, 62.0, True, True, 0.25),
+            (5, 19.0, 85.0, True, True, 0.75),
+        ]
+    )
+    readings = _by_name(checkup_readings(cell))
+    assert readings["capacity"].cycle == 5
+    assert "capacity_c4" not in readings
+
+
+def test_default_rate_tolerance_constant():
+    assert DEFAULT_RATE_TOLERANCE == pytest.approx(0.05)
+
+
+def test_negative_rate_tolerance_raises():
+    cell = _synthetic_checkup_cell([(1, 1.0, 1.0, True, True, 0.25)])
+    with pytest.raises(ValueError, match="rate_tolerance"):
+        checkup_readings(cell, rates=("c4",), rate_tolerance=-0.01)
+
+
+@needs_test13311
+def test_test13311_rates_pick_checkup_cycles_not_hppc():
+    """SK05A30027 Test13311: 0.75C / C/4 / C/20 → cycles 2, 3, 4 (~62.3 / 64.3 / 65.6 Ah)."""
+    c = cellpy.get(
+        TEST13311,
+        instrument="pec_csv",
+        cycle_mode="full_cell",
+        nominal_capacity="64.0 Ah",
+        nom_cap_specifics="absolute",
+    )
+
+    readings = _by_name(checkup_readings(c, rates=("3c4", "c4", "c20")))
+
+    assert readings["capacity_3c4"].cycle == 2
+    assert readings["capacity_3c4"].value == pytest.approx(62.33, abs=0.05)
+    assert readings["capacity_c4"].cycle == 3
+    assert readings["capacity_c4"].value == pytest.approx(64.34, abs=0.05)
+    assert readings["capacity_c20"].cycle == 4
+    assert readings["capacity_c20"].value == pytest.approx(65.65, abs=0.05)
+    assert "capacity" not in readings
+    # Multi-regime HPPC pulse block (cycle 5, ~85/19 Ah) must not win any rate.
+    assert {readings[name].cycle for name in ("capacity_3c4", "capacity_c4", "capacity_c20")} == {2, 3, 4}
+
+
+# Optional HPPC-only and cycling fixtures from the same private repo.
+_HPPC_CANDIDATES = [
+    Path("/tmp/pec-fixtures/Test16472.csv"),
+    Path("/agent/repos/cellpy-pec-fixtures/LGV_JP3_SK05A30027/pec01/Test16472.csv"),
+]
+_CYCLING_CANDIDATES = [
+    Path("/tmp/pec-fixtures/Test14242.csv"),
+    Path("/agent/repos/cellpy-pec-fixtures/LGV_JP3_SK05A30027/pec01/Test14242.csv"),
+]
+TEST16472 = next((p for p in _HPPC_CANDIDATES if p.is_file()), None)
+TEST14242 = next((p for p in _CYCLING_CANDIDATES if p.is_file()), None)
+needs_test16472 = pytest.mark.skipif(TEST16472 is None, reason="Test16472.csv not available")
+needs_test14242 = pytest.mark.skipif(TEST14242 is None, reason="Test14242.csv not available")
+
+
+@needs_test16472
+def test_hppc_fixture_pulse_cycle_does_not_match_rates():
+    """Test16472: multi-regime pulse cycle (~76/20 Ah) is rejected; a prior C/4 check-up may match."""
+    from cellpy.utils.rate_match import match_rate_cycle, match_rate_cycles
+
+    c = cellpy.get(
+        TEST16472,
+        instrument="pec_csv",
+        cycle_mode="full_cell",
+        nominal_capacity="64.0 Ah",
+        nom_cap_specifics="absolute",
+    )
+    pulse_cycle = 3
+    for token in ("3c4", "c4", "c20"):
+        assert pulse_cycle not in match_rate_cycles(c.data.steps, token)
+    readings = _by_name(checkup_readings(c, rates=("3c4", "c4", "c20")))
+    # Pulse throughput must not be posted under a rate name.
+    for name, reading in readings.items():
+        if name.startswith("capacity"):
+            assert reading.cycle != pulse_cycle
+            assert reading.value < 70.0
+    assert match_rate_cycle(c.data.steps, "3c4") is None
+    assert match_rate_cycle(c.data.steps, "c20") is None
+
+
+@needs_test14242
+def test_cycling_fixture_has_no_c20_checkup_and_no_pulse_capacity():
+    """Cycling (Test14242): no C/20 check-up; rated hits are balanced full cycles, not pulse Ah."""
+    c = cellpy.get(
+        TEST14242,
+        instrument="pec_csv",
+        cycle_mode="full_cell",
+        nominal_capacity="64.0 Ah",
+        nom_cap_specifics="absolute",
+        passthrough_columns=[],
+    )
+    readings = _by_name(checkup_readings(c, rates=("3c4", "c4", "c20")))
+    assert "capacity_c20" not in readings
+    assert "capacity_c4" not in readings
+    if "capacity_3c4" in readings:
+        # Legitimate 0.75C cycling plateaus may match; they are balanced, not HPPC-like.
+        assert readings["capacity_3c4"].value == pytest.approx(
+            readings["charge_capacity_3c4"].value, rel=0.1
+        )
+        assert readings["capacity_3c4"].value < 70.0
