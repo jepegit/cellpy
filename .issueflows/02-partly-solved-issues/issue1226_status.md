@@ -45,36 +45,54 @@
 
 ## Landed on master since the slices above (unreleased, after v2.1.6)
 
-Checked 2026-12-04 against `origin/master` (`6876a09a`):
+Checked again 2026-12-04 against `origin/master` (`3b67a771`):
 
 - #1233 `append_raw` (first slice).
 - #1234 / #1235 streaming `build_cellpy_file` / `append_to_cellpy_file` /
   `load_raw=False` (second slice). No `max_raw_files_to_merge` cap on that path.
 - #1238 PEC Phase A (`passthrough_columns`).
-- #1240 / #1241 PEC Phase B (`chunk_rows`, PEC only). Chunked loading is not
-  part of any loader protocol. That debt is recorded in the design repo
-  (`CURRENT.md`, Stage 6 P0, not confirmed).
+- #1240 / #1241 PEC Phase B (`chunk_rows` inside the PEC loader / streaming
+  builder, PEC only). Chunked loading is not part of any loader protocol.
+  That debt is recorded in the design repo (`CURRENT.md`, Stage 6 P0, not
+  confirmed).
+- #1252 `cellpy.get(..., chunk_rows=n)` (issue #1251). Raw `pec_csv` files go
+  through `build_cellpy_file` and `get` returns the full cell. One file
+  matches an unchunked `get`; several files match `get(first)` + `append_raw`.
+  `max_raw_files_to_merge` does not apply. Another instrument, a `.cellpy`
+  file, `load_raw=False`, `step_kwargs`, `summary_kwargs` other than
+  `find_ir`, and `cycle_opening` raise. The cell you get back still holds
+  the full raw, so a file too big to hold as a cell still uses
+  `build_cellpy_file` and `load_raw=False`.
 
-The "second slice" branch name and the "Phase B still to do" lines below are
-history. Phase A and Phase B are merged.
+The "second slice" branch name in "What's done" is history (that work merged
+as #1234 / #1235). Phase A, Phase B, and `chunk_rows` on `cellpy.get` are
+merged.
 
 ## Remaining work
 
-Plan home: `../cellpy-design-and-development/CURRENT.md`. J6
-(`max_raw_files_to_merge`, default 20) is undecided.
+Plan home: `../cellpy-design-and-development/CURRENT.md`.
+
+`config.reader.max_raw_files_to_merge` (default 20) should stay 20. It only
+guards in-memory `get([files])` and `append_raw`, which still materialize
+every raw frame (original notes: 10 PEC files ~1 GiB peak, 25 files ~3.5 GiB;
+90 files OOM a 32 GiB machine). `build_cellpy_file`, `append_to_cellpy_file`,
+and `get(chunk_rows=)` are already uncapped, and the over-limit error points
+at `build_cellpy_file`. Raising the default widens the OOM path. Lowering it
+rejects in-memory merges that succeed today. Callers who want a higher
+in-memory cap set it themselves (the PEC example uses 50).
 
 - Real-data run on the 90 PEC fixtures (`cellpy/cellpy-pec-fixtures`, not
   reachable from the agent VM) to confirm the ~4 GiB acceptance number.
+  That check is `build_cellpy_file` (peak near the largest file), not
+  `get(chunk_rows=)`, which returns the full raw.
 - cellpy-connectors has switched cell-level create/append/rebuild to
   `build_cellpy_file` / `append_to_cellpy_file` (its `batbase-results.md`).
-  `passthrough_columns` and `chunk_rows` stay opt-in there.
+  `passthrough_columns` and `chunk_rows` stay opt-in there. `cellpy.get`
+  can now take `chunk_rows` directly (#1252); `batch.load` still does not.
 - Lazy `Data.raw` (load on first access) — only `load_raw=False` so far.
-- Single-file memory footprint: Phase A (#1238) and Phase B chunked reads
-  (#1240 / #1241) are merged. Connectors still chooses `passthrough_columns`
-  and `chunk_rows` (see cellpy-connectors `batbase-results.md`). Chunked
-  reads are PEC-only.
-- `config.reader.max_raw_files_to_merge` default (20) for in-memory `get`:
-  maintainer decision; the error now points at `build_cellpy_file`.
+- Single-file memory footprint: Phase A (#1238), Phase B (#1240 / #1241),
+  and `cellpy.get(chunk_rows=)` (#1252) are merged. Chunked reads are still
+  PEC-only, and they bound the parse, not the returned cell.
 - Multi-file `from_raw` raw columns (legacy loader + `to_native`) vs
   single-file harmonized (`mask` / `epoch_time_utc`, int widths).
 - Grown last file in a multi-file cell (incremental `update()`); continuation
