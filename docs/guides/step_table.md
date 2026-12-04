@@ -243,7 +243,8 @@ c.make_summary()
 needs the raw rows, so it does not work with `load_raw=False`. To go back to
 the tester's numbering, reload from the raw file. Not supported: `usteps=True`,
 the legacy (`native_schema=False`) cell, and the streaming continuation /
-`chunk_rows` builds in `cellpy.readers.streaming`. Those raise `ValueError`.
+`chunk_rows` builds in `cellpy.readers.streaming` (including
+`cellpy.get(..., chunk_rows=)`). Those raise `ValueError`.
 For a batch, `batch.load(name=..., project=..., cycle_opening="charge")` (or
 `b.update(cycle_opening="charge")`) passes it to every cell.
 

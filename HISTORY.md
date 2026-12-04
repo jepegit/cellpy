@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+* `cellpy.get(..., chunk_rows=n)` reads a PEC CSV export `n` rows at a time, through the same streaming builder as `build_cellpy_file`. For one file the returned cell's raw, steps, and summary match a `get` without `chunk_rows`. The CSV parse stays bounded by `chunk_rows` (plus the longest cycle); the cell then holds those frames. Several files are one continued test, and `max_raw_files_to_merge` does not apply. Only `instrument="pec_csv"`. A `.cellpy` file, another instrument, `step_kwargs` (including `usteps`), `summary_kwargs` other than `find_ir`, `load_raw=False`, or `cycle_opening` raises `ValueError` instead of being ignored. Rows with no cycle number, or cycle numbers that go back, still raise `LoaderError`. `build_cellpy_file` remains the path that never holds the raw in memory. (#1251)
+
 ## [2.1.7] - 2026-12-04
 
 * Opt-in rate-based check-up readings: `checkup_readings(..., rates=("3c4", "c4", "c20"))`

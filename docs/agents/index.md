@@ -241,19 +241,27 @@ Useful methods on `CellpyCell` (non-exhaustive):
   (`passthrough_columns=["temp_degc"]`, sanitised name or original header).
   Pass the same value to `append_to_cellpy_file`, or the new rows' columns
   will not match the file's.
-- A PEC export too big to load whole: `build_cellpy_file([export],
-  "cell.cellpy", instrument="pec_csv", chunk_rows=200_000)` reads it
-  200 000 rows at a time and folds each chunk in like a continuation file
-  (chunks end where a cycle ends, so no step is cut). Frames equal the
-  whole-file build. Peak RSS follows `chunk_rows` (plus the longest
-  cycle), not the file: 1.1 GiB for a 362 MiB export and 1.3 GiB for a
-  1.4 GiB one at 200 000 rows (0.7 GiB with `passthrough_columns=[]`),
-  against 2.7 GiB and about 11 GiB whole. `append_to_cellpy_file(path,
-  files, chunk_rows=...)` the same. `pec_csv` only, no `step_kwargs` /
-  `summary_kwargs` (beyond `find_ir`). `LoaderError` (read the file whole
-  instead) for rows with no cycle number, cycle numbers that go back, or a
-  text column that is empty in the first chunks (or leave that column out
-  with `passthrough_columns`).
+- A PEC export too big to load whole: `cellpy.get(export,
+  instrument="pec_csv", chunk_rows=200_000)` reads it 200 000 rows at a
+  time through the streaming builder and returns the cell. Chunks end
+  where a cycle ends, so no step is cut. For one file, raw, steps, and
+  summary match `cellpy.get` without `chunk_rows`. The CSV parse follows
+  `chunk_rows` (plus the longest cycle); the returned cell then holds the
+  full frames. Several files are one continued test, and
+  `config.reader.max_raw_files_to_merge` does not apply.
+  `build_cellpy_file([export], "cell.cellpy", instrument="pec_csv",
+  chunk_rows=200_000)` writes the file without holding that raw. Peak RSS
+  of the build follows `chunk_rows`: 1.1 GiB for a 362 MiB export and
+  1.3 GiB for a 1.4 GiB one at 200 000 rows (0.7 GiB with
+  `passthrough_columns=[]`), against 2.7 GiB and about 11 GiB whole.
+  Open that file with `load_raw=False` when the cell itself is too big.
+  `append_to_cellpy_file(path, files, chunk_rows=...)` the same.
+  `pec_csv` only. A `.cellpy` file, another instrument, `step_kwargs`
+  (`usteps`), `summary_kwargs` beyond `find_ir`, or `cycle_opening`
+  raises `ValueError`. `LoaderError` (read the file whole instead) for
+  rows with no cycle number, cycle numbers that go back, or a text
+  column that is empty in the first chunks (or leave that column out
+  with `passthrough_columns`). Not a `batch.load` argument.
 - `cellpy.get("cell.cellpy", load_raw=False)` opens a v9 file with steps,
   summary and metadata only (`c.data.raw` has the columns but no rows), for
   plotting or reading summaries of a big cell. Methods that need raw rows

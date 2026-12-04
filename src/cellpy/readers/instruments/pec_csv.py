@@ -120,8 +120,9 @@ def _update_pec_group_metadata(cell, lot_id, files):
 class ChunkedRead:
     """Read one PEC export in chunks of whole cycles.
 
-    Pass it as the ``chunked`` loader keyword, as
-    `cellpy.readers.streaming` does with ``chunk_rows``::
+    ``cellpy.get(..., chunk_rows=n)`` and ``build_cellpy_file(..., chunk_rows=n)``
+    use this. Pass it as the ``chunked`` loader keyword only when folding the
+    chunks yourself::
 
         chunks = ChunkedRead(500_000)
         c = cellpy.get(path, instrument="pec_csv", chunked=chunks)

@@ -455,6 +455,9 @@ def build_cellpy_file(
             ``pec_csv``.
     """
     _check_mode(mode)
+    # cellpy.get(chunk_rows=) keeps this cell so a v9 round trip does not drop
+    # loader custom_info (pec_metadata). Not a public argument.
+    keep_cell = get_kwargs.pop("_keep_cell", None)
     files = _as_list(file_names)
     if not files:
         raise ValueError("build_cellpy_file needs at least one raw file")
@@ -483,6 +486,8 @@ def build_cellpy_file(
             _fold(cell, file_name, mode, fold_kwargs, spool, chunk_rows)
             _module_logger.info(f"build_cellpy_file: folded {Path(str(file_name)).name} ({spool.n_kept} rows kept)")
         _save(cell, path, spool)
+    if keep_cell is not None:
+        keep_cell.append(cell)
     _module_logger.info(f"build_cellpy_file: wrote {path} from {len(files)} raw file(s); peak {spool.peak_rows} rows")
     return path
 
