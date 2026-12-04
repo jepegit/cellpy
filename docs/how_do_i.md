@@ -225,15 +225,22 @@ for r in checkup_readings(c):        # capacity / charge_capacity (Ah), dc_resis
 # Skip pulse / HPPC blocks that are charge–discharge unbalanced:
 for r in checkup_readings(c, cycle_policy="balanced"):
     print(r.name, r.value, r.cycle)
+
+# Multi-rate check-ups by measured C-rate (tokens: c4 = C/4, 3c4 = 0.75C, 1c = 1C):
+for r in checkup_readings(c, rates=("3c4", "c4", "c20")):
+    print(r.name, r.value, r.cycle)  # capacity_3c4, capacity_c4, …
 ```
 
 Capacity and resistance come from the last complete cycle (or `cycle=`); with
 `cycle_policy="balanced"` they come from the last complete cycle whose charge
 and discharge Ah are within `balance_tolerance` of each other (default 0.1,
 i.e. ratio in `[0.9, 1.1]`), falling back to the last complete cycle when none
-match. The OCV is the last voltage when the test ends at rest. Units are
-converted from the tester's units for you. Readings that do not apply are left
-out.
+match. With `rates=…`, each token picks the last single-regime cycle whose peak
+step `c_rate` is within absolute `rate_tolerance` (default `0.05` C) of that
+rate, and returns rated names (`capacity_c4`); anonymous `capacity` is omitted
+when any rated capacity matched. The OCV is the last voltage when the test ends
+at rest. Units are converted from the tester's units for you. Readings that do
+not apply are left out.
 
 **…get the OCV relaxation after a cycle?**
 

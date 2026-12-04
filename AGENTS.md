@@ -159,6 +159,11 @@ Quick facts:
   (Ah) on the summary from per-cycle charge−discharge vs `nom_cap_abs`
   (default anchor `first_full_state`; resets per `test_id`). Not in default
   `make_summary`.
+- Opt-in rated check-ups: `checkup_readings(c, rates=("3c4", "c4", "c20"))`
+  matches peak step `c_rate` within absolute `rate_tolerance` (default `0.05`)
+  and returns `capacity_c4`-style names (`cellpy.utils.rate_token` /
+  `rate_match`). Default `rates=None` unchanged; `cycle_policy="balanced"`
+  still available for single-series.
 - Example data: `from cellpy.utils import example_data` → `example_data.raw_file()`.
 - ICA/DVA: `from cellpy import ica` then `ica.dqdv(c)` / `ica.dvdq(c)`.
   Recipe: `opts = ica.IcaOptions(...)` then `options=opts` (or one-off kwargs).

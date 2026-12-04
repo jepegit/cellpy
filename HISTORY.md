@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+* Opt-in rate-based check-up readings: `checkup_readings(..., rates=("3c4", "c4", "c20"))`
+  matches cycles from the step-table peak `c_rate` within absolute
+  `rate_tolerance` (default `0.05` C) and returns rated names such as
+  `capacity_c4` / `capacity_3c4`. Token grammar (`cN` / `Nc` / `AcB`, reduced
+  fractions only) lives in `cellpy.utils.rate_token`; matching in
+  `cellpy.utils.rate_match`. Multi-regime pulse / HPPC cycles are rejected.
+  Default behaviour with `rates=None` is unchanged. Per-rate tolerance via
+  `{"rate": "c20", "rate_tolerance": 0.02}`.
+
 * Opt-in derived SOC / Ah-balance summary columns via `c.add_soc()` (and
   `cellpy.utils.soc.add_soc_to_summary`): `soc_start`, `soc_end`, and
   `ah_balance_{start,end,max,min}`. Coulomb count from per-cycle

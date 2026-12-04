@@ -37,6 +37,13 @@ The chosen cycle is ``cycle`` if given, else depends on ``cycle_policy``:
   ``"complete"`` choice when no cycle is balanced. Use this to skip pulse /
   HPPC blocks that move far more Ah in one direction than the other.
 
+Opt-in ``rates=`` (e.g. ``("3c4", "c4", "c20")``) picks one cycle per rate
+token from the step table (peak ``c_rate`` within ``rate_tolerance``, default
+``0.05`` absolute C-rate units) and returns rated names such as
+``capacity_c4``. When any rated capacity is produced, anonymous ``capacity`` /
+``charge_capacity`` are omitted. Token grammar lives in
+``cellpy.utils.rate_token``; matching in ``cellpy.utils.rate_match``.
+
 A test that stops in the middle of a cycle then reports the cycle before it.
 Values are read from the base summary columns, which are in the tester's
 units (``c.data.raw_units``), and converted with
@@ -50,7 +57,15 @@ V), but nothing here depends on BatBase.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
+
+from cellpy.utils.rate_match import (
+    DEFAULT_RATE_TOLERANCE,
+    match_rate_cycle,
+    normalize_rate_specs,
+)
 
 __all__ = [
     "Reading",
@@ -58,6 +73,7 @@ __all__ = [
     "CYCLE_POLICY_COMPLETE",
     "CYCLE_POLICY_BALANCED",
     "DEFAULT_BALANCE_TOLERANCE",
+    "DEFAULT_RATE_TOLERANCE",
 ]
 
 # Units of the returned readings, per quantity.
@@ -176,6 +192,54 @@ def _choose_cycle(
     return discharge_cycles[-1] if discharge_cycles else None
 
 
+def _append_capacity_pair(
+    readings: list[Reading],
+    *,
+    c,
+    summary,
+    steps,
+    chosen: int,
+    name_suffix: str = "",
+    note_extra: str = "",
+) -> bool:
+    """Append capacity / charge_capacity for ``chosen``. Return True if any capacity posted."""
+    discharge_cycles = _cycles_with_step(steps, "discharge")
+    charge_cycles = _cycles_with_step(steps, "charge")
+    row = _summary_row(summary, chosen) if summary is not None and not getattr(summary, "empty", True) else None
+    if row is None:
+        return False
+    to_ah = c.unit_scaler_from_raw(CAPACITY_UNIT, "charge")
+    posted = False
+    note_tail = f"; {note_extra}" if note_extra else ""
+    if chosen in discharge_cycles:
+        value = _finite(row.get("discharge_capacity"))
+        if value is not None and value > 0:
+            readings.append(
+                Reading(
+                    f"capacity{name_suffix}",
+                    value * to_ah,
+                    CAPACITY_UNIT,
+                    chosen,
+                    f"discharge_capacity of the cycle{note_tail}",
+                )
+            )
+            posted = True
+    if chosen in charge_cycles:
+        value = _finite(row.get("charge_capacity"))
+        if value is not None and value > 0:
+            readings.append(
+                Reading(
+                    f"charge_capacity{name_suffix}",
+                    value * to_ah,
+                    CAPACITY_UNIT,
+                    chosen,
+                    f"charge_capacity of the cycle{note_tail}",
+                )
+            )
+            posted = True
+    return posted
+
+
 def checkup_readings(
     c,
     *,
@@ -183,31 +247,54 @@ def checkup_readings(
     rest_current: float = 1e-3,
     cycle_policy: str = CYCLE_POLICY_COMPLETE,
     balance_tolerance: float = DEFAULT_BALANCE_TOLERANCE,
+    rates: Sequence[Any] | None = None,
+    rate_tolerance: float = DEFAULT_RATE_TOLERANCE,
+    rate_direction: str = "discharge",
 ) -> list[Reading]:
     """Pick check-up readings out of a loaded cell.
 
     Args:
         c: a loaded `CellpyCell` with raw data, steps and summary.
         cycle: the cycle to read capacity and resistance from. When set, it
-            wins over ``cycle_policy``. Default: chosen by ``cycle_policy``.
+            wins over ``cycle_policy``. Ignored for rated capacity when
+            ``rates`` is set (each rate picks its own cycle). Default: chosen
+            by ``cycle_policy``.
         rest_current: largest absolute current (A) at the last point for the
             final voltage to count as an OCV. Used only without a step table.
-        cycle_policy: how to pick the cycle when ``cycle`` is not given.
-            ``"complete"`` (default): last cycle with both a charge and a
-            discharge step (else last discharge cycle). ``"balanced"``: last
-            complete cycle whose charge/discharge capacity ratio is within
-            ``balance_tolerance`` of 1; falls back to ``"complete"`` when none
-            match. Opt-in: the default keeps the previous behaviour.
+        cycle_policy: how to pick the cycle when ``cycle`` is not given and
+            ``rates`` is omitted. ``"complete"`` (default): last cycle with
+            both a charge and a discharge step (else last discharge cycle).
+            ``"balanced"``: last complete cycle whose charge/discharge
+            capacity ratio is within ``balance_tolerance`` of 1; falls back
+            to ``"complete"`` when none match. Opt-in: the default keeps the
+            previous behaviour.
         balance_tolerance: allowed relative mismatch ``|Qch/Qdis - 1|`` for
             ``cycle_policy="balanced"``. Default ``0.1`` (ratio in
             ``[0.9, 1.1]``).
+        rates: opt-in list of rate tokens (``\"c4\"``, ``\"3c4\"``) or dicts
+            ``{\"rate\": \"c4\", \"rate_tolerance\": 0.02}``. When set, emit
+            rated ``capacity_<token>`` / ``charge_capacity_<token>`` from the
+            last single-regime cycle whose peak step C-rate matches each
+            token. Default ``None`` keeps anonymous capacity behaviour.
+        rate_tolerance: absolute C-rate slack for ``rates`` (default ``0.05``).
+            Overridable per token in a rate dict.
+        rate_direction: step type whose peak ``c_rate`` is matched (``discharge``
+            or ``charge``). Default ``discharge``.
 
     Returns:
-        The readings that apply, in the order capacity, charge_capacity,
-        dc_resistance, ocv. An empty list when nothing applies.
+        The readings that apply. Without ``rates``: capacity, charge_capacity,
+        dc_resistance, ocv. With ``rates``: rated capacities (when matched),
+        then dc_resistance / ocv from the non-rate cycle choice. Empty when
+        nothing applies.
     """
     if balance_tolerance < 0:
         raise ValueError(f"balance_tolerance must be >= 0, got {balance_tolerance!r}")
+    if rate_tolerance < 0:
+        raise ValueError(f"rate_tolerance must be >= 0, got {rate_tolerance!r}")
+    if rate_direction not in {"discharge", "charge"}:
+        raise ValueError(
+            f"rate_direction must be 'discharge' or 'charge', got {rate_direction!r}"
+        )
 
     data = c.data
     summary = getattr(data, "summary", None)
@@ -226,24 +313,43 @@ def checkup_readings(
         balance_tolerance=balance_tolerance,
     )
 
+    rated_capacity_posted = False
+    if rates is not None:
+        specs = normalize_rate_specs(rates, rate_tolerance=rate_tolerance)
+        for token, target, tol in specs:
+            matched = match_rate_cycle(
+                steps,
+                target,
+                rate_tolerance=tol,
+                direction=rate_direction,
+            )
+            if matched is None:
+                continue
+            if _append_capacity_pair(
+                readings,
+                c=c,
+                summary=summary,
+                steps=steps,
+                chosen=matched,
+                name_suffix=f"_{token}",
+                note_extra=f"rate {token} (peak {rate_direction} c_rate)",
+            ):
+                rated_capacity_posted = True
+
     row = None
     if chosen is not None and summary is not None and not summary.empty:
         row = _summary_row(summary, chosen)
 
+    if row is not None and not rated_capacity_posted:
+        _append_capacity_pair(
+            readings,
+            c=c,
+            summary=summary,
+            steps=steps,
+            chosen=chosen,
+        )
+
     if row is not None:
-        to_ah = c.unit_scaler_from_raw(CAPACITY_UNIT, "charge")
-        if chosen in discharge_cycles:
-            value = _finite(row.get("discharge_capacity"))
-            if value is not None and value > 0:
-                readings.append(
-                    Reading("capacity", value * to_ah, CAPACITY_UNIT, chosen, "discharge_capacity of the cycle")
-                )
-        if chosen in charge_cycles:
-            value = _finite(row.get("charge_capacity"))
-            if value is not None and value > 0:
-                readings.append(
-                    Reading("charge_capacity", value * to_ah, CAPACITY_UNIT, chosen, "charge_capacity of the cycle")
-                )
         value = _finite(row.get("ir_discharge"))
         if value is not None and value > 0:
             to_mohm = c.unit_scaler_from_raw(_PINT_RESISTANCE_UNIT, "resistance")
