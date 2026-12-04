@@ -210,7 +210,10 @@ in `c.schema.summary` but are **not** in a default summary frame:
   (`current_charge_mean`, `potential_discharge_max`, …)
 - `cv_share`, `cv_charge_capacity`, `cc_charge_capacity` and the CV/CC split
 - `voltage_efficiency`
-- `ir_charge` / `ir_discharge` and the four `ir_start_*` / `ir_end_*` columns
+- `ir_charge` / `ir_discharge` unless `find_ir=True` (the tester's own resistance)
+- `ir_start_charge` / `ir_end_charge` / `ir_start_discharge` / `ir_end_discharge`,
+  and `relaxation_potential_*` / `open_circuit_potential_*`, unless you opt in
+  with `c.add_step_ir()` or `make_summary(calculate_ir=True)` (#313)
 - cell-temperature statistics
 
 Always check before you index:

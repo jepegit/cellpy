@@ -53,7 +53,7 @@ script.
 | data point | `datapoint_num` | Row index in the raw frame. |
 | charge / discharge / rest | `step_type` | Labels cellpy *assigns*. The built-in classifier emits `charge`, `discharge`, `cv_charge`, `cv_discharge`, `ocvrlx_up`, `ocvrlx_down`, `rest`, `ir`, and `""` (uncategorized). |
 | OCV / relaxation | `ocvrlx_up` / `ocvrlx_down`, or `c.get_ocv(...)` | `get_ocv(cycles=5, direction="up")` returns `cycle_num`, `step_num`, `step_time`, `potential`. Summary also has `open_circuit_potential_charge` / `_discharge`. |
-| IR pulse / DCIR | `step_type == "ir"` in the step table; `internal_resistance` on raw | Per-cycle columns `ir_charge` / `ir_discharge` (and `ir_start_*` / `ir_end_*`) exist on the schema. They appear in the summary only when the tester recorded IR points. |
+| IR pulse / DCIR | `step_type == "ir"` in the step table; `internal_resistance` on raw | `ir_charge` / `ir_discharge` appear when the tester recorded IR points (`find_ir`). `ir_start_*` / `ir_end_*` are a separate opt-in estimate from the rest-to-step jump (`add_step_ir` / `calculate_ir=True`). |
 | formation | not a column | A cycle you treat as formation. Filter by `cycle_num`; plotting helpers have a formation option. |
 | half cell vs full cell | `cycle_mode` | Default `"anode"` (first step is a discharge). Full cell: `cycle_mode="full_cell"`. Wrong setting swaps charge/discharge and inverts coulombic efficiency. |
 
