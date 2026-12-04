@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.1.7] - 2026-12-04
+
 * Opt-in rate-based check-up readings: `checkup_readings(..., rates=("3c4", "c4", "c20"))`
   matches cycles from the step-table peak `c_rate` within absolute
   `rate_tolerance` (default `0.05` C) and returns rated names such as
@@ -30,7 +32,6 @@
 
 * `cycle_opening` renumbers the cycles of a test that starts with the "wrong" half-cycle, for example a full cell started with a discharge, where the tester counts discharge-charge as one cycle. `cellpy.get(path, cycle_mode="full_cell", cycle_opening="charge")` makes every cycle open with a charge: the leading discharge stays cycle 1 on its own, and each charge is paired with the discharge after it in the coulombic efficiency and the extracted curves. The raw cycle numbers and cycle-cumulative capacities are rewritten (cellpy-core `renumber_cycles`), and steps and summary are rebuilt. `"discharge"` does the mirror image. The default, `None`, keeps the tester's counter, so nothing changes unless you set it. The value is stored in the `.cellpy` file. `update()` always does a full reload for such a cell, `append_raw()` rebuilds from the whole raw, and `batch.load(..., cycle_opening="charge")` passes it to every cell. The streaming continuation and `chunk_rows` builds raise `ValueError` for it. (#359)
 
-
 * Pin `cellpycore==0.2.7` (additive: `CellMeta.uuid`, `renumber_cycles` / `StepDirection`).
 
 * Conda env files (`environment.yml`, `environment_dev.yml`, `github_actions_environment.yml`) pin `cellpycore ==0.2.7`, matching `pyproject.toml`. conda-forge's latest build is still 0.2.6, so a conda solve fails until the cellpycore feedstock picks up 0.2.7.
@@ -46,6 +47,22 @@
 * `CellpyCell.append_raw(files)` adds new raw files to a cell, for example one loaded from a `.cellpy` file, without reloading the raw files already in it. Only the files not yet recorded on the cell are read. They continue the cell's data points, cycles, and test time, and the step table and summary are rebuilt from the first new row. The result matches `cellpy.get([f1, ..., fN])`. Multi-file `cellpy.get([...])` now joins the raw frames once instead of re-copying the merged frame for every file. Results are unchanged. (#1226)
 
 * `cellpy.readers.streaming.build_cellpy_file(files, path)` writes a v9 `.cellpy` file from many raw files without holding the merged raw data in memory, and `append_to_cellpy_file(path, files)` adds new raw files to an existing one the same way. After each file the new raw rows are written to disk, so peak memory stays near that of the largest single file rather than growing with the number of files. On 36 synthetic files (3.3 M rows), peak RSS was 0.53 GiB, against 2.0 GiB for the in-memory merge. Both functions take `mode="continuation"` (one test resumed across files) or `mode="campaign"` (one test per file), and give the same frames as `append_raw` and `merge(mode="campaign")`. `cellpy.get(path, load_raw=False)` opens a v9 file with only its steps, summary, and metadata; saving such a cell copies the raw data from the source file. (#1226)
+
+* Metadata sources can store share URIs such as `smb://lab-share/pec/T1.csv`.
+  Map the prefix to a local mount with `CELLPY_URI_MAP`
+  (`prefix=/local/folder;…`, longest whole-segment prefix) or
+  `config.paths.uri_map` (env wins). `cellpy.get(source=…)` and
+  `batch.from_source` open the mapped path; `ExternalLink` keeps the stored
+  URI. An unmapped unsupported scheme raises `ValueError` naming the setting.
+  Mapped paths refuse `..` traversal after decoding. (#1222)
+
+* `from_raw` / `append_raw` errors at `max_raw_files_to_merge` now name the
+  count, the config knob, and the bounded-memory alternative
+  (`build_cellpy_file` / `append_to_cellpy_file`). Streaming paths stay
+  uncapped. (#1235)
+
+* Arbin SQL xlsx and Neware xlsx loaders fill internal-resistance gaps with
+  `ffill`/`bfill` instead of the removed pandas `fillna(method=…)` API. (#1225)
 
 ## [2.1.6] - 2026-11-29
 
