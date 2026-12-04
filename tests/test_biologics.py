@@ -40,3 +40,69 @@ def test_mpr_start_time_from_log(parameters):
     c = cellpy.get(parameters.mpr_file_path, instrument="biologics_mpr")
     first = c.data.raw["date_time"].iloc[0]
     assert str(first) == "2017-03-15 10:22:54"
+
+
+# galvani tests/testdata/Rapp_Error.mpr (CC-BY-4.0, Danzi Federico).
+# Data-module version 3: same record layout as version 2, plus one 0x01
+# byte before the array (offset 406, not 405).
+MPR_V3 = "testdata/data/biologic_mpr_v3.mpr"
+
+
+def _walk_modules(data):
+    pos = data.find(b"MODULE")
+    while 0 <= pos < len(data) and data[pos : pos + 6] == b"MODULE":
+        name = data[pos + 6 : pos + 16].decode("latin1").strip("\x00 ")
+        length = int.from_bytes(data[pos + 41 : pos + 45], "little")
+        version = int.from_bytes(data[pos + 45 : pos + 49], "little")
+        yield pos, name, version, length
+        pos = pos + 6 + 51 + length
+
+
+def _data_module_version(path):
+    data = open(path, "rb").read()
+    for _pos, name, version, _length in _walk_modules(data):
+        if name == "VMP data":
+            return version
+    raise AssertionError(f"no VMP data module in {path}")
+
+
+@pytest.mark.essential
+def test_mpr_data_version_3_loads():
+    # #270. Offset 405 (the version-2 start) is not a whole number of
+    # records for this file, so a "treat 3 as 2" read cannot return these
+    # values.
+    import cellpy
+
+    assert _data_module_version(MPR_V3) == 3
+    c = cellpy.get(MPR_V3, instrument="biologics_mpr", mass=1.0)
+    raw = c.data.raw
+    assert len(raw) == 1204
+    assert raw[c.schema.raw.test_time].iloc[0] == pytest.approx(0.0)
+    assert raw[c.schema.raw.potential].iloc[0] == pytest.approx(2.0254548, rel=1e-6)
+    assert raw[c.schema.raw.current].iloc[0] == pytest.approx(0.8212073, rel=1e-6)
+    assert raw[c.schema.raw.test_time].iloc[-1] == pytest.approx(12146.19, rel=1e-6)
+    assert raw[c.schema.raw.potential].iloc[-1] == pytest.approx(0.935838, rel=1e-5)
+    assert str(raw["date_time"].iloc[0]) == "2010-12-02 04:26:45"
+    c.make_step_table()
+    c.make_summary()
+    assert len(c.data.steps) >= 1
+    assert len(c.data.summary) >= 1
+
+
+@pytest.mark.essential
+def test_mpr_data_version_other_than_0_2_3_raises(tmp_path):
+    data = bytearray(open(MPR_V3, "rb").read())
+    patched = False
+    for pos, name, _version, _length in _walk_modules(data):
+        if name == "VMP data":
+            data[pos + 45 : pos + 49] = (1).to_bytes(4, "little")
+            patched = True
+            break
+    assert patched
+    bad = tmp_path / "version1.mpr"
+    bad.write_bytes(data)
+
+    import cellpy
+
+    with pytest.raises(OSError, match="Unrecognised version for data module: 1"):
+        cellpy.get(bad, instrument="biologics_mpr")

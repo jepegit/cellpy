@@ -93,7 +93,7 @@ or the [API reference](api/index.md), or
 | Maccor | `maccor_txt` (several export `model`s) |
 | Neware | `neware_nda`, `neware_txt`, `neware_xlsx` |
 | PEC | `pec_csv` |
-| BioLogic | `biologics_mpr` |
+| BioLogic | `biologics_mpr` (`.mpr` data-module versions 0, 2 and 3) |
 | Battery Data Format (BatMo) | `batmo_bdf` |
 | Anything else | `custom` (describe the layout in a YAML file) |
 

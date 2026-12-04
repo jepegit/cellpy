@@ -439,12 +439,14 @@ class DataLoader(BaseLoader):
             remaining_headers = data_module["data"][5 + n_columns : 100]
             main_data = data_module["data"][100:]
 
-        elif data_version == 2:
-            logging.debug("data version 2")
-            column_types = np.frombuffer(
-                data_module["data"][5:], dtype="<u2", count=n_columns
-            )
-            main_data = data_module["data"][405:]
+        elif data_version in (2, 3):
+            # Version 3 is the version-2 layout plus one byte (0x01) before
+            # the data array. Galvani (echemdata/galvani#36) reads that byte
+            # as a prefix and starts the records at offset 406.
+            logging.debug("data version %s", data_version)
+            column_types = np.frombuffer(data_module["data"][5:], dtype="<u2", count=n_columns)
+            data_start = 406 if data_version == 3 else 405
+            main_data = data_module["data"][data_start:]
             remaining_headers = data_module["data"][5 + 2 * n_columns : 405]
 
         else:
