@@ -88,8 +88,9 @@ CC-CV to 2.4 V, CC-CV discharge to 0 V, EIS 10 kHz–10 mHz. Files are
 
 Full file list: `GET https://zenodo.org/api/records/18925051` (JSON).
 
-Relevant to open #270 (mpr data version 3) if any of these are v3 — check
-header after a *controlled* fetch, not assumed here.
+#270 (mpr data-module version 3) uses the galvani CC-BY file in §2c, not
+one of these Zenodo exports. Whether any Zenodo file is version 3 was not
+checked.
 
 ### 2b. yadg BioLogic fixtures (many techniques, small)
 
@@ -117,7 +118,10 @@ Issue attachments (same project):
 Repo: https://github.com/echemdata/galvani (now also https://codeberg.org/echemdata/galvani)
 Release archives (actual binaries; git LFS quota is often exhausted):
 https://github.com/echemdata/galvani/releases/latest
-Licence: GPL-3.0+ — do not copy binaries into cellpy without a licence pass.
+Licence: the Python sources are GPL-3.0-or-later. `tests/testdata/*` is
+CC-BY-4.0 (`.reuse/dep5`), with a per-file SPDX sidecar where one exists.
+`Rapp_Error.mpr` (Danzi Federico, CC-BY-4.0) is vendored as
+`testdata/data/biologic_mpr_v3.mpr` for #270. Do not copy the GPL sources.
 
 Pointer paths (130-byte LFS stubs in git; real files only in the release zip):
 `tests/testdata/bio_logic1.mpr` … `bio_logic6.mpr`, `v1150/{CA,CP,GCPL,GEIS,MB,OCV,PEIS}.mpr`,
@@ -252,8 +256,9 @@ Battery Archive mentions PEC Oracle as an *ingest* path, not a file drop.
 ## 8. Licence / hygiene notes
 
 - Prefer **CC BY 4.0** Zenodo / Mendeley for anything that might be committed.
-- **Do not** copy galvani or yadg binaries into cellpy until a licence review
-  (both GPL-family). Linking to them from this catalog is fine.
+- galvani's **code** is GPL-3.0-or-later. Its `tests/testdata/*` tree is
+  CC-BY-4.0. `Rapp_Error.mpr` is vendored (see §2c). yadg stays GPL-family:
+  do not copy those binaries. Linking to either repo from this catalog is fine.
 - NewareNDA fixtures came from GitHub issues; redistribution terms are unclear.
 - Several “public” sets are converted CSV/XLSX/MAT. Useful for custom/generic
   loaders, weak as vendor-loader goldens.

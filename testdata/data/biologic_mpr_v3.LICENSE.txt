@@ -1,0 +1,16 @@
+biologic_mpr_v3.mpr
+
+Bio-Logic .mpr with a data-module version of 3 (1204 points). Vendored so the
+biologics_mpr loader test can read a real version-3 file (cellpy issue #270).
+
+Source file: tests/testdata/Rapp_Error.mpr
+Source repo: https://github.com/echemdata/galvani
+Taken from the galvani 0.4.1 source distribution. The git checkout of that
+path is a Git LFS pointer; the sdist contains the file itself.
+
+SPDX-FileCopyrightText: Danzi Federico
+SPDX-License-Identifier: CC-BY-4.0
+
+galvani's .reuse/dep5 licenses tests/testdata/* as CC-BY-4.0. This sidecar
+is the per-file notice from Rapp_Error.mpr.license. The galvani Python
+sources are GPL-3.0-or-later and are not included here.

@@ -92,6 +92,9 @@ Quick facts:
   A coauthor redraws the file with cellpy-figure, not cellpy.
 - Entry: `import cellpy` then `c = cellpy.get(path, mass=..., instrument=...)`.
   For raw `.h5`/`.hdf5`, a set `instrument=` wins over native suffix auto-pick.
+  Bio-Logic `.mpr` (`instrument="biologics_mpr"`) reads data-module versions
+  0, 2 and 3. Version 3 is the version-2 record layout plus one byte before
+  the data array. The longer EC-Lab 11.50 module header is still unread.
 - Find by project + number range: `from cellpy import filefinder` then
   `filefinder.find_by_project("SAL", 10, 15, kind="cellpy")` (or `kind="raw"`).
   Uses `cellpydatadir` / `rawdatadir`; empty list if none match.
