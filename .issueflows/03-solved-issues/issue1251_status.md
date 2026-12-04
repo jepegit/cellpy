@@ -1,6 +1,6 @@
 # Issue #1251 — status
 
-- [ ] Done
+- [x] Done
 
 ## What's done
 
@@ -21,11 +21,12 @@
 
 ## Current state
 
-Implementation is on `1251-chunk-rows-on-get`. Not merged.
+Merged in #1252 (`3b67a771` on `master`). These notes now live under
+`.issueflows/03-solved-issues/`.
 
 ## Remaining
 
-- Maintainer review and merge. Do not move these files until then.
+- None.
 
 ## Decisions
 
