@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+* Opt-in derived SOC / Ah-balance summary columns via `c.add_soc()` (and
+  `cellpy.utils.soc.add_soc_to_summary`): `soc_start`, `soc_end`, and
+  `ah_balance_{start,end,max,min}`. Coulomb count from per-cycle
+  charge−discharge Ah vs absolute nominal capacity; resets per `test_id`;
+  default anchor is the first deep discharge ≈ nominal (`first_full_state`).
+  Unclamped percent SOC; Ah-balance always in Ah. Default `make_summary`
+  output is unchanged.
+
 * `checkup_readings(..., cycle_policy="balanced")` is an opt-in guard that picks
   the last complete cycle whose charge and discharge capacities are within
   `balance_tolerance` of each other (default 0.1, so `Qch/Qdis` in
@@ -12,6 +20,7 @@
   are balanced. Explicit `cycle=` still wins.
 
 * `cycle_opening` renumbers the cycles of a test that starts with the "wrong" half-cycle, for example a full cell started with a discharge, where the tester counts discharge-charge as one cycle. `cellpy.get(path, cycle_mode="full_cell", cycle_opening="charge")` makes every cycle open with a charge: the leading discharge stays cycle 1 on its own, and each charge is paired with the discharge after it in the coulombic efficiency and the extracted curves. The raw cycle numbers and cycle-cumulative capacities are rewritten (cellpy-core `renumber_cycles`), and steps and summary are rebuilt. `"discharge"` does the mirror image. The default, `None`, keeps the tester's counter, so nothing changes unless you set it. The value is stored in the `.cellpy` file. `update()` always does a full reload for such a cell, `append_raw()` rebuilds from the whole raw, and `batch.load(..., cycle_opening="charge")` passes it to every cell. The streaming continuation and `chunk_rows` builds raise `ValueError` for it. (#359)
+
 
 * Pin `cellpycore==0.2.7` (additive: `CellMeta.uuid`, `renumber_cycles` / `StepDirection`).
 

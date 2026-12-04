@@ -102,10 +102,18 @@ SUMMARY_META_DEPENDENCIES = {
             "test_cumulated_capacity_throughput",
             "charge_c_rate",
             "discharge_c_rate",
+            "soc_start",
+            "soc_end",
+            "ah_balance_start",
+            "ah_balance_end",
+            "ah_balance_max",
+            "ah_balance_min",
         ),
         "notes": (
             "Absolute nominal capacity rescales equivalent-cycle / EFC columns "
             "and recomputes charge_c_rate / discharge_c_rate from step current. "
+            "Opt-in SOC / Ah-balance columns (from add_soc) are rebuilt when "
+            "already present. "
             "Call refresh_after(('nominal_capacity',)) after changing it."
         ),
     },
@@ -4948,7 +4956,30 @@ class CellpyCell:
             specific_conversion_factors=specific_conversion_factors,
         )
         self.data = data
+        self._refresh_soc_columns_if_present()
         return data
+
+    def _refresh_soc_columns_if_present(self):
+        """Rebuild opt-in SOC columns after nom_cap / summary scale changes."""
+        from cellpy.utils import soc as soc_mod
+
+        summary = getattr(self.data, "summary", None)
+        if summary is None or getattr(summary, "empty", True):
+            return
+        if soc_mod.SOC_END not in summary.columns:
+            return
+        meta = getattr(self.data, "meta_test_dependent", None)
+        anchor = soc_mod.ANCHOR_FIRST_FULL_STATE
+        if meta is not None:
+            stored = getattr(meta, soc_mod.SOC_META_ANCHOR, None)
+            if stored:
+                # Stored value may be a resolved label like
+                # "first_full_state:cycle_row=1:target_ah=0"; keep the policy name.
+                anchor = str(stored).split(":", 1)[0]
+        try:
+            self.add_soc(anchor=anchor)
+        except Exception as exc:  # pragma: no cover - defensive
+            logging.warning("refresh_after: could not rebuild SOC columns: %s", exc)
 
     def _refresh_c_rates(self):
         """Recompute step and summary C-rates from the current absolute capacity.
@@ -5349,6 +5380,143 @@ class CellpyCell:
 
         logging.debug(f"(dt: {(time.time() - time_00):4.2f}s)")
         return data
+
+    def add_soc(
+        self,
+        *,
+        reference: str = "nominal",
+        anchor: Optional[Union[str, float]] = None,
+        deep_discharge_fraction: float = 0.85,
+        cycle_order: str = "discharge_then_charge",
+        nom_cap: Optional[float] = None,
+        nom_cap_specifics: Optional[str] = None,
+    ) -> "CellpyCell":
+        """Add derived SOC and Ah-balance columns to the summary (opt-in).
+
+        Coulomb-counts per-cycle ``charge_capacity - discharge_capacity`` into
+        a running Ah balance (reset per ``test_id``), divides by absolute
+        nominal capacity, and writes unclamped percent SOC. Default
+        ``make_summary`` does **not** add these columns.
+
+        Args:
+            reference: Capacity reference. Only ``"nominal"`` is supported in
+                this MVP.
+            anchor: Absolute SOC anchor. Default ``"first_full_state"``: the
+                first cycle whose discharge is about one nominal capacity
+                (capacity-check deep discharge) sets Ah balance to empty
+                (0 Ah) after that discharge, then counting continues.
+                Alternatives: ``"empty_at_start"``, ``"full_at_start"``,
+                ``"first_empty"``, ``"none"`` / ``"relative"``, or a numeric
+                start-of-window Ah balance.
+            deep_discharge_fraction: Fraction of ``nom_cap`` that counts as
+                the first deep discharge for ``first_full_state``.
+            cycle_order: ``"discharge_then_charge"`` (default) or
+                ``"charge_then_discharge"`` — used for mid-cycle empty
+                anchoring and Ah max/min within a cycle.
+            nom_cap / nom_cap_specifics: Optional overrides for resolving
+                absolute nominal capacity (same semantics as ``make_summary``).
+
+        Returns:
+            self (chainable).
+
+        Raises:
+            ValueError: If ``reference`` is not ``"nominal"``, the summary is
+                missing, or ``nom_cap_abs`` cannot be resolved to a positive Ah.
+        """
+        from cellpy.utils import soc as soc_mod
+
+        if reference != "nominal":
+            raise ValueError(
+                f"add_soc: only reference='nominal' is supported in this MVP "
+                f"(got {reference!r})"
+            )
+
+        try:
+            data = self.data
+        except NoDataFound:
+            logging.info("add_soc: empty test (no data found)")
+            return self
+
+        summary = getattr(data, "summary", None)
+        if summary is None or getattr(summary, "empty", True):
+            raise ValueError("add_soc: summary is empty; run make_summary() first")
+
+        nom_cap_abs = self._resolve_nom_cap_abs(
+            data, nom_cap=nom_cap, nom_cap_specifics=nom_cap_specifics
+        )
+        if nom_cap_abs is None or not np.isfinite(nom_cap_abs) or nom_cap_abs <= 0:
+            raise ValueError(
+                f"add_soc: need a positive absolute nominal capacity "
+                f"(got {nom_cap_abs!r})"
+            )
+
+        # Summary base capacities are in raw charge units; Ah-balance columns
+        # are always Ah. nom_cap_abs from cellpy is in the same capacity unit
+        # family as the frames being divided for EFC — convert both to Ah.
+        raw_charge_unit = getattr(data.raw_units, "charge", None) or data.raw_units.get(
+            "charge", "Ah"
+        )
+        to_ah = self.unit_scaler_from_raw("Ah", "charge")
+        # unit_scaler_from_raw(target, property) scales FROM raw TO target.
+        # Capacities (raw units) * to_ah → Ah. nom_cap_abs is already in the
+        # unit used with those capacities for EFC (typically raw charge unit
+        # when nom_cap_specifics='absolute' with matching units). Scale nom
+        # the same way as the capacity columns.
+        nom_cap_ah = float(nom_cap_abs) * float(to_ah)
+
+        cyc = self.schema.summary
+        charge_col = cyc.charge_capacity
+        discharge_col = cyc.discharge_capacity
+        test_id_col = getattr(cyc, "test_id", "test_id")
+
+        # Cycle index may be the DataFrame index after make_summary.
+        working = summary
+        index_is_cycle = cyc.cycle_num not in summary.columns
+        if index_is_cycle:
+            working = summary.reset_index()
+
+        updated = soc_mod.add_soc_to_summary(
+            working,
+            nom_cap_ah=nom_cap_ah,
+            charge_col=charge_col,
+            discharge_col=discharge_col,
+            test_id_col=test_id_col,
+            anchor=anchor,
+            deep_discharge_fraction=deep_discharge_fraction,
+            to_ah_factor=to_ah,
+            cycle_order=cycle_order,
+        )
+
+        if index_is_cycle and cyc.cycle_num in updated.columns:
+            updated = updated.set_index(cyc.cycle_num)
+            # Drop a leftover index column name clash if reset_index named it.
+            if updated.index.name == cyc.cycle_num and cyc.cycle_num in updated.columns:
+                updated = updated.drop(columns=[cyc.cycle_num])
+
+        data.summary = updated
+
+        # Record how SOC was derived (best-effort; meta box may be a plain object).
+        resolved_anchor = updated.attrs.get(
+            "soc_anchor_resolved",
+            soc_mod._resolve_anchor_name(anchor),
+        )
+        meta = getattr(data, "meta_test_dependent", None)
+        if meta is not None:
+            try:
+                setattr(meta, soc_mod.SOC_META_REFERENCE, "nominal")
+                setattr(meta, soc_mod.SOC_META_ANCHOR, resolved_anchor)
+                setattr(meta, soc_mod.SOC_META_NOM_CAP_AH, nom_cap_ah)
+            except Exception:
+                logging.debug("add_soc: could not store SOC meta on cell", exc_info=True)
+
+        logging.debug(
+            "add_soc: added %s (nom_cap_ah=%s, raw_charge_unit=%s, anchor=%s)",
+            list(soc_mod.SOC_SUMMARY_COLUMNS),
+            nom_cap_ah,
+            raw_charge_unit,
+            resolved_anchor,
+        )
+        return self
 
     def add_to_summary(
         self,

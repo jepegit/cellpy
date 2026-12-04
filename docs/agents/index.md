@@ -172,6 +172,12 @@ Useful methods on `CellpyCell` (non-exhaustive):
   (see [Compute ICA / DVA](../guides/ica.md))
 - `make_step_table()` / `make_summary()` — usually already run by `get`
   (`find_ir=True` so `ir_charge` / `ir_discharge` exist for `b.plot(ir=True)`)
+- `add_soc()` — opt-in coulomb-SOC / Ah-balance summary columns
+  (`soc_start` / `soc_end`, `ah_balance_*`). Not part of default
+  `make_summary`. Nominal reference; default anchor `first_full_state`
+  (first deep discharge ≈ nom → empty, then continue). Resets per
+  `test_id`. See `cellpy.utils.soc` and
+  [summary columns](../reference/summary_columns.md#soc-and-ah-balance-opt-in).
 - Full cell whose test starts with a discharge (tester counts `[D C][D C]…`
   or `[D C D][C D]…`): `cellpy.get(path, cycle_mode="full_cell",
   cycle_opening="charge")` renumbers raw / steps / summary so each cycle opens
@@ -187,7 +193,7 @@ Useful methods on `CellpyCell` (non-exhaustive):
   `cycle_mode` on a cell that already has a summary, rebuild only the
   meta-dependent columns (cheaper than a full `make_summary()`). See
   `cellpy.readers.cellreader.SUMMARY_META_DEPENDENCIES` for the map GUIs
-  can use for messaging.
+  can use for messaging. Rebuilds SOC columns when they are already present.
 - `update()` — refresh a cell from a raw file that is still being written
   (a running test). Returns `True` if the frames changed, `False` when the
   file's size/mtime are unchanged (`force=True` overrides). With
