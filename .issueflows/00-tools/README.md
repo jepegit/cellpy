@@ -31,3 +31,4 @@ to grow over time.
 | `check_rtd_latest_links.py` | After `zensical build`, assert `https://cellpy.readthedocs.io/en/latest/…` URLs exist under `site/` and `<!-- agent-doc: … -->` comments match the next URL | Docs CI / when adding copy-paste agent prompts with hard RTD links |
 | `check_docs_relative_links.py` | Fail on relative links in `docs/**/*.md` whose target file is missing (catches `.ipynb`/asset links Zensical does not check) | Docs CI / after re-rendering the tutorial notebooks |
 | `migrate_prms_calls.py` | Bulk replace `prms.<Section>` → `config.<section>` and add imports | Issue #453 M2 mechanical migration (review arbin/SQL/module-level edge cases manually) |
+| `coupling_cohesion_scan.py` | AST scan of module size, import fan-in/out, cycles, lazy cycle-dodges, instrument-name branches, and repeated function shapes | Coupling/cohesion reviews. Stdlib only: `uv run --no-project .issueflows/00-tools/coupling_cohesion_scan.py src/cellpy` |
