@@ -4957,7 +4957,22 @@ class CellpyCell:
         )
         self.data = data
         self._refresh_soc_columns_if_present()
+        self._refresh_step_ir_if_present()
         return data
+
+    def _refresh_step_ir_if_present(self):
+        """Rebuild opt-in step-jump IR columns when the step table already has them."""
+        from cellpy.utils.step_ir import STEP_IR_START
+
+        steps = getattr(self.data, "steps", None)
+        if steps is None or getattr(steps, "empty", True):
+            return
+        if STEP_IR_START not in getattr(steps, "columns", ()):
+            return
+        try:
+            self.add_step_ir()
+        except Exception as exc:  # pragma: no cover - defensive
+            logging.warning("refresh_after: could not rebuild step IR columns: %s", exc)
 
     def _refresh_soc_columns_if_present(self):
         """Rebuild opt-in SOC columns after nom_cap / summary scale changes."""
@@ -5069,6 +5084,7 @@ class CellpyCell:
     def make_summary(
         self,
         find_ir=False,
+        calculate_ir=False,
         find_end_voltage=True,
         use_cellpy_stat_file=None,
         ensure_step_table=True,
@@ -5091,7 +5107,17 @@ class CellpyCell:
         rebuild when only those meta-dependent columns need updating.
 
         Args:
-            find_ir (bool): if True, the internal resistance will be calculated.
+            find_ir (bool): if True, copy the tester's internal resistance into
+                ``ir_charge`` / ``ir_discharge``.
+            calculate_ir (bool): if True, estimate internal resistance from the
+                potential jump between a charge or discharge and the
+                neighbouring rest (Ohm's law) and add ``ir_start`` / ``ir_end``
+                on the step table plus ``ir_start_charge`` /
+                ``ir_end_charge`` / ``ir_start_discharge`` /
+                ``ir_end_discharge`` (and the relaxation / open-circuit
+                potentials) on the summary. Default False, so a normal summary
+                is unchanged. Independent of ``find_ir``. See
+                ``CellpyCell.add_step_ir``.
             find_end_voltage (bool): if True, the end voltage will be calculated.
             use_cellpy_stat_file (bool): if True, the summary will be made from
                 the cellpy_stat file (soon to be deprecated).
@@ -5171,6 +5197,7 @@ class CellpyCell:
 
         data = self._make_summary(
             find_ir=find_ir,
+            calculate_ir=calculate_ir,
             find_end_voltage=find_end_voltage,
             use_cellpy_stat_file=use_cellpy_stat_file,
             ensure_step_table=ensure_step_table,
@@ -5198,6 +5225,7 @@ class CellpyCell:
         update_mass=False,
         select_columns=True,
         find_ir=True,
+        calculate_ir=False,
         find_end_voltage=False,
         ensure_step_table=True,
         remove_duplicates=True,
@@ -5355,6 +5383,10 @@ class CellpyCell:
             specifics=specifics,
             specific_conversion_factors=specific_conversion_factors,
         )
+        if calculate_ir:
+            from cellpy.utils.step_ir import add_step_ir_frames
+
+            data.steps, data.summary = add_step_ir_frames(data.steps, data.summary)
 
         if sort_my_columns:
             if self.native_schema:
@@ -5380,6 +5412,44 @@ class CellpyCell:
 
         logging.debug(f"(dt: {(time.time() - time_00):4.2f}s)")
         return data
+
+    def add_step_ir(self) -> "CellpyCell":
+        """Estimate internal resistance from the rest-to-step potential jump.
+
+        Writes ``ir_start`` and ``ir_end`` on charge and discharge rows of the
+        step table (including CV and taper labels), plus the first and last
+        potential of the following rest. Projects those onto the summary as
+        ``ir_start_charge``, ``ir_end_charge``, ``ir_start_discharge``,
+        ``ir_end_discharge``, and the matching relaxation and open-circuit
+        potentials. Does not change ``ir_charge`` / ``ir_discharge``.
+
+        A normal ``make_summary()`` does not do this. Pass
+        ``calculate_ir=True`` (or ``summary_kwargs={"calculate_ir": True}`` to
+        ``cellpy.get``) to run it at the end of a summary rebuild.
+        ``make_step_table()`` drops the step columns; call this again afterwards.
+        ``refresh_after`` rebuilds the summary columns when the step columns
+        are already present.
+
+        Returns:
+            self (chainable).
+
+        Raises:
+            ValueError: If the step table is missing or lacks the columns the
+                estimate needs.
+        """
+        from cellpy.utils.step_ir import add_step_ir_frames
+
+        try:
+            data = self.data
+        except NoDataFound:
+            logging.info("add_step_ir: empty test (no data found)")
+            return self
+
+        steps = getattr(data, "steps", None)
+        summary = getattr(data, "summary", None)
+        data.steps, data.summary = add_step_ir_frames(steps, summary)
+        logging.debug("add_step_ir: wrote step-jump IR columns")
+        return self
 
     def add_soc(
         self,
@@ -5829,6 +5899,8 @@ def get(
             True so a normal ``get`` (and ``b.plot(ir=True)``) includes
             ``ir_charge`` / ``ir_discharge`` when the raw data has resistance.
             Pass ``summary_kwargs={"find_ir": False}`` to skip.
+            ``calculate_ir=True`` adds the opt-in rest-jump estimate
+            (``ir_start_*`` / ``ir_end_*``); the default leaves it off.
         selector (dict): passed to load (when loading cellpy-files).
         testing (bool): set to True if testing (will for example prevent making .log files)
         refuse_copying (bool): set to True if you do not want to copy the raw-file before loading.

@@ -183,6 +183,16 @@ Useful methods on `CellpyCell` (non-exhaustive):
   (first deep discharge ≈ nom → empty, then continue). Resets per
   `test_id`. See `cellpy.utils.soc` and
   [summary columns](../reference/summary_columns.md#soc-and-ah-balance-opt-in).
+- `add_step_ir()` — opt-in internal resistance from the potential jump
+  between a charge or discharge and the neighbouring rest (Ohm's law).
+  Step columns `ir_start` / `ir_end` (plus the following rest's first and
+  last potential). Summary columns `ir_start_charge`, `ir_end_charge`,
+  `ir_start_discharge`, `ir_end_discharge`, and the matching
+  `relaxation_potential_*` / `open_circuit_potential_*`. Not part of
+  default `make_summary`. `make_summary(calculate_ir=True)` or
+  `cellpy.get(..., summary_kwargs={"calculate_ir": True})` runs it.
+  Does not change `ir_charge` / `ir_discharge` (`find_ir`). See
+  `cellpy.utils.step_ir`.
 - Full cell whose test starts with a discharge (tester counts `[D C][D C]…`
   or `[D C D][C D]…`): `cellpy.get(path, cycle_mode="full_cell",
   cycle_opening="charge")` renumbers raw / steps / summary so each cycle opens

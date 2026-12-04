@@ -270,6 +270,33 @@ See the [GITT tutorial](../examples/05_GITT.md) for the full workflow.
 | `nom_cap_specifics` | `"gravimetric"` / `"areal"` / `"absolute"` for the C-rate basis |
 | `profiling` | print timings |
 
+## Internal resistance from the neighbouring rest
+
+The tester's own resistance, when the file has one, is copied to the summary
+as `ir_charge` / `ir_discharge` by `find_ir` (on for a normal `cellpy.get`).
+A separate estimate uses only the step table: the potential and current at
+the two points where a charge or discharge meets a rest.
+
+```python
+c.add_step_ir()
+# or, while rebuilding the summary:
+c.make_summary(calculate_ir=True)
+```
+
+`ir_start` and `ir_end` are ohms, `(V_after - V_before) / (I_after - I_before)`,
+in the units already on the step table. The neighbour has to be the
+immediately previous or next step and one of `rest`, `ocvrlx_up`, or
+`ocvrlx_down`. An `ir` pulse between them leaves that side empty. CV and
+taper steps count with the charge or discharge they belong to, so the start
+of a CCCV charge stays on the constant-current step and the end is the step
+that actually meets the rest. The summary takes `ir_start_*` from the first
+finite jump of that family in the cycle, and `ir_end_*` plus the following
+rest's first potential (`relaxation_potential_*`) and last potential
+(`open_circuit_potential_*`) from the last finite jump. A summary `test_id`
+is used only when it matches the step table's grouping key. A normal
+`make_summary()` does not add any of these. Rebuilding the step table drops
+them; call `add_step_ir()` again.
+
 ## See also
 
 - [Summary columns](../reference/summary_columns.md) — what the step table
