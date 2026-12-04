@@ -174,6 +174,13 @@ Quick facts:
   (Ah) on the summary from per-cycle charge−discharge vs `nom_cap_abs`
   (default anchor `first_full_state`; resets per `test_id`). Not in default
   `make_summary`.
+- Opt-in step-jump IR (#313): `c.add_step_ir()` or
+  `make_summary(calculate_ir=True)` estimates ohms from the potential and
+  current jump between a charge/discharge (including CV/taper) and the
+  neighbouring rest (`rest` / `ocvrlx_*`). Steps get `ir_start` / `ir_end`;
+  the summary gets `ir_{start,end}_{charge,discharge}` plus relaxation and
+  open-circuit potentials. Default `make_summary` is unchanged, and so are
+  `ir_charge` / `ir_discharge` from `find_ir`.
 - Opt-in rated check-ups: `checkup_readings(c, rates=("3c4", "c4", "c20"))`
   matches peak step `c_rate` within absolute `rate_tolerance` (default `0.05`)
   and returns `capacity_c4`-style names (`cellpy.utils.rate_token` /
