@@ -28,4 +28,15 @@ core fix → core bump/tag/PyPI → cellpy pin + UV_NO_SOURCES=1 uv lock
   → essential green → cellpy tag
 ```
 
+Re-lock with `UV_NO_SOURCES=1 uv lock` (and the same prefix on `uv sync`).
+Do not commit a `[tool.uv.sources]` path override; it breaks Dependabot lock
+updates. The PyPI pin in `[project.dependencies]` is the release truth.
+
+**Conda pin lag (2026-12-04).** `environment.yml`, `environment_dev.yml` and
+`github_actions_environment.yml` pin `cellpycore ==0.2.7` (#1243, merged).
+conda-forge's `cellpycore` was still **0.2.6** that day. The feedstock
+autotick bot opens the 0.2.7 bump; until that package exists, a conda solve
+of these files fails, and scheduled conda CI fails with it. Do not "fix" that
+by moving the env files back to 0.2.6. uv / PyPI is the day-to-day pin.
+
 **Refs.** cellpy #510 / #507 / #511 / #574; `.issueflows/04-designs-and-guides/release-procedure.md`.

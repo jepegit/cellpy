@@ -3,7 +3,12 @@
 Interactive `/iflow-fix` session. GitHub issue was not created (`gh` write is
 blocked in this environment). Work lands on `cursor/cellpycore-pin-0-2-6-4828`.
 
-- [ ] Done
+- [x] Done
+
+The 0.2.6 pin this session asked for landed. Master has since moved to
+`cellpycore==0.2.7` (#1242, 2026-12-03) and the conda env files followed
+(#1243). Do not reopen this note to bump the pin; the pin gate is
+`04-designs-and-guides/v2-cellpycore-pin-gate.md`.
 
 ## Iterative fixes log
 

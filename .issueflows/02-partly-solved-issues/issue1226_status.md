@@ -43,21 +43,36 @@
   the VM (with `mdbtools`): 1023 passed; only the two ODBC collection errors
   that master has too.
 
+## Landed on master since the slices above (unreleased, after v2.1.6)
+
+Checked 2026-12-04 against `origin/master` (`6876a09a`):
+
+- #1233 `append_raw` (first slice).
+- #1234 / #1235 streaming `build_cellpy_file` / `append_to_cellpy_file` /
+  `load_raw=False` (second slice). No `max_raw_files_to_merge` cap on that path.
+- #1238 PEC Phase A (`passthrough_columns`).
+- #1240 / #1241 PEC Phase B (`chunk_rows`, PEC only). Chunked loading is not
+  part of any loader protocol. That debt is recorded in the design repo
+  (`CURRENT.md`, Stage 6 P0, not confirmed).
+
+The "second slice" branch name and the "Phase B still to do" lines below are
+history. Phase A and Phase B are merged.
+
 ## Remaining work
+
+Plan home: `../cellpy-design-and-development/CURRENT.md`. J6
+(`max_raw_files_to_merge`, default 20) is undecided.
 
 - Real-data run on the 90 PEC fixtures (`cellpy/cellpy-pec-fixtures`, not
   reachable from the agent VM) to confirm the ~4 GiB acceptance number.
-- `cellpy-connectors` / BatBase: switch `load_merged_cell(..., mode="rebuild")`
-  (one `get` + `campaign_fold` per file, full raw in RAM) to
-  `build_cellpy_file(..., mode="campaign")` and append to
-  `append_to_cellpy_file`. Lives in the connectors repo.
+- cellpy-connectors has switched cell-level create/append/rebuild to
+  `build_cellpy_file` / `append_to_cellpy_file` (its `batbase-results.md`).
+  `passthrough_columns` and `chunk_rows` stay opt-in there.
 - Lazy `Data.raw` (load on first access) — only `load_raw=False` so far.
-- Single-file memory footprint (~9–12x CSV for `pec_csv`): Phase A done on
-  `cursor/pec-csv-footprint-phase-a-74d9` (one read, no pandas/polars
-  ping-pong, schema-only core copy, opt-in `passthrough_columns=[]`). 362 MiB
-  export: 3.8 → 2.7 GiB default, 0.9 GiB core-only; 1.4 GiB synthetic: 2.9 GiB
-  core-only (`benchmarks/pec_csv_rss.py`). Left: Phase B chunked single-file
-  spool, and connectors passing `passthrough_columns=[]` for big files.
+- Single-file memory footprint: Phase A (#1238) and Phase B chunked reads
+  (#1240 / #1241) are merged. Connectors still chooses `passthrough_columns`
+  and `chunk_rows` (see cellpy-connectors `batbase-results.md`). Chunked
+  reads are PEC-only.
 - `config.reader.max_raw_files_to_merge` default (20) for in-memory `get`:
   maintainer decision; the error now points at `build_cellpy_file`.
 - Multi-file `from_raw` raw columns (legacy loader + `to_native`) vs

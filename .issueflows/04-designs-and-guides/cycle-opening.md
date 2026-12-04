@@ -1,5 +1,9 @@
 # Cycle opening — renumbering discharge-first cycles
 
+**Status:** merged in [#1244](https://github.com/jepegit/cellpy/pull/1244) on 2026-12-04
+(closes #359). Default stays `None` (off), so existing files and numbers do not change.
+The decisions below are the ones that shipped.
+
 Issue: [#359](https://github.com/jepegit/cellpy/issues/359) (Stage 5 S3). Core half:
 cellpy/cellpy-core#153 (`summarizers.renumber_cycles`, `config.StepDirection`),
 released in `cellpycore==0.2.7`. Core design note:

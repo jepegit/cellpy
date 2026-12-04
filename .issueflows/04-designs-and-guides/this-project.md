@@ -91,6 +91,39 @@ gh release create v2.1.1.post4 --target master --generate-notes
 - `/iflow-close bump` only **plans** the tag (records it in the status file);
   `/iflow-cleanup` (or a yolo close after merge) creates it on `master`.
 
+## How to continue (2026-12-04)
+
+Plans and the open decisions live in the sibling design repo, not in chat:
+
+`../cellpy-design-and-development/CURRENT.md`
+
+1. Before tagging **2.2.0**, finish the Stage 5 items that file puts in 2.2.0.
+   The recommendation (Jan said "finish some", and has not ticked the list) is
+   S1 #313, I1 #270 and R1 #687. One pull request each. The rest of the open
+   Stage 5 set goes to 2.3.
+2. Tag 2.2.0 only after that. The maintainer creates the GitHub release
+   (`gh release create v2.2.0 --target master`). This environment's token
+   cannot. PyPI follows `release.yml`. Then tick finished boxes on #783
+   (S3 is merged and still unticked there).
+3. After the tag, confirm Stage 6 (still undecided, including the proposed
+   P0 chunked-read protocol), then SPEED-30 F1 in cellpy-core and the X1
+   legacy inventory in this repo.
+4. Do not invent answers for the undecided items: Δ verdicts for #1149 and
+   #1131, Stage 6 / P0, and the `max_raw_files_to_merge` default (stays 20).
+
+**Worth opening, not opened** (asked 2026-12-03, no go-ahead):
+
+- Reopening a v9 `.cellpy` does not restore `cellpy_units` from `meta.json`.
+  A later `make_summary` can then disagree with the stored units.
+  cellpy-connectors works around it by rewriting `meta.json` in place
+  (`stamp_meta_document` in `batbase-results.md` there). The root cause is here.
+- `cellpy.get` has no `cell_name` keyword, so a streamed build cannot pass
+  the label through the loader (unknown keywords go to the instrument loader).
+
+**Conventions.** One pull request per item. The maintainer merges, releases,
+and ticks #783. Until 2026-12-04, workers defaulted to Grok 4.7 and demanding
+work used Opus 5.5. Only Auto is available now; do not set a model override.
+
 ## Non-goals / known limitations
 
 - TODO: Scope boundaries, known caveats, or things this project intentionally does not do.
