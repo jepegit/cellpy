@@ -61,7 +61,7 @@ from cellpy.parameters.internal_settings import (
 # still expects. cellpy-core's __init__ is intentionally empty, so import submodules.
 from cellpycore import units as core_units
 from cellpycore.cell_core import OldCellpyCellCore
-from cellpycore.config import STEP_TYPES
+from cellpycore.config import STEP_TYPES, StepDirection
 
 from cellpy.readers.cellpy_file import dtype as cellpy_file_dtype
 from cellpy.readers.cellpy_file import fids as cellpy_file_fids
@@ -575,6 +575,7 @@ class CellpyCell:
         self.force_all = config.reader.force_all
         self.sep = config.reader.sep
         self._cycle_mode = None
+        self._cycle_opening = None
         self.select_minimal = config.reader.select_minimal
         self.limit_loaded_cycles = config.reader.limit_loaded_cycles
         self.limit_data_points = None
@@ -855,6 +856,7 @@ class CellpyCell:
             new_cell.data.external_links = dict(
                 getattr(cell.data, "external_links", None) or {}
             )
+            new_cell.data.cycle_opening = getattr(cell.data, "cycle_opening", None)
 
             new_cell.data.raw_data_files = cell.data.raw_data_files
             new_cell.data.raw_data_files_length = cell.data.raw_data_files_length
@@ -1119,6 +1121,44 @@ class CellpyCell:
             self._cycle_mode = cycle_mode
         except NoDataFound:
             self._cycle_mode = cycle_mode
+
+    @property
+    def cycle_opening(self) -> Optional[str]:
+        """The step direction that opens a cycle: ``None``, ``"charge"`` or ``"discharge"``.
+
+        ``None`` (the default) keeps the tester's cycle counter. ``"charge"`` /
+        ``"discharge"`` makes `make_step_table` renumber the cycles (cellpy-core
+        ``renumber_cycles``) so that every cycle opens with that direction, for
+        example ``"charge"`` for a full cell whose test starts with a discharge
+        (#359). A leading run of the other direction stays cycle 1 on its own.
+        Independent of `cycle_mode`, which only sets the coulombic-efficiency
+        convention.
+
+        Takes effect on the next ``make_step_table`` + ``make_summary``
+        (``cellpy.get(..., cycle_opening=...)`` does both). Renumbering rewrites
+        the cycle numbers and cycle-cumulative capacities in ``raw``; going back
+        to ``None`` needs a reload from the raw file. Stored in v9 cellpy-files.
+        One value per cell: on a merged multi-test cell it applies to every test.
+        """
+        try:
+            return getattr(self.data, "cycle_opening", None)
+        except NoDataFound:
+            return self._cycle_opening
+
+    @cycle_opening.setter
+    def cycle_opening(self, opening):
+        if opening is not None:
+            try:
+                opening = StepDirection(str(opening).strip().lower()).value
+            except ValueError:
+                raise ValueError(
+                    f"cycle_opening must be None, 'charge' or 'discharge' (got {opening!r})"
+                ) from None
+        try:
+            self.data.cycle_opening = opening
+        except NoDataFound:
+            pass
+        self._cycle_opening = opening
 
     def _guard_mixed_cycle_modes(self):
         """Refuse engine compute when tests present carry different cycle_modes.
@@ -2123,9 +2163,10 @@ class CellpyCell:
            this cell has none yet, so a cellpy-file round trip needs no extra
            state.
         3. Otherwise, or when the incremental path rejects the chunk (for
-           example the head held a single cycle): full reload of every raw
+           example the head held a single cycle), or when `cycle_opening` is
+           set (new rows carry the tester's counter): full reload of every raw
            file, then step table and summary. Cell metadata (mass, nominal
-           capacity, area, cycle mode, name) is kept.
+           capacity, area, cycle mode, cycle opening, name) is kept.
 
         Args:
             force: refresh even when the file stats did not change.
@@ -2161,9 +2202,11 @@ class CellpyCell:
         from cellpy.readers.instruments.contract import SupportsIncrementalLoad
 
         loader = self.loader_class
+        # New rows carry the tester's cycle counter, so a renumbered cell reloads.
         can_go_incremental = (
             len(fids) == 1
             and self.native_schema
+            and self.cycle_opening is None
             and getattr(config.reader, "use_harmonized_raw", True)
             and isinstance(loader, SupportsIncrementalLoad)
         )
@@ -2346,6 +2389,7 @@ class CellpyCell:
         old = self.data
         keep_meta = copy.deepcopy(old.meta_common)
         keep_cycle_mode = self.cycle_mode
+        keep_cycle_opening = self.cycle_opening
         keep_name = self._cell_name
         find_ir = self._summary_has_ir()
         is_a_file = self.tester not in DB_READER_INSTRUMENTS
@@ -2354,6 +2398,7 @@ class CellpyCell:
         self.data.meta_common = keep_meta
         if keep_cycle_mode is not None:
             self.cycle_mode = keep_cycle_mode
+        self.cycle_opening = keep_cycle_opening
         if keep_name is not None:
             self._cell_name = keep_name
         self.make_step_table()
@@ -2373,7 +2418,9 @@ class CellpyCell:
         ``update_core_data``. A cell built from ``[f1, ..., fN]`` and
         appended with ``fN+1`` therefore matches ``cellpy.get([f1, ..., fN+1])``.
         Works on a cell loaded from a cellpy-file; call ``save()`` afterwards
-        to persist (v9 writes are atomic).
+        to persist (v9 writes are atomic). With `cycle_opening` set, the step
+        table and summary are rebuilt from the whole raw instead, so the new
+        rows are renumbered too.
 
         Args:
             file_names: a raw file or a list of them, in order. Files already
@@ -2431,6 +2478,10 @@ class CellpyCell:
             file_name = internals.OtherPath(file_name)
             self._append_raw_file(file_name, find_ir=find_ir)
             appended.append(file_name.name)
+        if self.cycle_opening is not None:
+            # The appended rows carry the tester's counter: renumber the whole raw.
+            self.make_step_table()
+            self.make_summary(find_ir=find_ir)
         return appended
 
     def _append_raw_file(self, file_name, find_ir=True, **parse_kwargs) -> dict:
@@ -3280,8 +3331,7 @@ class CellpyCell:
                     nom_cap_abs, 1.0, nom_cap_specifics
                 )
 
-        result = self.core.make_core_step_table(
-            self.data,
+        core_kwargs = dict(
             raw_limits=self.raw_limits,
             step_specifications=step_specifications,
             short=short,
@@ -3294,6 +3344,13 @@ class CellpyCell:
             sort_rows=sort_rows,
             from_data_point=from_data_point,
         )
+        if usteps and self.cycle_opening is not None:
+            raise ValueError("cycle_opening does not support usteps=True")
+        result = self.core.make_core_step_table(self.data, **core_kwargs)
+
+        if from_data_point is None and self.cycle_opening is not None:
+            if self._renumber_cycles(self.cycle_opening):
+                self.core.make_core_step_table(self.data, **core_kwargs)
 
         logging.debug(f"(dt: {(time.time() - time_00):4.2f}s)")
 
@@ -3301,6 +3358,50 @@ class CellpyCell:
             return result
 
         return self
+
+    def _renumber_cycles(self, opening: str) -> bool:
+        """Renumber the raw cycles so each opens with ``opening``; True if any changed.
+
+        Runs cellpy-core ``renumber_cycles`` on the schema columns of ``raw``
+        and the current step table, then writes ``cycle_num`` and the
+        cycle-cumulative capacity / energy columns back onto ``raw`` by row
+        position. The caller rebuilds the step table; a summary made before is
+        dropped.
+        """
+        import polars as pl
+        from cellpycore import renumber_cycles
+        from cellpycore.cell_core import Data as CoreData
+
+        from cellpy.readers.native_core import _core_raw
+
+        if not self.native_schema:
+            raise ValueError("cycle_opening needs a native-schema cell (the cellpy 2 default)")
+        schema = self.core.schema
+        raw = self.data.raw
+        tmp = CoreData()
+        tmp.raw = _core_raw(raw, schema).with_row_index("__row")
+        tmp.steps = pl.from_pandas(self.data.steps)
+        new_raw = renumber_cycles(tmp, schema=schema, opening=opening).raw.sort("__row")
+
+        cycle_col = schema.raw.cycle_num
+        if (new_raw[cycle_col].to_numpy() == raw[cycle_col].to_numpy()).all():
+            return False
+        columns = [
+            cycle_col,
+            schema.raw.cumulative_charge_capacity,
+            schema.raw.cumulative_discharge_capacity,
+            schema.raw.cumulative_charge_energy,
+            schema.raw.cumulative_discharge_energy,
+        ]
+        for column in columns:
+            if column in raw.columns:
+                values = externals.pandas.Series(new_raw[column].to_numpy(), index=raw.index)
+                raw[column] = values.astype(raw[column].dtype)
+        summary = self.data.summary
+        if summary is not None and not summary.empty:
+            logging.info("cycle_opening: cycles renumbered; dropping the stale summary")
+            self.data.summary = externals.pandas.DataFrame()
+        return True
 
     def _select_usteps(self, cycle: int, steps: Union[list, np.ndarray]):
         # TODO: @jepe - insert sub_step here
@@ -5625,6 +5726,7 @@ def get(
     project=None,
     source_extra=None,
     strict=None,
+    cycle_opening=None,
     **kwargs,
 ):
     """Create a CellpyCell object.
@@ -5639,6 +5741,12 @@ def get(
             they are similar (use with care!).
         logging_mode (str): "INFO" or "DEBUG".
         cycle_mode (str): the cycle mode (e.g. "anode" or "full_cell").
+        cycle_opening (str): renumber the cycles so each one opens with this step
+            direction, ``"charge"`` or ``"discharge"`` (default ``None``: keep the
+            tester's cycle counter). Use ``"charge"`` for a full cell whose test
+            starts with a discharge. For a cellpy-file, a new value re-makes the
+            step table and summary (needs the raw rows). See
+            ``CellpyCell.cycle_opening``.
         mass (float or str): mass of active material in cellpy_units (default mg)
             (defaults to mass given in cellpy-file or 1.0). Pass a string with unit
             (e.g. "1.14 mg") to override cellpy_units.
@@ -5794,6 +5902,7 @@ def get(
             cellpy_instance = _update_meta(
                 cellpy_instance,
                 cycle_mode=cycle_mode,
+                cycle_opening=cycle_opening,
                 mass=mass,
                 nominal_capacity=nominal_capacity,
                 nom_cap_specifics=nom_cap_specifics,
@@ -5851,9 +5960,11 @@ def get(
             if applied and summary is not None and not getattr(summary, "empty", False):
                 # a loaded .cellpy already has a summary: keep it consistent
                 cellpy_instance.refresh_after()
+        stored_cycle_opening = cellpy_instance.cycle_opening
         cellpy_instance = _update_meta(
             cellpy_instance,
             cycle_mode=cycle_mode,
+            cycle_opening=cycle_opening,
             mass=mass,
             nominal_capacity=nominal_capacity,
             nom_cap_specifics=nom_cap_specifics,
@@ -5862,6 +5973,14 @@ def get(
             estimate_area=estimate_area,
             units=units,
         )
+        if cellpy_instance.cycle_opening != stored_cycle_opening:
+            if cellpy_instance.data.raw.empty:
+                raise ValueError(
+                    "cycle_opening renumbers the raw cycles, but this cell has no raw rows "
+                    "(load it without load_raw=False)"
+                )
+            cellpy_instance.make_step_table(**step_kwargs)
+            cellpy_instance.make_summary(**summary_kwargs)
         return cellpy_instance
 
     logging.debug("Prepare for loading raw-file(s)")
@@ -5903,6 +6022,7 @@ def get(
     cellpy_instance = _update_meta(
         cellpy_instance,
         cycle_mode=cycle_mode,
+        cycle_opening=cycle_opening,
         mass=mass,
         nominal_capacity=nominal_capacity,
         nom_cap_specifics=nom_cap_specifics,
@@ -6032,6 +6152,7 @@ def _update_meta(
     estimate_area=None,
     units=None,
     volume=None,  # not implemented yet
+    cycle_opening=None,
 ):
     """Used by get to update metadata in the CellpyCell object."""
     # Note: this is a bit messy, but it is a quick fix for now.
@@ -6043,6 +6164,10 @@ def _update_meta(
     if cycle_mode is not None:
         logging.debug("Setting cycle mode")
         cellpy_instance.cycle_mode = cycle_mode
+
+    if cycle_opening is not None:
+        logging.debug(f"Setting cycle opening: {cycle_opening}")
+        cellpy_instance.cycle_opening = cycle_opening
 
     if nom_cap_specifics is not None:
         logging.info(f"Setting nom_cap_specifics as given {nom_cap_specifics=}")

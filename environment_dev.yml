@@ -5,7 +5,7 @@ dependencies:
     - python=3.13
     - PyGithub
     - black
-    - cellpycore ==0.2.4
+    - cellpycore ==0.2.7
     - cookiecutter
     - coverage
     - cryptography

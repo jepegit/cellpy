@@ -1,16 +1,34 @@
 """cellpy.utils.readings: check-up readings with explicit units."""
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
 
 import cellpy
-from cellpy.utils.readings import Reading, checkup_readings
+from cellpy.utils.readings import (
+    CYCLE_POLICY_BALANCED,
+    DEFAULT_BALANCE_TOLERANCE,
+    Reading,
+    checkup_readings,
+)
 
 from . import fdv
 
 PEC_DIR = Path(fdv.raw_data_dir) / "pec_multiple_tests"
+
+# Optional private fixture (cellpy/cellpy-pec-fixtures). Checked in order.
+_PEC_FIXTURE_CANDIDATES = [
+    Path("/tmp/pec-fixtures/Test13311.csv"),
+    Path("/agent/repos/cellpy-pec-fixtures/LGV_JP3_SK05A30027/pec01/Test13311.csv"),
+    Path.home() / "cellpy-pec-fixtures" / "LGV_JP3_SK05A30027" / "pec01" / "Test13311.csv",
+]
+TEST13311 = next((p for p in _PEC_FIXTURE_CANDIDATES if p.is_file()), None)
+needs_test13311 = pytest.mark.skipif(
+    TEST13311 is None,
+    reason="Test13311.csv from cellpy-pec-fixtures is not available",
+)
 
 
 @pytest.fixture(scope="module")
@@ -21,6 +39,32 @@ def cycled():
 
 def _by_name(readings):
     return {r.name: r for r in readings}
+
+
+def _synthetic_checkup_cell(cycles):
+    """Minimal cell: each cycle is (cycle_num, Qch, Qdis, has_charge, has_discharge)."""
+    summary_rows = []
+    step_rows = []
+    for cycle_num, qch, qdis, has_charge, has_discharge in cycles:
+        summary_rows.append(
+            {
+                "cycle_num": cycle_num,
+                "charge_capacity": qch,
+                "discharge_capacity": qdis,
+                "ir_discharge": 0.0,
+            }
+        )
+        if has_charge:
+            step_rows.append({"cycle_num": cycle_num, "step_type": "charge"})
+        if has_discharge:
+            step_rows.append({"cycle_num": cycle_num, "step_type": "discharge"})
+    data = SimpleNamespace(
+        summary=pd.DataFrame(summary_rows),
+        steps=pd.DataFrame(step_rows),
+        raw=pd.DataFrame(),
+        raw_units=SimpleNamespace(charge="Ah"),
+    )
+    return SimpleNamespace(data=data, unit_scaler_from_raw=lambda *_a, **_k: 1.0)
 
 
 @pytest.mark.parametrize(
@@ -84,3 +128,108 @@ def test_without_a_step_table_the_current_decides_the_ocv():
 def test_reading_as_dict():
     reading = Reading("ocv", 3.6, "V", 1, "note")
     assert reading.as_dict() == {"name": "ocv", "value": 3.6, "unit": "V", "cycle": 1, "note": "note"}
+
+
+def test_default_policy_keeps_last_complete_even_when_unbalanced():
+    """HPPC-like last complete cycle is still chosen unless balanced is requested."""
+    cell = _synthetic_checkup_cell(
+        [
+            (1, 48.0, 0.0, True, False),
+            (2, 62.4, 62.3, True, True),
+            (3, 64.5, 64.3, True, True),
+            (4, 66.0, 65.6, True, True),
+            (5, 19.3, 85.0, True, True),  # pulse block
+            (6, 32.8, 0.0, True, False),
+        ]
+    )
+
+    default = _by_name(checkup_readings(cell))
+    balanced = _by_name(checkup_readings(cell, cycle_policy=CYCLE_POLICY_BALANCED))
+
+    assert default["capacity"].cycle == 5
+    assert default["capacity"].value == pytest.approx(85.0)
+    assert balanced["capacity"].cycle == 4
+    assert balanced["capacity"].value == pytest.approx(65.6)
+    assert balanced["charge_capacity"].value == pytest.approx(66.0)
+
+
+def test_balanced_policy_falls_back_when_no_cycle_is_balanced():
+    cell = _synthetic_checkup_cell(
+        [
+            (1, 10.0, 50.0, True, True),
+            (2, 20.0, 80.0, True, True),
+        ]
+    )
+
+    readings = _by_name(checkup_readings(cell, cycle_policy="balanced"))
+    assert readings["capacity"].cycle == 2
+
+
+def test_explicit_cycle_overrides_balanced_policy():
+    cell = _synthetic_checkup_cell(
+        [
+            (2, 62.0, 62.0, True, True),
+            (5, 19.0, 85.0, True, True),
+        ]
+    )
+
+    readings = _by_name(checkup_readings(cell, cycle=5, cycle_policy="balanced"))
+    assert readings["capacity"].cycle == 5
+
+
+def test_balance_tolerance_controls_which_cycles_qualify():
+    # Cycle 1 ratio = 1.15 → outside default 0.1, inside 0.2.
+    # Cycle 2 is unbalanced so a tight tolerance falls back to it.
+    cell = _synthetic_checkup_cell(
+        [
+            (1, 115.0, 100.0, True, True),
+            (2, 20.0, 80.0, True, True),
+        ]
+    )
+    tight = _by_name(checkup_readings(cell, cycle_policy="balanced"))
+    loose = _by_name(
+        checkup_readings(cell, cycle_policy="balanced", balance_tolerance=0.2)
+    )
+
+    assert tight["capacity"].cycle == 2  # cycle 1 rejected; fall back to last complete
+    assert loose["capacity"].cycle == 1  # cycle 1 accepted as balanced
+
+
+def test_unknown_cycle_policy_raises():
+    cell = _synthetic_checkup_cell([(1, 1.0, 1.0, True, True)])
+    with pytest.raises(ValueError, match="cycle_policy"):
+        checkup_readings(cell, cycle_policy="soc_end")
+
+
+def test_negative_balance_tolerance_raises():
+    cell = _synthetic_checkup_cell([(1, 1.0, 1.0, True, True)])
+    with pytest.raises(ValueError, match="balance_tolerance"):
+        checkup_readings(cell, cycle_policy="balanced", balance_tolerance=-0.1)
+
+
+def test_default_balance_tolerance_is_ten_percent():
+    assert DEFAULT_BALANCE_TOLERANCE == pytest.approx(0.1)
+
+
+@needs_test13311
+def test_test13311_balanced_policy_skips_hppc_pulse_block():
+    """SK05A30027 Test13311 (LG25oC charact P1a): last complete is HPPC cycle 5."""
+    c = cellpy.get(
+        TEST13311,
+        instrument="pec_csv",
+        cycle_mode="full_cell",
+        nominal_capacity="64.0 Ah",
+        nom_cap_specifics="absolute",
+    )
+
+    default = _by_name(checkup_readings(c))
+    balanced = _by_name(checkup_readings(c, cycle_policy="balanced"))
+
+    assert default["capacity"].cycle == 5
+    assert default["capacity"].value == pytest.approx(85.02, abs=0.05)
+    assert default["charge_capacity"].value == pytest.approx(19.35, abs=0.05)
+
+    # Last balanced capacity-check cycle is C/20 (cycle 4), not the pulse block.
+    assert balanced["capacity"].cycle == 4
+    assert balanced["capacity"].value == pytest.approx(65.65, abs=0.05)
+    assert balanced["charge_capacity"].value == pytest.approx(65.98, abs=0.05)

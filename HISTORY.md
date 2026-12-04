@@ -10,7 +10,21 @@
   Unclamped percent SOC; Ah-balance always in Ah. Default `make_summary`
   output is unchanged.
 
+* `checkup_readings(..., cycle_policy="balanced")` is an opt-in guard that picks
+  the last complete cycle whose charge and discharge capacities are within
+  `balance_tolerance` of each other (default 0.1, so `Qch/Qdis` in
+  `[0.9, 1.1]`). The default `cycle_policy="complete"` keeps the previous
+  behaviour (last cycle with both a charge and a discharge step). Use the
+  balanced policy to skip HPPC / pulse blocks that move far more Ah in one
+  direction than the other. Falls back to the last complete cycle when none
+  are balanced. Explicit `cycle=` still wins.
+
+* `cycle_opening` renumbers the cycles of a test that starts with the "wrong" half-cycle, for example a full cell started with a discharge, where the tester counts discharge-charge as one cycle. `cellpy.get(path, cycle_mode="full_cell", cycle_opening="charge")` makes every cycle open with a charge: the leading discharge stays cycle 1 on its own, and each charge is paired with the discharge after it in the coulombic efficiency and the extracted curves. The raw cycle numbers and cycle-cumulative capacities are rewritten (cellpy-core `renumber_cycles`), and steps and summary are rebuilt. `"discharge"` does the mirror image. The default, `None`, keeps the tester's counter, so nothing changes unless you set it. The value is stored in the `.cellpy` file. `update()` always does a full reload for such a cell, `append_raw()` rebuilds from the whole raw, and `batch.load(..., cycle_opening="charge")` passes it to every cell. The streaming continuation and `chunk_rows` builds raise `ValueError` for it. (#359)
+
+
 * Pin `cellpycore==0.2.7` (additive: `CellMeta.uuid`, `renumber_cycles` / `StepDirection`).
+
+* Conda env files (`environment.yml`, `environment_dev.yml`, `github_actions_environment.yml`) pin `cellpycore ==0.2.7`, matching `pyproject.toml`. conda-forge's latest build is still 0.2.6, so a conda solve fails until the cellpycore feedstock picks up 0.2.7.
 
 * A chunked PEC CSV read (`chunk_rows=n`) now picks the value it guesses the date format from the way pandas does for the whole file: it skips `"NaT"`, `"nan"` and empty strings, as well as missing values. Before, an export whose first `Real Time` or `Position Start Time` value was `"NaT"` was parsed date by date, so rows in another format later in the file got a date where the whole-file read gives NaT.
 

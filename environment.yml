@@ -3,7 +3,7 @@ channels:
     - conda-forge
 dependencies:
     - python >= 3.13
-    - cellpycore ==0.2.4
+    - cellpycore ==0.2.7
     - charset-normalizer
     - cookiecutter
     - cryptography

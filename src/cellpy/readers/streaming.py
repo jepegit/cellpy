@@ -271,6 +271,19 @@ def _check_chunk_rows(chunk_rows, instrument, kwargs: dict) -> None:
         )
 
 
+def _check_cycle_opening(mode: str, chunk_rows, n_files: int = 2) -> None:
+    """Refuse ``cycle_opening`` where only part of the raw is in memory.
+
+    Renumbering needs the whole raw of a test; continuation folds and chunked
+    reads only hold its tail. Campaign mode renumbers each file on its own.
+    """
+    if chunk_rows is not None or (mode == "continuation" and n_files > 1):
+        raise ValueError(
+            "cycle_opening renumbers the whole raw of a test, but continuation folds and chunk_rows "
+            "keep only its tail in memory; use cellpy.get([...], cycle_opening=...) or mode='campaign'"
+        )
+
+
 def _get(file_name, kwargs: dict, spool: _RawSpool, keep_tail: bool, chunk_rows=None):
     """``cellpy.get(file_name, **kwargs)`` with its raw rows spooled.
 
@@ -455,6 +468,8 @@ def build_cellpy_file(
                 f"or summary_kwargs {sorted(extra)}; use mode='campaign' or cellpy.get"
             )
     _check_chunk_rows(chunk_rows, get_kwargs.get("instrument"), get_kwargs)
+    if get_kwargs.get("cycle_opening") is not None:
+        _check_cycle_opening(mode, chunk_rows, n_files=len(files))
     path = _local_target(path)
     if path.exists() and not overwrite:
         raise FileExistsError(f"{path} exists (pass overwrite=True to replace it)")
@@ -525,6 +540,10 @@ def append_to_cellpy_file(
     if not new_files:
         _module_logger.info(f"append_to_cellpy_file: every file is already part of {path.name}")
         return []
+    if cell.cycle_opening is not None:
+        _check_cycle_opening(mode, chunk_rows)
+        if mode == "campaign":
+            kwargs.setdefault("cycle_opening", cell.cycle_opening)
     out = _local_target(out if out is not None else path)
 
     keep_tail = mode == "continuation"

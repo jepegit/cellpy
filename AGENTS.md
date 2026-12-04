@@ -104,6 +104,12 @@ Quick facts:
   the raw file did not change on disk. Also works after `cellpy.get(".cellpy")`.
   Follow on an interval: `cellpy.utils.live.poll(c, interval=60, on_update=cb)`;
   batch: `b.refresh()` / `b.poll(interval=, on_update=)`.
+- Full cell started with a discharge (tester counts `[D C][D C]…`):
+ `cellpy.get(path, cycle_mode="full_cell", cycle_opening="charge")` renumbers
+ so each cycle opens with a charge (lone leading D = cycle 1, CE `inf`).
+ Default `None` = tester's counter; `"discharge"` mirrors. Stored in `.cellpy`;
+ `update()` then full-reloads; `batch.load(..., cycle_opening=)` passes it on;
+ streaming continuation / `chunk_rows` raise `ValueError` (#359).
 - New raw file for the same test: `c.append_raw(files)` reads only files not
   yet recorded on the cell (name + size + mtime), continues cycles/time, and
   refreshes steps/summary from the new rows; matches `cellpy.get([f1, ...])`.
