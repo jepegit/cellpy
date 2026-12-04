@@ -221,11 +221,19 @@ from cellpy.utils.readings import checkup_readings
 
 for r in checkup_readings(c):        # capacity / charge_capacity (Ah), dc_resistance (mOhm), ocv (V)
     print(r.name, r.value, r.unit, r.cycle)
+
+# Skip pulse / HPPC blocks that are charge–discharge unbalanced:
+for r in checkup_readings(c, cycle_policy="balanced"):
+    print(r.name, r.value, r.cycle)
 ```
 
-Capacity and resistance come from the last complete cycle (or `cycle=`); the OCV
-is the last voltage when the test ends at rest. Units are converted from the
-tester's units for you. Readings that do not apply are left out.
+Capacity and resistance come from the last complete cycle (or `cycle=`); with
+`cycle_policy="balanced"` they come from the last complete cycle whose charge
+and discharge Ah are within `balance_tolerance` of each other (default 0.1,
+i.e. ratio in `[0.9, 1.1]`), falling back to the last complete cycle when none
+match. The OCV is the last voltage when the test ends at rest. Units are
+converted from the tester's units for you. Readings that do not apply are left
+out.
 
 **…get the OCV relaxation after a cycle?**
 

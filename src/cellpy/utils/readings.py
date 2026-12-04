@@ -27,11 +27,19 @@ Rules (each reading is left out when its rule does not apply):
   (``rest``, ``ocvrlx_up``, ``ocvrlx_down``). Without a step table, the
   current at the last point must be below ``rest_current`` (A).
 
-The chosen cycle is ``cycle`` if given, else the last complete cycle (one
-with both a discharge and a charge step), else the last cycle with a
-discharge step. A test that stops in the middle of a cycle then reports the
-cycle before it. Values are read from the base summary columns, which are in
-the tester's units (``c.data.raw_units``), and converted with
+The chosen cycle is ``cycle`` if given, else depends on ``cycle_policy``:
+
+- ``"complete"`` (default): the last complete cycle (one with both a
+  discharge and a charge step), else the last cycle with a discharge step.
+- ``"balanced"``: among complete cycles, the last one whose charge and
+  discharge capacities are within ``balance_tolerance`` of each other
+  (``|Qch/Qdis - 1| <= balance_tolerance``). Falls back to the
+  ``"complete"`` choice when no cycle is balanced. Use this to skip pulse /
+  HPPC blocks that move far more Ah in one direction than the other.
+
+A test that stops in the middle of a cycle then reports the cycle before it.
+Values are read from the base summary columns, which are in the tester's
+units (``c.data.raw_units``), and converted with
 `CellpyCell.unit_scaler_from_raw` (see docs/reference/summary_columns.md).
 
 Names and units follow the reading vocabulary that BatBase uses for
@@ -44,7 +52,13 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-__all__ = ["Reading", "checkup_readings"]
+__all__ = [
+    "Reading",
+    "checkup_readings",
+    "CYCLE_POLICY_COMPLETE",
+    "CYCLE_POLICY_BALANCED",
+    "DEFAULT_BALANCE_TOLERANCE",
+]
 
 # Units of the returned readings, per quantity.
 CAPACITY_UNIT = "Ah"
@@ -52,6 +66,10 @@ RESISTANCE_UNIT = "mOhm"
 VOLTAGE_UNIT = "V"
 # pint spells milliohm out; the label above is what consumers see.
 _PINT_RESISTANCE_UNIT = "milliohm"
+
+CYCLE_POLICY_COMPLETE = "complete"
+CYCLE_POLICY_BALANCED = "balanced"
+DEFAULT_BALANCE_TOLERANCE = 0.1
 
 
 @dataclass(frozen=True)
@@ -115,25 +133,82 @@ def _summary_row(summary, cycle: int):
     return None if rows.empty else rows.iloc[-1]
 
 
+def _capacity_ratio_ok(row, tolerance: float) -> bool:
+    """True when charge/discharge Ah are within ``tolerance`` of each other."""
+    if row is None:
+        return False
+    charge = _finite(row.get("charge_capacity"))
+    discharge = _finite(row.get("discharge_capacity"))
+    if charge is None or discharge is None or charge <= 0 or discharge <= 0:
+        return False
+    return abs(charge / discharge - 1.0) <= tolerance
+
+
+def _balanced_cycles(complete: list[int], summary, tolerance: float) -> list[int]:
+    if summary is None or getattr(summary, "empty", True):
+        return []
+    return [cycle for cycle in complete if _capacity_ratio_ok(_summary_row(summary, cycle), tolerance)]
+
+
+def _choose_cycle(
+    *,
+    cycle: int | None,
+    cycle_policy: str,
+    complete: list[int],
+    discharge_cycles: list[int],
+    summary,
+    balance_tolerance: float,
+) -> int | None:
+    if cycle is not None:
+        return cycle
+    if cycle_policy == CYCLE_POLICY_BALANCED:
+        balanced = _balanced_cycles(complete, summary, balance_tolerance)
+        if balanced:
+            return balanced[-1]
+        # Fall back to the complete policy when nothing is balanced.
+    elif cycle_policy != CYCLE_POLICY_COMPLETE:
+        raise ValueError(
+            f"Unknown cycle_policy {cycle_policy!r}; "
+            f"expected {CYCLE_POLICY_COMPLETE!r} or {CYCLE_POLICY_BALANCED!r}"
+        )
+    if complete:
+        return complete[-1]
+    return discharge_cycles[-1] if discharge_cycles else None
+
+
 def checkup_readings(
     c,
     *,
     cycle: int | None = None,
     rest_current: float = 1e-3,
+    cycle_policy: str = CYCLE_POLICY_COMPLETE,
+    balance_tolerance: float = DEFAULT_BALANCE_TOLERANCE,
 ) -> list[Reading]:
     """Pick check-up readings out of a loaded cell.
 
     Args:
         c: a loaded `CellpyCell` with raw data, steps and summary.
-        cycle: the cycle to read capacity and resistance from. Default: the
-            last cycle with a discharge step.
+        cycle: the cycle to read capacity and resistance from. When set, it
+            wins over ``cycle_policy``. Default: chosen by ``cycle_policy``.
         rest_current: largest absolute current (A) at the last point for the
             final voltage to count as an OCV. Used only without a step table.
+        cycle_policy: how to pick the cycle when ``cycle`` is not given.
+            ``"complete"`` (default): last cycle with both a charge and a
+            discharge step (else last discharge cycle). ``"balanced"``: last
+            complete cycle whose charge/discharge capacity ratio is within
+            ``balance_tolerance`` of 1; falls back to ``"complete"`` when none
+            match. Opt-in: the default keeps the previous behaviour.
+        balance_tolerance: allowed relative mismatch ``|Qch/Qdis - 1|`` for
+            ``cycle_policy="balanced"``. Default ``0.1`` (ratio in
+            ``[0.9, 1.1]``).
 
     Returns:
         The readings that apply, in the order capacity, charge_capacity,
         dc_resistance, ocv. An empty list when nothing applies.
     """
+    if balance_tolerance < 0:
+        raise ValueError(f"balance_tolerance must be >= 0, got {balance_tolerance!r}")
+
     data = c.data
     summary = getattr(data, "summary", None)
     steps = getattr(data, "steps", None)
@@ -142,12 +217,14 @@ def checkup_readings(
     discharge_cycles = _cycles_with_step(steps, "discharge")
     charge_cycles = _cycles_with_step(steps, "charge")
     complete = sorted(set(discharge_cycles) & set(charge_cycles))
-    if cycle is not None:
-        chosen = cycle
-    elif complete:
-        chosen = complete[-1]
-    else:
-        chosen = discharge_cycles[-1] if discharge_cycles else None
+    chosen = _choose_cycle(
+        cycle=cycle,
+        cycle_policy=cycle_policy,
+        complete=complete,
+        discharge_cycles=discharge_cycles,
+        summary=summary,
+        balance_tolerance=balance_tolerance,
+    )
 
     row = None
     if chosen is not None and summary is not None and not summary.empty:
