@@ -31,6 +31,9 @@ merged as #1166.
 
 ## Remaining work
 
+The open docs passes are task-list section 8 (#1023, later, not 2.2.0 or 2.3).
+See [task-list.md](../04-designs-and-guides/task-list.md).
+
 - Review item 7.1 (version banner on `latest`): RTD admin check.
 - Running notebooks in CI.
 - Experienced-Python pass (typing / extending / plugins).

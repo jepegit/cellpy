@@ -70,7 +70,11 @@ merged.
 
 ## Remaining work
 
-Plan home: `../cellpy-design-and-development/CURRENT.md`.
+Release split: [task-list.md](../04-designs-and-guides/task-list.md) (section 2,
+CEL-21, 2.3). Design home: `../cellpy-design-and-development/CURRENT.md`.
+The GitHub issue is closed. This file stays here because the 90-file run is
+not done. Stage 6 P0 is still not confirmed (J5). Do not file a second issue
+for that debt; it is coupling-review item 9.
 
 `config.reader.max_raw_files_to_merge` (default 20) should stay 20. It only
 guards in-memory `get([files])` and `append_raw`, which still materialize
