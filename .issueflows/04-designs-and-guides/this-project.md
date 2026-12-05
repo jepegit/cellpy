@@ -91,34 +91,38 @@ gh release create v2.1.1.post4 --target master --generate-notes
 - `/iflow-close bump` only **plans** the tag (records it in the status file);
   `/iflow-cleanup` (or a yolo close after merge) creates it on `master`.
 
-## How to continue (2026-12-04)
+## How to continue (2026-12-05)
 
-Plans and the open decisions live in the sibling design repo, not in chat:
+The grouped list is [task-list.md](task-list.md) in this folder. Plans and the
+open decisions live in the sibling design repo:
 
 `../cellpy-design-and-development/CURRENT.md`
 
-1. Before tagging **2.2.0**, finish the Stage 5 items that file puts in 2.2.0.
-   The recommendation (Jan said "finish some", and has not ticked the list) is
-   S1 #313, I1 #270 and R1 #687. One pull request each. The rest of the open
-   Stage 5 set goes to 2.3.
-2. Tag 2.2.0 only after that. The maintainer creates the GitHub release
+Checked against GitHub 2026-12-05. J2 and J3 are decided.
+
+1. **2.2.0** is the next release. It is not tagged. Closed and unreleased, so
+   they ship in that tag: #270, #313, #687, #1226 (cellpy slice), #359, #1222,
+   #1223. Still open and in 2.2.0: #1256 (`cellpy_units` on v9 reopen), #1255
+   (`cell_name` on `cellpy.get`), #1178 (flaky benchmark onto the scheduled
+   suite). #1254 is the probe duplicate of #1256; close it by hand.
+2. The maintainer creates the GitHub release
    (`gh release create v2.2.0 --target master`). This environment's token
-   cannot. PyPI follows `release.yml`. Then tick finished boxes on #783
-   (S3 is merged and still unticked there).
-3. After the tag, confirm Stage 6 (still undecided, including the proposed
-   P0 chunked-read protocol), then SPEED-30 F1 in cellpy-core and the X1
-   legacy inventory in this repo.
+   cannot. PyPI follows `release.yml`. Then tick finished boxes on #783 and
+   move #312, #888, #338, #306, #827, #691 and #352 to milestone `v.2.3`.
+   They are still on `v.2.2`. CEL-21 (the #1226 90-file PEC run) goes with
+   that 2.3 set. Connectors already call the streaming builders.
+3. After the tag, confirm Stage 6 (still undecided: §9 decisions 1–8, including
+   P0 and the X1/F3 amendments), then SPEED-30 F1 in cellpy-core and the X1
+   legacy inventory in this repo. Those rows are not filed. Do not file
+   coupling-review items 9–12 a second time; they are P0, P1–P4, X1, and
+   "leave `internal_settings.py` until F1".
 4. Do not invent answers for the undecided items: Δ verdicts for #1149 and
-   #1131, Stage 6 / P0, and the `max_raw_files_to_merge` default (stays 20).
-
-**Worth opening, not opened** (asked 2026-12-03, no go-ahead):
-
-- Reopening a v9 `.cellpy` does not restore `cellpy_units` from `meta.json`.
-  A later `make_summary` can then disagree with the stored units.
-  cellpy-connectors works around it by rewriting `meta.json` in place
-  (`stamp_meta_document` in `batbase-results.md` there). The root cause is here.
-- `cellpy.get` has no `cell_name` keyword, so a streamed build cannot pass
-  the label through the loader (unknown keywords go to the instrument loader).
+   #1131 (both issues are closed), Stage 6, and the `max_raw_files_to_merge`
+   default (stays 20).
+5. Eight refactoring proposals in
+   [coupling-cohesion-review.md](coupling-cohesion-review.md) (PR #1261) are
+   fileable and are not Stage 6. The task list schedules them as later. Read
+   the review before filing them.
 
 **Conventions.** One pull request per item. The maintainer merges, releases,
 and ticks #783. Until 2026-12-04, workers defaulted to Grok 4.7 and demanding
