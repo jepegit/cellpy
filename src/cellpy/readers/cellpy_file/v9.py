@@ -311,8 +311,13 @@ def load(filename: PathLike, *, selector=None, load_raw: bool = True) -> LoadRes
     _strip_injected_test_id(data, had)
     data.loaded_from = str(path)
 
+    units_payload = meta_doc.get("cellpy_units")
+    stored_units = dict(units_payload) if isinstance(units_payload, Mapping) else None
+
     limits = LoadLimits()
-    return LoadResult.from_limits(data, CELLPY_FILE_VERSION, limits)
+    return LoadResult.from_limits(
+        data, CELLPY_FILE_VERSION, limits, cellpy_units=stored_units
+    )
 
 
 def read_meta(path: PathLike) -> dict:

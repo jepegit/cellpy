@@ -1900,6 +1900,10 @@ class CellpyCell:
     ):
         """Loads a cellpy file.
 
+        A v9 file restores ``self.cellpy_units`` from the ``cellpy_units``
+        object in ``meta.json``. HDF5 files do not store that object, so the
+        units already on the cell stay as they are.
+
         Args:
             cellpy_file (OtherPath, str): Full path to the cellpy file.
             parent_level (str, optional): Parent level. Warning! Deprecating this soon!
@@ -1955,6 +1959,11 @@ class CellpyCell:
                 cellpy_file_translate.to_native(self.data)
             self.limit_loaded_cycles = limits.limit_loaded_cycles
             self.limit_data_points = limits.limit_data_points
+            # cellpy_units lives on the cell. v9 meta.json has the mapping;
+            # HDF5 and an empty mapping leave the units already on this cell.
+            stored_units = result.cellpy_units
+            if stored_units:
+                self.cellpy_units.update(stored_units)
 
         else:
             # raise LoadError
@@ -5939,7 +5948,9 @@ def get(
             For ``.h5`` / ``.hdf5``, a set ``instrument=`` wins over suffix auto-pick
             (raw loader path). ``.cellpy`` / ``.cpy`` still auto-pick when enabled.
         auto_summary (bool): (re-) create summary.
-        units (dict): update cellpy units (used after the file is loaded, e.g. when creating summary).
+        units (dict): update cellpy units after the file is loaded (and after
+            a v9 file's stored ``cellpy_units`` are restored). Only the keys
+            you pass are changed. Used when creating the summary.
         step_kwargs (dict): sent to make_steps.
         summary_kwargs (dict): sent to make_summary. ``find_ir`` defaults to
             True so a normal ``get`` (and ``b.plot(ir=True)``) includes

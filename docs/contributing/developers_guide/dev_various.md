@@ -61,9 +61,9 @@ def test_set_instrument_selecting_default(cellpy_data_instance, parameters):
 | Workflow | When | What |
 |----------|------|------|
 | [`.github/workflows/ci.yml`](https://github.com/jepegit/cellpy/blob/master/.github/workflows/ci.yml) | PRs and pushes to `master` | **essential** — `uv run pytest -m essential`, then `cellpy setup` / `info --check`. **full** — `uv run pytest` (default filters) with batch extras. Doc-only path changes under `docs/`, `*.md`, `.issueflows/`, etc. are skipped. |
-| [`.github/workflows/ci-scheduled.yml`](https://github.com/jepegit/cellpy/blob/master/.github/workflows/ci-scheduled.yml) | Weekly + manual **Run workflow** | Conda / pip platform matrix, notebook smoke, conda-forge install check. Does not block merges. |
+| [`.github/workflows/ci-scheduled.yml`](https://github.com/jepegit/cellpy/blob/master/.github/workflows/ci-scheduled.yml) | Weekly + manual **Run workflow** | Conda / pip platform matrix, notebook smoke, conda-forge install check, and the ubuntu/`uv` benchmark compare (warn +20%, fail +100%). Does not block merges. |
 | [`.github/workflows/release.yml`](https://github.com/jepegit/cellpy/blob/master/.github/workflows/release.yml) | GitHub release published | Tag validation → `pytest -m essential` → PyPI publish. |
-| [`.github/workflows/benchmarks.yml`](https://github.com/jepegit/cellpy/blob/master/.github/workflows/benchmarks.yml) | Manual / separate from merge gate | Performance benchmarks vs baselines. |
+| [`.github/workflows/benchmarks.yml`](https://github.com/jepegit/cellpy/blob/master/.github/workflows/benchmarks.yml) | Manual **Run workflow** | Capture a new v1.x baseline artifact on ubuntu-latest. The compare gate is in the scheduled workflow. |
 | [`.github/workflows/docs.yml`](https://github.com/jepegit/cellpy/blob/master/.github/workflows/docs.yml) | Docs changes | Zensical build + link/issue checks. |
 
 On a PR, treat **essential** and **full** as the linux/`uv` merge signals. Run
