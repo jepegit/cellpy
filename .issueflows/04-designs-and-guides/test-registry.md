@@ -375,6 +375,7 @@ current issue**. `/iflow-doctor` may audit the whole suite against this table.
 | tests/test_otherpath_ssh_config.py::test_other_host_does_not_pick_up_the_alias_key | yes | yes | otherpath._ssh_config_for_host | #687 | another Host block does not leak |
 | tests/test_otherpath_ssh_config.py::test_missing_identity_file_names_the_ssh_config | yes | yes | otherpath._credentials_from_env | #687 | missing IdentityFile is FileNotFoundError |
 | tests/test_otherpath_ssh_config.py::test_check_connection_reports_the_short_name_rewrite | yes | yes | connections.check_connection | #687 | diagnostic prints the rewrite |
+| tests/test_cell_name_get.py (module) | yes | yes | cellreader.get cell_name / streaming.build_cellpy_file | #1255 | stored name wins over the filename; keyword is not forwarded |
 
 **Columns**
 

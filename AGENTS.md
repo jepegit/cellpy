@@ -91,6 +91,11 @@ Quick facts:
   too). Needs the `plotting-mpl` or `batch` extra (`cellpy-figure` 0.1.0).
   A coauthor redraws the file with cellpy-figure, not cellpy.
 - Entry: `import cellpy` then `c = cellpy.get(path, mass=..., instrument=...)`.
+  `cell_name="SAL_010"` stores that name (empty cell, raw file, or `.cellpy`);
+  it wins over the filename and is what a later `get` of the saved file
+  reports. Omit it and the name stays the file stem. `get` consumes the
+  keyword (not forwarded to the loader). `build_cellpy_file(..., cell_name=)`
+  writes a file that opens with that name.
   For raw `.h5`/`.hdf5`, a set `instrument=` wins over native suffix auto-pick.
   Bio-Logic `.mpr` (`instrument="biologics_mpr"`) reads data-module versions
   0, 2 and 3. Version 3 is the version-2 record layout plus one byte before

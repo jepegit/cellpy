@@ -439,7 +439,8 @@ def build_cellpy_file(
             ``chunk_rows`` plus the longest cycle. Smaller is leaner and
             slower; a few hundred thousand rows suits a 1 GiB export.
         **get_kwargs: forwarded to ``cellpy.get`` (``instrument``, ``mass``,
-            ``nominal_capacity``, ...). In continuation mode, or with
+            ``nominal_capacity``, ``cell_name``, ...). ``cell_name`` is stored
+            on the written file. In continuation mode, or with
             ``chunk_rows``, rows are folded like ``append_raw``, which does
             not take ``step_kwargs`` or ``summary_kwargs`` (other than
             ``find_ir``), so those raise.
