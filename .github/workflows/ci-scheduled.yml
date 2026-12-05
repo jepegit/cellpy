@@ -1,5 +1,7 @@
 # Full matrix (Tier 3): weekly schedule + manual dispatch.
 # Failures here do not block merges; investigate and fix on the next cycle.
+# Benchmark compare (issue #1178) uses the same ubuntu/uv ruler as the old
+# pull-request job: warn +20%, fail +100%, committed v1.x baseline.
 
 name: CI (scheduled)
 
@@ -222,3 +224,26 @@ jobs:
         run: |
           conda activate cellpy_conda
           cellpy setup -s
+
+  # Same commands as the former pull-request compare job. Stay on uv and
+  # ubuntu-latest: the committed baseline was captured that way. The conda
+  # and pip jobs above are a different ruler and do not run these timings.
+  benchmark-compare:
+    name: benchmark compare (ubuntu / uv)
+    runs-on: ubuntu-latest
+    env:
+      UV_NO_SOURCES: 1
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "latest"
+      - name: Install system dependencies
+        run: sudo apt-get update && sudo apt-get install -y mdbtools
+      - run: uv python install 3.13
+      - name: Sync dependencies
+        run: uv sync
+      - name: Run benchmarks and compare against v1.x baseline (warn +20%%, fail +100%%)
+        run: |
+          uv run pytest benchmarks/ --benchmark-only --benchmark-json=/tmp/bench.json
+          uv run python benchmarks/check_baseline.py /tmp/bench.json benchmarks/baselines/v1x_ubuntu_py313.json
