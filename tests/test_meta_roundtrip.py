@@ -143,6 +143,56 @@ def test_raw_units_survive_a_v9_round_trip(loaded_cell, tmp_path):
 
 
 @pytest.mark.essential
+def test_cellpy_units_survive_a_v9_round_trip(tmp_path):
+    """v9 ``meta.json`` stores ``cellpy_units``; reopen must put them back (#1256).
+
+    ``units=`` on the reopen still wins for the keys it names. A cell saved
+    with the defaults reopens with the defaults. ``raw_units`` is untouched.
+    """
+    import json
+    import zipfile
+
+    import cellpy
+
+    source = "testdata/data/custom_data_001.csv"
+    instrument = "testdata/data/custom_instrument_001.yml"
+    custom = tmp_path / "custom.cellpy"
+    defaults = tmp_path / "defaults.cellpy"
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        cell = cellpy.get(
+            source,
+            instrument_file=instrument,
+            testing=True,
+            units={"charge": "Ah", "mass": "g"},
+        )
+        raw_before = dict(cell.data.raw_units.items())
+        cell.save(custom)
+        plain = cellpy.get(source, instrument_file=instrument, testing=True)
+        plain.save(defaults)
+
+    with zipfile.ZipFile(custom) as archive:
+        stored = json.loads(archive.read("meta.json"))["cellpy_units"]
+    assert stored["charge"] == "Ah"
+    assert stored["mass"] == "g"
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        reloaded = cellpy.get(custom, testing=True)
+        overridden = cellpy.get(custom, testing=True, units={"charge": "kAh"})
+        reloaded_defaults = cellpy.get(defaults, testing=True)
+
+    for key, value in stored.items():
+        assert reloaded.cellpy_units[key] == value
+    assert overridden.cellpy_units["charge"] == "kAh"
+    assert overridden.cellpy_units["mass"] == stored["mass"]
+    assert reloaded_defaults.cellpy_units["charge"] == "mAh"
+    assert reloaded_defaults.cellpy_units["mass"] == "mg"
+    assert dict(reloaded.data.raw_units.items()) == raw_before
+
+
+@pytest.mark.essential
 def test_the_meta_document_is_versioned(loaded_cell):
     """A frozen format needs a version in it, or migration has nothing to read."""
     from cellpy.readers.cellpy_file import meta_archive

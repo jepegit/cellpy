@@ -136,6 +136,12 @@ Reload a `.cellpy` file the same way:
 c = cellpy.get("out/my_cell.cellpy")
 ```
 
+A v9 reopen restores `c.cellpy_units` from `meta.json` (including a
+non-default `charge` or `mass`). `cellpy.get(..., units={...})` still
+overrides only the keys you pass, after that restore. `data.raw_units`
+round-trips on its own. A summary built after reopen uses the restored
+units.
+
 Find local files by project token and inclusive number range (paths from
 config, not a hardcoded folder). Empty is `[]`; `kind="cellpy"` does not
 search `rawdatadir`:
