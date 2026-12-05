@@ -506,7 +506,7 @@ dev = [
     { name = "coverage" },
     { name = "flake8" },
     { name = "ipykernel" },
-    { name = "issue-flow", specifier = ">=0.4.2" },
+    { name = "issue-flow", specifier = ">=0.8.0" },
     { name = "lmfit" },
     { name = "matplotlib" },
     { name = "nox" },

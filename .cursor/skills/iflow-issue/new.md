@@ -20,7 +20,7 @@ Read this to **author and create one well-specified GitHub issue** (a single del
    - **Acceptance criteria**
    - **Out of scope** (optional; omit the heading when empty)
    Refine with the user until they confirm the text. If the draft is clearly over-large for one PR, **offer** `/iflow-issue split` (flat parent/child) or `/iflow-issue epic` (staged) — do **not** auto-create sub-issues.
-4. **Create (confirm first).** Show the final title and body (and, in epic-anchor mode, the planned `epic` label when present). On yes: `gh issue create --repo <owner/repo>` (add `--label epic` only when epic-anchor mode is on **and** `gh label list` shows `epic`). Capture number `N`. Set the chat tab title to `Issue <N> <short title>`. Optional labels/milestones other than the epic-anchor label: only if the user asked for them in this turn — do not invent them.
+4. **Create (confirm first).** Show the final title and body (and, in epic-anchor mode, the planned `epic` label when present). On yes: `gh issue create --repo <owner/repo>` (add `--label epic` only when epic-anchor mode is on **and** `gh label list` shows `epic`). Capture number `N`. Set the chat tab title to `Issue <N> <short title>`. Optional labels/milestones other than the epic-anchor label: only if the user asked for them in this turn.
 
 **Multi-line GitHub text (PowerShell-safe).** Bash `<<'EOF'` heredocs fail in Windows PowerShell (`Missing file specification after redirection operator`). Write the text to a file and pass that file:
 
@@ -46,16 +46,16 @@ Bash accepts the same `--body-file` / `-F` flags. Use that pattern for every mul
 
 **Worktree-first start (default).** After the dirty-tree gate and slug confirm — unless the user passed `inplace` / `no worktree`, or ops chose stay-on-current/default:
 
-1. Home stays on the **default** branch. `git fetch --prune`. Do **not** `git switch -c` on home.
-2. Run `issue-flow agent default-sync --json -C <home>`. If `action` is `even` or `ff_only`, `git pull --ff-only`. If home is ahead or diverged, **print** the classification and **still continue** — starting work must not wait for home to be ff-able.
-3. `issue-flow agent worktree-add <N> --slug <slug> -C <home> --json` — use the `path` it returns: `../<repo>-<N>` by default, or `<worktrees_dir>/<repo>-<N>` when a common worktrees folder is configured (`location` in the payload says which rule applied; a `location_note` explains a fallback). Starts from fetched `origin/<default>`, not local default HEAD. On error, **stop and ask**; never silently fall back to inplace.
-4. `issue-flow agent open-workspace <path> --json` (print-only). Tell the user the worktree path. Do **not** ask to open a window.
+1. Home stays on the **default** branch. `git fetch --prune`; the issue branch is created by `worktree-add` in step 3.
+2. Run `issue-flow agent default-sync --json -C <home>`. If `action` is `even` or `ff_only`, `git pull --ff-only`. If home is ahead or diverged, **print** the classification and **still continue**: starting work proceeds whether or not home is ff-able.
+3. `issue-flow agent worktree-add <N> --slug <slug> -C <home> --json` — use the `path` it returns: `../<repo>-<N>` by default, or `<worktrees_dir>/<repo>-<N>` when a common worktrees folder is configured (`location` in the payload says which rule applied; a `location_note` explains a fallback). Starts from fetched `origin/<default>`, not local default HEAD. On error, **stop and ask** before any inplace fallback.
+4. `issue-flow agent open-workspace <path> --json` (print-only). Tell the user the worktree path; opening a window is their call.
 5. Capture the issue (`capture.md` in the `iflow-pick` skill) and run later plan/build/close with `-C <worktree-path>`. Continue the session in that folder.
 6. Token `inplace` / `no worktree` keeps legacy `git switch -c <N>-<slug>` on home. Token `worktree` is a no-op when `worktree_first` is already on.
 
 
    - On a non-default **home** branch → **ask** whether to FF/switch home to default first (required for worktree-add) or use `inplace` from current.
-   - Capture `<N>` by following `capture.md` in the `iflow-pick` skill folder, with `-C <worktree>` (or home if `inplace`). Do not duplicate its fetch/archive logic.
+   - Capture `<N>` by following `capture.md` in the `iflow-pick` skill folder, with `-C <worktree>` (or home if `inplace`).
    - **Ask** whether to continue with `/iflow-plan`. Do **not** auto-run it.
 6. **Create-only.** If the user declines Phase 2, stop after create. Remind them they can start it later with `/iflow-pick <N>`.
 
@@ -64,4 +64,4 @@ Bash accepts the same `--body-file` / `-F` flags. Use that pattern for every mul
 - Never create a GitHub issue or branch without explicit confirmation; show what will be created first.
 - GitHub only (`gh`); GitLab is not supported.
 - Branch off the detected default (or the current branch when chosen); never force-push or delete branches from this skill.
-- Do not write `issue<N>_plan.md` here.
+- Planning (`issue<N>_plan.md`) is `/iflow-plan`'s step.
