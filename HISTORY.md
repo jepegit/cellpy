@@ -1,18 +1,19 @@
 # History
 
-## [Unreleased]
+## [2.2.0] - 2026-12-05
 
-* Remote `scp://`, `sftp://`, and `ssh://` URIs honour an OpenSSH `Host` alias
+<!-- changelog-ids: 026f63eb7ad8 ca76c83ae846 -->
+
+- Remote `scp://`, `sftp://`, and `ssh://` URIs honour an OpenSSH `Host` alias
   in `~/.ssh/config`: `HostName`, `User`, `Port`, and `IdentityFile` (the key
   is used only when `CELLPY_KEY_FILENAME` and `CELLPY_PASSWORD` are unset).
   `Include` is followed. The URI text stays as written. `ProxyJump` and
   `ProxyCommand` are not applied. `check_connection` prints the rewrite. (#687)
-
-* Opt-in internal resistance from the jump between a charge or discharge and the neighbouring rest. `c.add_step_ir()` (or `make_summary(calculate_ir=True)`, or `summary_kwargs={"calculate_ir": True}`) writes `ir_start` and `ir_end` on those step rows, the first and last potential of the following rest, and the summary columns `ir_start_charge`, `ir_end_charge`, `ir_start_discharge`, `ir_end_discharge`, `relaxation_potential_charge`, `relaxation_potential_discharge`, `open_circuit_potential_charge`, and `open_circuit_potential_discharge`. Resistance is `(V_after - V_before) / (I_after - I_before)` in the step table's potential and current units (ohms when those are V and A). A rest is the immediately previous or next step of type `rest`, `ocvrlx_up`, or `ocvrlx_down`; an IR pulse in between leaves that side empty. CV and taper steps count with their charge or discharge, so the start jump stays on the constant-current step and the end jump is the step that meets the rest. Default `make_summary` does not add the columns. `ir_charge` / `ir_discharge` (`find_ir`, the tester's own resistance) are unchanged. (#313)
-
-* Bio-Logic `.mpr` data-module version 3 now loads with `instrument="biologics_mpr"`. The records match version 2, with one extra byte before the data array. Versions 0 and 2 are unchanged. A file that uses the longer EC-Lab 11.50 module header is still not read. (#270)
-
-* `cellpy.get(..., chunk_rows=n)` reads a PEC CSV export `n` rows at a time, through the same streaming builder as `build_cellpy_file`. For one file the returned cell's raw, steps, and summary match a `get` without `chunk_rows`. The CSV parse stays bounded by `chunk_rows` (plus the longest cycle); the cell then holds those frames. Several files are one continued test, and `max_raw_files_to_merge` does not apply. Only `instrument="pec_csv"`. A `.cellpy` file, another instrument, `step_kwargs` (including `usteps`), `summary_kwargs` other than `find_ir`, `load_raw=False`, or `cycle_opening` raises `ValueError` instead of being ignored. Rows with no cycle number, or cycle numbers that go back, still raise `LoaderError`. `build_cellpy_file` remains the path that never holds the raw in memory. (#1251)
+- Opt-in internal resistance from the jump between a charge or discharge and the neighbouring rest. `c.add_step_ir()` (or `make_summary(calculate_ir=True)`, or `summary_kwargs={"calculate_ir": True}`) writes `ir_start` and `ir_end` on those step rows, the first and last potential of the following rest, and the summary columns `ir_start_charge`, `ir_end_charge`, `ir_start_discharge`, `ir_end_discharge`, `relaxation_potential_charge`, `relaxation_potential_discharge`, `open_circuit_potential_charge`, and `open_circuit_potential_discharge`. Resistance is `(V_after - V_before) / (I_after - I_before)` in the step table's potential and current units (ohms when those are V and A). A rest is the immediately previous or next step of type `rest`, `ocvrlx_up`, or `ocvrlx_down`; an IR pulse in between leaves that side empty. CV and taper steps count with their charge or discharge, so the start jump stays on the constant-current step and the end jump is the step that meets the rest. Default `make_summary` does not add the columns. `ir_charge` / `ir_discharge` (`find_ir`, the tester's own resistance) are unchanged. (#313)
+- Bio-Logic `.mpr` data-module version 3 now loads with `instrument="biologics_mpr"`. The records match version 2, with one extra byte before the data array. Versions 0 and 2 are unchanged. A file that uses the longer EC-Lab 11.50 module header is still not read. (#270)
+- `cellpy.get(..., chunk_rows=n)` reads a PEC CSV export `n` rows at a time, through the same streaming builder as `build_cellpy_file`. For one file the returned cell's raw, steps, and summary match a `get` without `chunk_rows`. The CSV parse stays bounded by `chunk_rows` (plus the longest cycle); the cell then holds those frames. Several files are one continued test, and `max_raw_files_to_merge` does not apply. Only `instrument="pec_csv"`. A `.cellpy` file, another instrument, `step_kwargs` (including `usteps`), `summary_kwargs` other than `find_ir`, `load_raw=False`, or `cycle_opening` raises `ValueError` instead of being ignored. Rows with no cycle number, or cycle numbers that go back, still raise `LoaderError`. `build_cellpy_file` remains the path that never holds the raw in memory. (#1251)
+- The v8 `.cellpy` load benchmark times five rounds, so one slow read on a shared runner is no longer the mean the CI baseline gate compares. Other single-round benchmarks stay at one round. The committed baseline is unchanged. (#1266)
+- Opt-in: carry SoC across test files in one campaign. `add_soc(carry_across_tests=True)` cumulates one Ah window in summary row order and anchors once. The default still resets at each `test_id`. A numeric anchor stays the starting Ah of that window, and `refresh_after` keeps the flag. (#1268)
 
 ## [2.1.7] - 2026-12-04
 
