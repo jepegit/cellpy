@@ -1,8 +1,9 @@
 # cellpy performance benchmarks (Stage 0.9 / issue #436)
 
 Opt-in `pytest-benchmark` suite measuring v1.x wall time on committed golden cells.
-Excluded from the default `pytest` run (lives outside `tests/`). A dedicated GitHub
-Actions workflow compares results against a committed baseline captured on
+A default `uv run pytest` collects these functions (there is no `testpaths`
+limit). That run does not apply the baseline gate. The scheduled GitHub Actions
+workflow compares results against a committed baseline captured on
 **ubuntu-latest**.
 
 ## Metrics
@@ -44,14 +45,20 @@ Linux CI.
 
 ## CI
 
-See `.github/workflows/benchmarks.yml` — runs on `ubuntu-latest` only, separate from the
-Tier-1 `essential` merge gate. The compare job **warns** on slowdowns above +20% and
-**fails** only above +100%; faster runs pass. Rebaseline on GHA when a speedup should
-become the new ruler.
+The compare gate runs in [`.github/workflows/ci-scheduled.yml`](../.github/workflows/ci-scheduled.yml)
+(Mondays 03:00 UTC, and **Actions → CI (scheduled) → Run workflow**). It uses `uv` on
+`ubuntu-latest`, the same runner the baseline was captured on. The conda and pip
+jobs in that workflow do not time these tests. The job **warns** on slowdowns above
++20% and **fails** only above +100%; faster runs pass. `check_baseline.py` still
+compares `stats.mean`, including the five-round v8 load (#1267).
 
-To refresh the committed baseline on the real CI runner, trigger the workflow manually
-(*Actions → Benchmarks → Run workflow*). The `capture-baseline` job uploads
-`benchmarks/baselines/v1x_ubuntu_py313.json` as an artifact.
+It does not run on pull requests (#1178). A slowdown fails the scheduled workflow.
+It does not fail the Tier-1 `essential` or Tier-2 `full` merge gates, and those
+gates do not run this compare. That is later detection, not a wider fail band.
+
+To refresh the committed baseline, trigger **Actions → Benchmarks → Run workflow**.
+The `capture-baseline` job uploads `benchmarks/baselines/v1x_ubuntu_py313.json`.
+Commit that JSON when a speedup should become the new ruler.
 
 ## Legacy
 

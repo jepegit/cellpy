@@ -26,9 +26,18 @@ when you discover a gap). See [`tests/README.md`](../../tests/README.md).
 **When:** Mondays 03:00 UTC, or **Actions → CI (scheduled) → Run workflow**.
 
 **What:** full conda pytest matrix (Linux / macOS-14 / Windows with ACE), pip-install
-matrix, nbmake notebook (Linux, `continue-on-error`), conda-forge install check.
+matrix, nbmake notebook (Linux, `continue-on-error`), conda-forge install check,
+and the benchmark compare job.
 Local day-to-day work stays on **uv**; do not run this conda matrix unless the
 issue is specifically about conda install / those env files.
+
+**Benchmark compare (#1178):** `benchmark compare (ubuntu / uv)` runs here, not
+on pull requests. It still uses `uv` on `ubuntu-latest` and
+`benchmarks/check_baseline.py` against
+`benchmarks/baselines/v1x_ubuntu_py313.json`. Warn above +20%, fail above +100%.
+The conda and pip jobs are not that ruler. A slowdown fails this scheduled run.
+It does not fail a pull request. Refresh the baseline with **Actions →
+Benchmarks → Run workflow** and commit the uploaded artifact.
 
 **Env constraints (issue #885):**
 - `sqlalchemy-access` is Windows-only on conda-forge (`__win`). Keep it out of
