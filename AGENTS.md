@@ -172,8 +172,12 @@ Quick facts:
   regenerate them from raw (`batch.load(..., force_raw_file=True)`).
 - Opt-in SOC: `c.add_soc()` adds `soc_start` / `soc_end` and `ah_balance_*`
   (Ah) on the summary from per-cycle charge−discharge vs `nom_cap_abs`
-  (default anchor `first_full_state`; resets per `test_id`). Not in default
-  `make_summary`.
+  (default anchor `first_full_state`; resets per `test_id`).
+  `carry_across_tests=True` is one Ah window in summary row order, anchored
+  once (no re-zero on a later capacity check). A numeric `anchor=` is that
+  window's starting Ah (manual override; pass the previous cell's last
+  `ah_balance_end` when cells stay separate). Continuation files are already
+  one `test_id`. Raw capacity is unchanged. Not in default `make_summary`.
 - Opt-in step-jump IR (#313): `c.add_step_ir()` or
   `make_summary(calculate_ir=True)` estimates ohms from the potential and
   current jump between a charge/discharge (including CV/taper) and the

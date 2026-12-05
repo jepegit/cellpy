@@ -8,7 +8,9 @@ MVP rules (see Project ``docs/cellpy-soc-column-scope.md``):
 
 * Columns: ``soc_start``, ``soc_end``, ``ah_balance_start``, ``ah_balance_end``,
   ``ah_balance_max``, ``ah_balance_min``.
-* Balance window resets per ``test_id`` (campaign merge), not across cell life.
+* Balance window resets per ``test_id`` (campaign merge) unless
+  ``carry_across_tests=True``, which uses one window in summary row order
+  and anchors once (a later capacity check does not re-zero).
 * Reference: absolute nominal capacity only (``nom_cap_abs``), in Ah.
 * SOC is unclamped percent (``100 * Ah_balance / nom_cap_abs``); can be <0 or >100.
 * Ah-balance columns are always in Ah.
@@ -54,6 +56,7 @@ SOC_SUMMARY_COLUMNS: tuple[str, ...] = (
 SOC_META_REFERENCE = "soc_reference"
 SOC_META_ANCHOR = "soc_anchor"
 SOC_META_NOM_CAP_AH = "soc_nom_cap_ah"
+SOC_META_CARRY = "soc_carry_across_tests"
 
 ANCHOR_FIRST_FULL_STATE = "first_full_state"
 ANCHOR_EMPTY_AT_START = "empty_at_start"
@@ -272,6 +275,7 @@ def add_soc_to_summary(
     deep_discharge_fraction: float = DEFAULT_DEEP_DISCHARGE_FRACTION,
     to_ah_factor: float = 1.0,
     cycle_order: str = CYCLE_ORDER_DISCHARGE_THEN_CHARGE,
+    carry_across_tests: bool = False,
 ) -> pd.DataFrame:
     """Add SOC / Ah-balance columns to a summary DataFrame.
 
@@ -280,10 +284,19 @@ def add_soc_to_summary(
         nom_cap_ah: Absolute nominal capacity in Ah.
         charge_col / discharge_col: Summary capacity column names (tester units
             unless ``to_ah_factor`` converts them).
-        test_id_col: When present, balance resets per test (campaign merge).
+        test_id_col: When present, balance resets per test (campaign merge)
+            unless ``carry_across_tests`` is true.
         anchor: ``first_full_state`` (default), ``empty_at_start``,
             ``full_at_start``, ``first_empty``, ``none``/``relative``, or a
-            numeric start-of-window Ah balance.
+            numeric start-of-window Ah balance. A number is the Ah balance of
+            the first row of the window (the whole frame when carrying, each
+            test when not). It is the manual override for a known starting
+            state of charge. A later capacity check does not re-zero when
+            carrying: the anchor runs once.
+        carry_across_tests: Default false. When true, ignore ``test_id``
+            splits and cumulate in the frame's current row order, anchoring
+            once. Continuation of one test is already a single ``test_id``;
+            the flag does not change that path. Does not touch raw capacity.
         deep_discharge_fraction: Fraction of ``nom_cap_ah`` that counts as the
             first deep / capacity-check discharge for ``first_full_state``.
         to_ah_factor: Multiply summary capacities by this to get Ah
@@ -323,14 +336,17 @@ def add_soc_to_summary(
         deep_fraction=float(deep_discharge_fraction),
         cycle_order=cycle_order,
     )
-    if test_id_col in summary.columns:
+    # One window in the frame's row order. Do not sort by cycle: campaign
+    # merges with renumber_cycles=False repeat cycle numbers across tests.
+    if carry_across_tests or test_id_col not in summary.columns:
+        result = _soc_block(summary, **block_kwargs)
+    else:
         parts = [
             _soc_block(group, **block_kwargs)
             for _, group in summary.groupby(test_id_col, sort=False)
         ]
         result = pd.concat(parts).sort_index() if parts else summary.copy()
-    else:
-        result = _soc_block(summary, **block_kwargs)
+    result.attrs["soc_carry_across_tests"] = bool(carry_across_tests)
     return result
 
 

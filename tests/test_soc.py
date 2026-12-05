@@ -76,6 +76,68 @@ def test_campaign_resets_per_test_id():
     t2 = out[out["test_id"] == 2]
     assert t2[soc_mod.AH_BALANCE_START].iloc[0] == pytest.approx(0.0)
     assert t2[soc_mod.SOC_END].iloc[0] == pytest.approx(25.0)
+    explicit = soc_mod.add_soc_to_summary(summary, nom_cap_ah=64.0, anchor="empty_at_start", carry_across_tests=False)
+    pd.testing.assert_frame_equal(explicit, out)
+
+
+def test_carry_across_tests_continues_ah_balance():
+    """One window in row order: the next test starts where the previous ended."""
+    a = _synthetic_summary([(1, 32.0, 0.0)], test_id=1)
+    b = _synthetic_summary([(1, 16.0, 0.0)], test_id=2)
+    summary = pd.concat([a, b], ignore_index=True)
+    out = soc_mod.add_soc_to_summary(summary, nom_cap_ah=64.0, anchor="empty_at_start", carry_across_tests=True)
+    assert out.attrs["soc_carry_across_tests"] is True
+    assert out[soc_mod.AH_BALANCE_END].iloc[0] == pytest.approx(32.0)
+    t2 = out[out["test_id"] == 2]
+    assert t2[soc_mod.AH_BALANCE_START].iloc[0] == pytest.approx(32.0)
+    assert t2[soc_mod.AH_BALANCE_END].iloc[0] == pytest.approx(48.0)
+    assert t2[soc_mod.SOC_END].iloc[0] == pytest.approx(75.0)
+
+
+def test_carry_does_not_rezero_on_later_capacity_check():
+    """Anchor once. A deep discharge in a later test does not snap back to 0."""
+    # Test 1: deep discharge then a 32 Ah charge, so the window ends at 32 Ah.
+    # Test 2: its own deep discharge + recharge. Resetting would re-anchor
+    # that test to empty (min 0, start 64). Carrying keeps the 32 Ah offset,
+    # so the discharge walks to -32 Ah.
+    a = _synthetic_summary([(1, 0.0, 64.0), (2, 32.0, 0.0)], test_id=1)
+    b = _synthetic_summary([(1, 64.0, 64.0)], test_id=2)
+    summary = pd.concat([a, b], ignore_index=True)
+    carried = soc_mod.add_soc_to_summary(summary, nom_cap_ah=64.0, carry_across_tests=True)
+    reset = soc_mod.add_soc_to_summary(summary, nom_cap_ah=64.0)
+    t2_carried = carried[carried["test_id"] == 2]
+    t2_reset = reset[reset["test_id"] == 2]
+    assert t2_carried[soc_mod.AH_BALANCE_START].iloc[0] == pytest.approx(32.0)
+    assert t2_carried[soc_mod.AH_BALANCE_MIN].iloc[0] == pytest.approx(-32.0)
+    assert t2_carried[soc_mod.AH_BALANCE_END].iloc[0] == pytest.approx(32.0)
+    assert t2_reset[soc_mod.AH_BALANCE_MIN].iloc[0] == pytest.approx(0.0)
+    assert t2_reset[soc_mod.AH_BALANCE_START].iloc[0] == pytest.approx(64.0)
+
+
+def test_numeric_anchor_is_the_start_of_the_carried_window():
+    """A number is the first row's Ah, not reapplied at each test_id."""
+    a = _synthetic_summary([(1, 32.0, 0.0)], test_id=1)
+    b = _synthetic_summary([(1, 0.0, 16.0)], test_id=2)
+    summary = pd.concat([a, b], ignore_index=True)
+    out = soc_mod.add_soc_to_summary(summary, nom_cap_ah=64.0, anchor=10.0, carry_across_tests=True)
+    assert out[soc_mod.AH_BALANCE_START].iloc[0] == pytest.approx(10.0)
+    assert out[soc_mod.AH_BALANCE_END].iloc[0] == pytest.approx(42.0)
+    assert out[soc_mod.AH_BALANCE_START].iloc[1] == pytest.approx(42.0)
+    assert out[soc_mod.AH_BALANCE_END].iloc[1] == pytest.approx(26.0)
+    # Same number without carry is each test's own start.
+    reset = soc_mod.add_soc_to_summary(summary, nom_cap_ah=64.0, anchor=10.0)
+    assert reset[reset["test_id"] == 2][soc_mod.AH_BALANCE_START].iloc[0] == pytest.approx(10.0)
+
+
+def test_carry_follows_row_order_when_cycle_numbers_repeat():
+    """Do not sort by cycle. Repeated cycle numbers stay in life order."""
+    a = _synthetic_summary([(1, 32.0, 0.0), (2, 0.0, 0.0)], test_id=1)
+    b = _synthetic_summary([(1, 16.0, 0.0)], test_id=2)
+    summary = pd.concat([a, b], ignore_index=True)
+    out = soc_mod.add_soc_to_summary(summary, nom_cap_ah=64.0, anchor="empty_at_start", carry_across_tests=True)
+    # Life order: +32, +0, +16. A cycle sort would run the second cycle-1
+    # before cycle 2 and leave the cycle-2 row at 48 Ah.
+    assert out[soc_mod.AH_BALANCE_END].tolist() == pytest.approx([32.0, 32.0, 48.0])
 
 
 def test_default_make_summary_has_no_soc(cell):
@@ -91,9 +153,14 @@ def test_add_soc_on_cell_fixture(cell):
     cell.nom_cap_specifics = "absolute"
     cell.data.nom_cap = 1.0  # Ah-scale relative to fixture capacities
     before_cols = set(cell.data.summary.columns)
-    cell.add_soc(anchor="empty_at_start")
+    cell.add_soc(anchor="empty_at_start", carry_across_tests=True)
     for name in soc_mod.SOC_SUMMARY_COLUMNS:
         assert name in cell.data.summary.columns
+    meta = cell.data.meta_test_dependent
+    assert getattr(meta, soc_mod.SOC_META_CARRY) is True
+    cell.refresh_after("nominal_capacity")
+    assert getattr(cell.data.meta_test_dependent, soc_mod.SOC_META_CARRY) is True
+    assert soc_mod.SOC_END in cell.data.summary.columns
     # Existing columns unchanged.
     assert before_cols.issubset(cell.data.summary.columns)
     # Anode cycle_mode must not break (MVP: no sign flip, still runs).
