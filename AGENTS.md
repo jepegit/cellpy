@@ -231,6 +231,9 @@ Quick facts:
   warns and names it; `collection.meta.cells_included` is authoritative.
 - Persist: `c.save("out.cellpy")`, `c.to_csv("out_dir")`.
     Collected figure bytes: `collection.to_image("png")` / `cellpy.plotting.write_image(fig, "svg")` (needs `cellpy[batch]` / kaleido). Matplotlib plots need `cellpy[plotting-mpl]` (#937).
+- A v9 `.cellpy` reopen restores `c.cellpy_units` from `meta.json`.
+  `cellpy.get(..., units={...})` still overrides those keys afterwards.
+  `raw_units` round-trip is unchanged (#1256).
 - Prefer schema-resolved names over hard-coded 1.x header strings.
 - When changing public get/save/schema/CLI surface, update
   `docs/agents/index.md` and this section in the same PR.

@@ -38,8 +38,8 @@ want to work in.
 
 | | What it is | Where it comes from |
 | --- | --- | --- |
-| `c.data.raw_units` | the units in the raw frame, as the tester wrote them | set by the loader |
-| `c.cellpy_units` | the units cellpy converts to when it builds the summary | your configuration, or `units=` |
+| `c.data.raw_units` | the units in the raw frame, as the tester wrote them | set by the loader; stored in the v9 file |
+| `c.cellpy_units` | the units cellpy converts to when it builds the summary | the v9 `.cellpy` file, your configuration, or `units=` |
 
 ```python
 print(c.data.raw_units.charge)   # e.g. "Ah"  — what the tester file contained
@@ -90,6 +90,23 @@ Change the denominator the same way — here, capacity per **milligram**:
 ```python
 c = cellpy.get("my_cell.res", mass=0.704, units=dict(specific_gravimetric="mg"))
 ```
+
+### Units saved in a `.cellpy` file
+
+`c.save` writes `cellpy_units` into the v9 `meta.json`. Opening that file
+again puts the same mapping back on `c.cellpy_units`, including a non-default
+`charge` or `mass`. A cell saved with the defaults reopens with the defaults.
+
+```python
+c.save("my_cell.cellpy")
+again = cellpy.get("my_cell.cellpy")          # cellpy_units match the file
+again = cellpy.get("my_cell.cellpy", units={"charge": "kAh"})  # that key wins
+```
+
+`units=` is applied after the restore and only changes the keys you pass.
+`raw_units` is a separate block and still round-trips on its own. A summary
+built after reopen uses the restored units. Rebuild it (`make_summary` /
+`refresh_after`) if you then change them.
 
 ### Changing units on a cell that is already loaded
 
