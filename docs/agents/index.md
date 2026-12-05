@@ -99,6 +99,7 @@ c = cellpy.get(
     r"C:\data\my_cell_01.res",
     mass=0.85,  # active material mass in mg (instrument-dependent context)
     instrument="arbin_res",  # omit to use config default / extension guess
+    cell_name="SAL_010",  # stored name; wins over the filename. Omit to keep the stem.
     # For raw .h5/.hdf5, a set instrument= wins over native suffix auto-pick.
 )
 c.save("out/my_cell.cellpy")  # cellpy file — fast reload later
@@ -114,6 +115,12 @@ EC-Lab 11.50 module header is still not read.
 only once complete, so an interrupted save leaves any previous file intact and
 never produces a half-written archive. No app-side staging needed for a single
 file.
+
+`cell_name` is consumed by `get`. It is not forwarded to the instrument
+loader or to `CellpyCell.load`. The same keyword on `build_cellpy_file`
+is written into the file, so opening that file reports the name without
+passing it again. An empty `cellpy.get(cell_name="SAL_010")` (no file)
+sets the session name too.
 
 Peek metadata only (no raw/steps/summary — good for file browsers):
 

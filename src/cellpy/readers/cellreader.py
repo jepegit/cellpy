@@ -5830,6 +5830,26 @@ def _get_chunked(filename, *, chunk_rows, **get_kwargs):
     return cell
 
 
+def _store_requested_cell_name(cell, cell_name):
+    """Keep an explicit ``cellpy.get(cell_name=)`` on the cell.
+
+    ``None`` leaves the name invented from the filename. A given name
+    replaces that one, including ``data.cell_name``, so a later ``get`` of
+    the saved file reports it. An empty cell has no data yet; the session
+    name is what ``c.cell_name`` reads.
+    """
+    if cell is None or cell_name is None:
+        return cell
+    cell._cell_name = cell_name
+    try:
+        cell.data.cell_name = cell_name
+    except NoDataFound:
+        logging.debug("cell_name set on the session; the cell has no data yet")
+    else:
+        logging.debug(f"stored cell_name={cell_name!r}")
+    return cell
+
+
 def get(
     filename=None,
     instrument=None,
@@ -5863,6 +5883,7 @@ def get(
     strict=None,
     cycle_opening=None,
     chunk_rows: Optional[int] = None,
+    cell_name: Optional[str] = None,
     **kwargs,
 ):
     """Create a CellpyCell object.
@@ -5894,6 +5915,12 @@ def get(
             ``summary_kwargs`` other than ``find_ir``, or ``cycle_opening``
             raises ``ValueError``. Rows with no cycle number, or cycle numbers
             that go back, raise ``LoaderError``.
+        cell_name (str): name stored on the cell. Wins over the name taken
+            from the filename. Omit it (``None``) to keep that filename-based
+            name. A later ``get`` of the saved cellpy file reports this name
+            without the keyword. Consumed here: not forwarded to the
+            instrument loader or to ``CellpyCell.load``. ``build_cellpy_file``
+            forwards it, so the written file opens with this name.
         mass (float or str): mass of active material in cellpy_units (default mg)
             (defaults to mass given in cellpy-file or 1.0). Pass a string with unit
             (e.g. "1.14 mg") to override cellpy_units.
@@ -5997,6 +6024,9 @@ def get(
         >>> # in Ah/g:
         >>> c = cellpy.get("my_data.res", units=dict(capacity="Ah"))
         >>>
+        >>> # name the cell (stored; wins over the filename):
+        >>> c = cellpy.get("my_data.res", cell_name="SAL_010")
+        >>>
         >>> # get an empty CellpyCell instance:
         >>> c = cellpy.get()  # or c = cellpy.get(initialize=True) if you want to initialize it.
         >>>
@@ -6065,7 +6095,7 @@ def get(
                 estimate_area=estimate_area,
                 units=units,
             )
-            return cellpy_instance
+            return _store_requested_cell_name(cellpy_instance, cell_name)
 
         else:
             load_cellpy_file = True
@@ -6140,7 +6170,7 @@ def get(
                 )
             cellpy_instance.make_step_table(**step_kwargs)
             cellpy_instance.make_summary(**summary_kwargs)
-        return cellpy_instance
+        return _store_requested_cell_name(cellpy_instance, cell_name)
 
     if chunk_rows is not None:
         # Legacy callers put nom_cap_specifics inside summary_kwargs. Pull it
@@ -6190,7 +6220,7 @@ def get(
             if applied and auto_summary:
                 cell.make_step_table(**step_kwargs)
                 cell.make_summary(**summary_kwargs)
-        return cell
+        return _store_requested_cell_name(cell, cell_name)
 
     logging.debug("Prepare for loading raw-file(s)")
     logging.debug("checking instrument and instrument_file")
@@ -6248,7 +6278,7 @@ def get(
         cellpy_instance.make_summary(**summary_kwargs)
 
     logging.info("Created CellpyCell object")
-    return cellpy_instance
+    return _store_requested_cell_name(cellpy_instance, cell_name)
 
 
 def _resolve_from_source(
