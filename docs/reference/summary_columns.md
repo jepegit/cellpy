@@ -143,12 +143,21 @@ c.data.summary[["cycle_num", "soc_start", "soc_end", "ah_balance_end"]]
 | `ah_balance_start` / `ah_balance_end` | Running Ah balance (always **Ah**) |
 | `ah_balance_max` / `ah_balance_min` | Intra-cycle extrema from a discharge-then-charge walk of the cycle capacities |
 
-`ΔAh = charge_capacity − discharge_capacity` per cycle, accumulated within each
-`test_id` (campaign merges reset). Divided by absolute nominal capacity
-(`nom_cap_abs`). Default anchor `first_full_state`: after the first deep
-discharge ≈ nominal, set balance to empty (0 Ah) at that mid-cycle point, then
-continue. Values are unclamped (can be &lt;0 or &gt;100). Half-cell / anode
-`cycle_mode` sign flip is not applied in this MVP. Column name strings live in
+`ΔAh = charge_capacity − discharge_capacity` per cycle, divided by absolute
+nominal capacity (`nom_cap_abs`). By default the sum resets at each `test_id`
+(a campaign merge). `c.add_soc(carry_across_tests=True)` keeps one Ah window
+in summary row order and applies the anchor once, so a later capacity check
+does not snap the balance back to empty. A number passed as `anchor=` is the
+starting Ah of that window (the whole cell when carrying, each test when not).
+That number is the manual override for a known starting state of charge. A
+cell loaded on its own can take the previous cell's last `ah_balance_end`.
+Continuation of one test (`cellpy.get([f1, f2])`) is already one `test_id`,
+so the flag does not change it. Raw capacity columns are unchanged.
+
+Default anchor `first_full_state`: after the first deep discharge ≈ nominal,
+set balance to empty (0 Ah) at that mid-cycle point, then continue. Values
+are unclamped (can be &lt;0 or &gt;100). Half-cell / anode `cycle_mode` sign
+flip is not applied in this MVP. Column name strings live in
 `cellpy.utils.soc` for now (not yet on `HeadersSummary` / cellpy-core
 `CycleCols`).
 

@@ -4985,14 +4985,18 @@ class CellpyCell:
             return
         meta = getattr(self.data, "meta_test_dependent", None)
         anchor = soc_mod.ANCHOR_FIRST_FULL_STATE
+        carry = False
         if meta is not None:
             stored = getattr(meta, soc_mod.SOC_META_ANCHOR, None)
             if stored:
                 # Stored value may be a resolved label like
                 # "first_full_state:cycle_row=1:target_ah=0"; keep the policy name.
                 anchor = str(stored).split(":", 1)[0]
+            stored_carry = getattr(meta, soc_mod.SOC_META_CARRY, None)
+            if isinstance(stored_carry, bool):
+                carry = stored_carry
         try:
-            self.add_soc(anchor=anchor)
+            self.add_soc(anchor=anchor, carry_across_tests=carry)
         except Exception as exc:  # pragma: no cover - defensive
             logging.warning("refresh_after: could not rebuild SOC columns: %s", exc)
 
@@ -5460,13 +5464,15 @@ class CellpyCell:
         cycle_order: str = "discharge_then_charge",
         nom_cap: Optional[float] = None,
         nom_cap_specifics: Optional[str] = None,
+        carry_across_tests: bool = False,
     ) -> "CellpyCell":
         """Add derived SOC and Ah-balance columns to the summary (opt-in).
 
         Coulomb-counts per-cycle ``charge_capacity - discharge_capacity`` into
-        a running Ah balance (reset per ``test_id``), divides by absolute
-        nominal capacity, and writes unclamped percent SOC. Default
-        ``make_summary`` does **not** add these columns.
+        a running Ah balance, divides by absolute nominal capacity, and writes
+        unclamped percent SOC. The balance resets per ``test_id`` unless
+        ``carry_across_tests`` is true. Default ``make_summary`` does **not**
+        add these columns.
 
         Args:
             reference: Capacity reference. Only ``"nominal"`` is supported in
@@ -5476,8 +5482,17 @@ class CellpyCell:
                 (capacity-check deep discharge) sets Ah balance to empty
                 (0 Ah) after that discharge, then counting continues.
                 Alternatives: ``"empty_at_start"``, ``"full_at_start"``,
-                ``"first_empty"``, ``"none"`` / ``"relative"``, or a numeric
-                start-of-window Ah balance.
+                ``"first_empty"``,                 ``"none"`` / ``"relative"``, or a numeric
+                start-of-window Ah balance. A number is the Ah at the first
+                row of the window and is the manual override for a known
+                starting state of charge (for a cell kept separate, pass the
+                previous cell's last ``ah_balance_end``).
+            carry_across_tests: When true, one Ah window in summary row order
+                across every ``test_id``, anchored once. A later capacity
+                check does not re-zero. Default false (campaign merges reset).
+                Continuation of one test is already a single ``test_id``;
+                this flag does not change that path or the raw capacity
+                columns.
             deep_discharge_fraction: Fraction of ``nom_cap`` that counts as
                 the first deep discharge for ``first_full_state``.
             cycle_order: ``"discharge_then_charge"`` (default) or
@@ -5555,6 +5570,7 @@ class CellpyCell:
             deep_discharge_fraction=deep_discharge_fraction,
             to_ah_factor=to_ah,
             cycle_order=cycle_order,
+            carry_across_tests=carry_across_tests,
         )
 
         if index_is_cycle and cyc.cycle_num in updated.columns:
@@ -5576,15 +5592,18 @@ class CellpyCell:
                 setattr(meta, soc_mod.SOC_META_REFERENCE, "nominal")
                 setattr(meta, soc_mod.SOC_META_ANCHOR, resolved_anchor)
                 setattr(meta, soc_mod.SOC_META_NOM_CAP_AH, nom_cap_ah)
+                setattr(meta, soc_mod.SOC_META_CARRY, bool(carry_across_tests))
             except Exception:
                 logging.debug("add_soc: could not store SOC meta on cell", exc_info=True)
 
         logging.debug(
-            "add_soc: added %s (nom_cap_ah=%s, raw_charge_unit=%s, anchor=%s)",
+            "add_soc: added %s (nom_cap_ah=%s, raw_charge_unit=%s, anchor=%s, "
+            "carry_across_tests=%s)",
             list(soc_mod.SOC_SUMMARY_COLUMNS),
             nom_cap_ah,
             raw_charge_unit,
             resolved_anchor,
+            carry_across_tests,
         )
         return self
 

@@ -181,7 +181,12 @@ Useful methods on `CellpyCell` (non-exhaustive):
   (`soc_start` / `soc_end`, `ah_balance_*`). Not part of default
   `make_summary`. Nominal reference; default anchor `first_full_state`
   (first deep discharge ≈ nom → empty, then continue). Resets per
-  `test_id`. See `cellpy.utils.soc` and
+  `test_id`. `carry_across_tests=True` keeps one Ah window in summary
+  row order and anchors once (a later capacity check does not re-zero).
+  A numeric `anchor=` is the starting Ah of that window — the manual
+  override, including the previous cell's last `ah_balance_end`.
+  Continuation of one test is already a single `test_id`. Raw capacity
+  is unchanged. See `cellpy.utils.soc` and
   [summary columns](../reference/summary_columns.md#soc-and-ah-balance-opt-in).
 - `add_step_ir()` — opt-in internal resistance from the potential jump
   between a charge or discharge and the neighbouring rest (Ohm's law).
