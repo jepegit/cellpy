@@ -95,7 +95,7 @@ dev = [
     "pytest",
     "pytest-benchmark",
     "pytest-timeout",
-    "issue-flow>=0.4.2",
+    "issue-flow>=0.8.0",
     "cellpy-figure==0.1.0",
     # Temporary git pin until cellpy-connectors is on PyPI (#1060).
     "cellpy-connectors @ git+https://github.com/cellpy/cellpy-connectors.git",
