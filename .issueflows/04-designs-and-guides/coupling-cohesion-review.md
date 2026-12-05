@@ -254,7 +254,7 @@ Keep these. The proposed issues must not undo them.
 
 Each block is written so it can be pasted as a GitHub issue body. **Do not file the "Wait" items as extra issues** if Stage 6 or the named existing issue is where that work belongs. Stage 6 itself has no tracking issue yet (`stage6-github-issues.md`); when it is cut, P0 / P / X1 / F1 should use that set, not a parallel one.
 
-Order is the order to consider them. "Now" means no cellpycore change and no conflict with an unconfirmed stage.
+Order is the order to consider them. "Now" means no cellpycore change and no conflict with an unconfirmed stage. The task list schedules proposals 1–8 as later, and that schedule supersedes the "When: now" lines below.
 
 ---
 

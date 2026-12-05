@@ -11,7 +11,7 @@ Stage 6 is a draft with no tracking issue. Each bullet is (size, release).
 - #313, IR at the start and end of a charge or discharge (medium, 2.2)
 - #687, `scp://` SSH-config host aliases after the UPath switch (small, 2.2)
 - #1226, large-raw append, streaming, and PEC chunked read; cellpy slice closed (large, 2.2)
-- Also on master, unreleased: #359 cycle opening, #1222 URI map, #1221 checkup readings, #1223 zero mass
+- Also on master, unreleased: #359 cycle opening, #1222 URI map, #1245 balanced checkup guard, #1223 zero mass. #1221 checkup readings shipped in v2.1.6
 
 ## 1. Fix the bugs still open on master so 2.2.0 matches what a reopen and a name should do
 
