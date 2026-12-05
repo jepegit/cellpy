@@ -66,13 +66,18 @@ def test_benchmark_batch_summary_collection(benchmark, batch_twenty_cells):
 
 
 def test_benchmark_v8_cellpy_file_load(benchmark):
-    """Load the committed v8 cellpy-file oracle."""
+    """Load the committed v8 cellpy-file oracle.
+
+    Five timed rounds. ``pedantic`` defaults to one round, so one slow read
+    on a shared runner becomes the mean ``check_baseline.py`` compares and
+    can fail the +100% gate.
+    """
 
     def run():
         cell = cellpy.get(str(V8_FILE), testing=True)
         assert not cell.data.raw.empty
 
-    benchmark.pedantic(run, iterations=1, warmup_rounds=1)
+    benchmark.pedantic(run, rounds=5, iterations=1, warmup_rounds=1)
 
 
 def test_benchmark_get_cap_all_cycles(benchmark, pipeline_cell):
