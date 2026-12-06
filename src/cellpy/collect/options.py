@@ -102,6 +102,21 @@ class CurveOptions:
 
 
 @dataclass(frozen=True)
+class FirstRestOptions:
+    """Options for collecting each cell's first rest trace.
+
+    ``x`` is the default horizontal column for `plot`. The frame always
+    keeps ``step_time`` and ``test_time``; ``plot(x=...)`` overrides this.
+    """
+
+    x: str = "step_time"
+    transforms: tuple[Transform, ...] = ()
+
+    def replace(self, **changes) -> "FirstRestOptions":
+        return replace(self, **changes)
+
+
+@dataclass(frozen=True)
 class IcaOptions:
     """Deprecated collect-only ICA knobs.
 

@@ -4270,6 +4270,28 @@ class CellpyCell:
             dx=dx,
             number_of_points=number_of_points,
         )
+
+    def get_first_rest(self):
+        """Raw rows of this cell's first ``rest`` step.
+
+        Wraps `cellpy.readers.capacity_curves.get_first_rest`. The earliest
+        step whose type is exactly ``rest`` (by ``datapoint_num_first``).
+        A relaxation labelled ``ocvrlx_up`` or ``ocvrlx_down`` is not included.
+        One step even when the cell holds several tests.
+
+        Returns:
+            ``pandas.DataFrame`` with ``cycle_num``, ``step_num``,
+            ``step_time``, ``test_time``, and ``potential``. Empty when the
+            cell has no rest step.
+
+        Examples:
+            ```python
+            rest = c.get_first_rest()
+            rest.plot(x="step_time", y="potential")
+            ```
+        """
+        return capacity_curves.get_first_rest(self)
+
     def get_number_of_cycles(self, steptable=None):
         """Get the number of cycles in the test."""
         if steptable is None:

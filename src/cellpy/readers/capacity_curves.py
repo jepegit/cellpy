@@ -697,3 +697,132 @@ def get_ocv(
 
     return selected_df
 
+
+_REST_STEP_TYPE = "rest"
+_REST_TRACE_NAMES = (
+    "cycle_num",
+    "step_num",
+    "step_time",
+    "test_time",
+    "potential",
+    "datapoint_num",
+    "test_id",
+)
+_REST_ORDER = ("datapoint_num_first", "point_first", "cycle_num", "step_num")
+
+
+def _schema_column(headers, name: str) -> str | None:
+    try:
+        value = getattr(headers, name)
+    except AttributeError:
+        return None
+    if isinstance(value, str) and value:
+        return value
+    return None
+
+
+def _frame_column(frame, headers, *names: str) -> str | None:
+    """A column that is actually on ``frame``.
+
+    Tries the schema spelling first, then the name itself. Legacy step
+    tables call the first datapoint ``point_first`` and the schema has no
+    ``datapoint_num_first`` attribute for that runtime.
+    """
+    for name in names:
+        via = _schema_column(headers, name)
+        if via is not None and via in frame.columns:
+            return via
+        if name in frame.columns:
+            return name
+    return None
+
+
+def _empty_rest_trace() -> "externals.pandas.DataFrame":
+    return externals.pandas.DataFrame(
+        columns=["cycle_num", "step_num", "step_time", "test_time", "potential"]
+    )
+
+
+def get_first_rest(cell) -> "externals.pandas.DataFrame":
+    """Raw rows of the earliest step whose type is exactly ``rest``.
+
+    Ordered by ``datapoint_num_first`` (legacy tables say ``point_first``),
+    then cycle and step. One step per cell, including a cell that holds
+    several tests. ``ocvrlx_up`` and ``ocvrlx_down`` are not rests. When the
+    step row has a first and last datapoint, raw rows outside that window
+    are dropped, so a later ustep that reuses the step number stays out.
+    The frame uses stable names (``cycle_num``, ``step_num``, ``step_time``,
+    ``test_time``, ``potential``). ``datapoint_num`` and ``test_id`` come
+    along when the raw frame has them. Empty when there is no rest step,
+    or that step has no raw rows.
+    """
+    steps = getattr(getattr(cell, "data", None), "steps", None)
+    raw = getattr(getattr(cell, "data", None), "raw", None)
+    if steps is None or raw is None or len(steps) == 0 or len(raw) == 0:
+        return _empty_rest_trace()
+
+    step_headers = cell.schema.steps
+    raw_headers = cell.schema.raw
+    type_col = _frame_column(steps, step_headers, "step_type", "type")
+    if type_col is None:
+        raise ValueError(
+            "step table has no step_type column; "
+            "make_step_table() must run before get_first_rest"
+        )
+
+    rests = steps.loc[steps[type_col].astype("string") == _REST_STEP_TYPE]
+    if rests.empty:
+        return _empty_rest_trace()
+
+    order = []
+    for name in _REST_ORDER:
+        col = _frame_column(rests, step_headers, name)
+        if col is not None and col not in order:
+            order.append(col)
+    if order:
+        rests = rests.sort_values(order, kind="mergesort")
+    first = rests.iloc[0]
+
+    cycle_col = _frame_column(steps, step_headers, "cycle_num")
+    step_col = _frame_column(steps, step_headers, "step_num")
+    raw_cycle = _frame_column(raw, raw_headers, "cycle_num")
+    raw_step = _frame_column(raw, raw_headers, "step_num")
+    if None in (cycle_col, step_col, raw_cycle, raw_step):
+        raise ValueError(
+            "cannot match a rest step to raw rows: a cycle or step column is missing"
+        )
+
+    mask = (raw[raw_cycle] == first[cycle_col]) & (raw[raw_step] == first[step_col])
+    step_test = _frame_column(steps, step_headers, "test_id")
+    raw_test = _frame_column(raw, raw_headers, "test_id")
+    if step_test and raw_test and externals.pandas.notna(first[step_test]):
+        mask = mask & (raw[raw_test] == first[step_test])
+
+    # A later ustep can reuse the same cycle and step number. Keep only the
+    # datapoint window of this step row.
+    point_first = _frame_column(steps, step_headers, "datapoint_num_first", "point_first")
+    point_last = _frame_column(steps, step_headers, "datapoint_num_last", "point_last")
+    raw_point = _frame_column(raw, raw_headers, "datapoint_num", "data_point")
+    if point_first and point_last and raw_point:
+        lo = first[point_first]
+        hi = first[point_last]
+        if externals.pandas.notna(lo) and externals.pandas.notna(hi):
+            left, right = (lo, hi) if lo <= hi else (hi, lo)
+            mask = mask & raw[raw_point].between(left, right)
+
+    wanted: list[str] = []
+    rename: dict[str, str] = {}
+    for name in _REST_TRACE_NAMES:
+        src = _frame_column(raw, raw_headers, name)
+        if src is not None and src not in wanted:
+            wanted.append(src)
+            rename[src] = name
+    selected = raw.loc[mask, wanted].rename(columns=rename)
+    if selected.empty:
+        return _empty_rest_trace()
+    if "datapoint_num" in selected.columns:
+        selected = selected.sort_values("datapoint_num", kind="mergesort")
+    elif "step_time" in selected.columns:
+        selected = selected.sort_values("step_time", kind="mergesort")
+    return selected.reset_index(drop=True)
+

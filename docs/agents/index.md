@@ -521,6 +521,12 @@ fig = b.plot(ir=True, rate=True, direction="discharge")
 # variable instead.
 from cellpy.collect import summary_collector
 fig = summary_collector(b, family="fullcell_standard_gravimetric").plot()
+# First rest before cycling (one line per cell, earliest step_type == "rest").
+# ocvrlx_up / ocvrlx_down are not included. x defaults to step_time.
+from cellpy.collect import first_rest_collector
+fig = first_rest_collector(b).plot()
+fig = first_rest_collector(b, x="test_time").plot()
+fig = first_rest_collector(b).plot(backend="matplotlib")  # cellpy[plotting-mpl]
 # If filefinder found no raw files, those cells are FAILED (not empty
 # LOADED). Check b.result.report() / the UserWarning from load.
 # A cellpy_batch_<name>.json in cwd (or journal_dir) is reused as-is: the
