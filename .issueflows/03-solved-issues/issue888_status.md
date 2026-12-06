@@ -1,6 +1,6 @@
 # Issue #888 — status
 
-- [ ] Done
+- [x] Done
 
 ## What's done
 
@@ -25,19 +25,19 @@
   `closed="both"`, temperature). Essential HPPC test: a 0.05 step
   under a 0.75 peak does not match `c20`.
 - PR 3 (API): https://github.com/jepegit/cellpy/pull/1278
-  (`cursor/888-rpt-api-1649`). `get_cap(rpt=)`, `get_cycle_summary`
-  (`get_summary` stays deprecated), and `rpt_values` (one row per block).
-  Agent docs are in the same change.
+  (`cursor/888-rpt-api-1649`). Merged. `get_cap(rpt=)`,
+  `get_cycle_summary` (`get_summary` stays deprecated), and `rpt_values`.
+- PR 4 (plot): https://github.com/jepegit/cellpy/pull/1280
+  (`cursor/888-rpt-plot-1649`). `plot_rpt` marks matched blocks on a
+  capacity-versus-cycle summary. `summary_plot` and `Batch.plot` are
+  unchanged.
 
 ## Current state
 
-PR 3 is open. `get_cap(rpt=)` reads voltage curves for roles with
-`curves=True`. An empty match keeps the usual `split` shape. A summary
-`test_id` column that is entirely missing does not drop the values.
-`get_cycle_summary` copies the summary and can label every member cycle.
-`rpt_values` is one row per block. The issue stays open (`Part of #888`).
+The plan is complete: model, cycle resolution, getters, and the summary
+plot. `plot_rpt` needs `cellpy[plotting-mpl]`. Jan merges
+https://github.com/jepegit/cellpy/pull/1280. This agent does not merge.
 
 ## Remaining
 
-- PR 4 — optional summary-plot labels. Not started.
-- Merge. Do not merge from this agent. #888 stays open.
+- None in the plan.
