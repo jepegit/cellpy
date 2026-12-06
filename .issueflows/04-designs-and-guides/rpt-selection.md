@@ -193,7 +193,8 @@ catalog from code. There is no `[rpt]` key in that parser.
 `get_cap(rpt=)` and `rpt_values` are a later slice.
 
 Per recipe, per `test_id` (a cell with no `test_id` column is one group; a
-block never crosses tests):
+block never crosses tests). The same cycle number in two tests is matched
+on each test's own rows, so one test's peak does not reject the other:
 
 1. Resolve each role to cycle indexes. Temperature and bands go through
    `filter_summary` with an inclusive setpoint. Rates go through

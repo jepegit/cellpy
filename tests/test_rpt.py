@@ -715,6 +715,55 @@ def test_missing_step_c_rate_matches_nothing():
         assert find_slow_cycles(cell, discharge_rate="c20") == []
 
 
+def test_same_cycle_number_in_two_tests_is_not_one_peak():
+    summary = pd.DataFrame(
+        {
+            "cycle_index": [5, 5],
+            "test_id": [1, 2],
+            "temperature_mean": [25.0, 25.0],
+        }
+    )
+    steps = pd.DataFrame(
+        [
+            (5, "discharge", 0.05, 1),
+            (5, "charge", 0.05, 1),
+            (5, "discharge", 0.05, 2),
+            (5, "discharge", 0.75, 2),
+            (5, "charge", 0.05, 2),
+        ],
+        columns=["cycle_num", "step_type", "c_rate", "test_id"],
+    )
+    cell = SimpleNamespace(cell_name="two-tests", data=SimpleNamespace(steps=steps, summary=summary))
+    assert find_slow_cycles(cell, charge_rate="c20", discharge_rate="c20", temperature=25) == [5]
+    blocks = find_rpt_blocks(cell, _builtin())
+    assert [(block.test_id, block.cycles) for block in blocks] == [(1, (5,))]
+
+
+def test_repeated_cycle_numbers_stay_in_their_own_tests():
+    summary = pd.DataFrame(
+        {
+            "cycle_index": [5, 5],
+            "test_id": [1, 2],
+            "temperature_mean": [25.0, 25.0],
+        }
+    )
+    steps = pd.DataFrame(
+        [
+            (5, "discharge", 0.05, 1),
+            (5, "charge", 0.05, 1),
+            (5, "discharge", 0.05, 2),
+            (5, "charge", 0.05, 2),
+        ],
+        columns=["cycle_num", "step_type", "c_rate", "test_id"],
+    )
+    cell = SimpleNamespace(cell_name="twins", data=SimpleNamespace(steps=steps, summary=summary))
+    blocks = find_rpt_blocks(cell, _builtin())
+    assert [(block.test_id, block.block_id, block.cycles) for block in blocks] == [
+        (1, 1, (5,)),
+        (2, 1, (5,)),
+    ]
+
+
 def test_a_step_only_cycle_keeps_its_test_id():
     recipe = ReferencePerformanceTest(
         name="steps",
