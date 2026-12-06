@@ -222,7 +222,9 @@ def test_configuration_reference_matches_the_models():
 
     repo_root = Path(__file__).resolve().parents[1]
     on_disk = (repo_root / reference.DOC_PATH).read_text(encoding="utf-8")
-    assert on_disk == reference.render_reference_md()
+    # The committed page is CRLF (Windows). Compare the text, not the newline
+    # bytes, so a Linux checkout of that file still matches the generator.
+    assert on_disk.replace("\r\n", "\n") == reference.render_reference_md()
 
 
 @pytest.mark.essential

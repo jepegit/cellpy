@@ -6,7 +6,9 @@ from pathlib import Path
 from typing import Any
 
 from cellpycore.units import CellpyUnits
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
+
+from cellpy.utils.rpt import BUILTIN_RPT_NAME, RPT_RATE_TOLERANCE
 
 from cellpy.config.types import LimitLoadedCycles, OtherPathField, PathField
 
@@ -320,6 +322,113 @@ class SecretsConfig(BaseModel):
         return None if self.password is None else self.password.get_secret_value()
 
 
+_RPT_BOOL_FIELDS = frozenset({"curves", "required", "isolate_cycles"})
+_RPT_INT_FIELDS = frozenset({"schema", "schema_version", "version", "max_gap"})
+
+
+def _reject_rpt_coercion(data: Any) -> Any:
+    """Stop pydantic turning ``True`` into ``1.0`` or ``1.0`` into schema ``1``."""
+
+    if not isinstance(data, dict):
+        return data
+    for key, value in data.items():
+        if isinstance(value, bool) and key not in _RPT_BOOL_FIELDS:
+            raise ValueError(f"RPT {key} must not be a bool")
+        if key in _RPT_INT_FIELDS and value is not None and (isinstance(value, bool) or not isinstance(value, int)):
+            raise ValueError(f"RPT {key} must be an int, got {value!r}")
+    return data
+
+
+class RptBandModel(BaseModel):
+    """One summary setpoint inside an RPT role."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    column: str
+    value: float
+    delta: float
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_bool_coercion(cls, data: Any) -> Any:
+        return _reject_rpt_coercion(data)
+
+
+class RptRoleModel(BaseModel):
+    """One sub-test. Unknown keys are errors."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    charge_rate: float | str | None = None
+    discharge_rate: float | str | None = None
+    rate_tolerance: float | None = None
+    temperature: float | None = None
+    temperature_delta: float | None = None
+    curves: bool = False
+    required: bool = True
+    variables: list[str] = Field(default_factory=list)
+    bands: list[RptBandModel] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_bool_coercion(cls, data: Any) -> Any:
+        return _reject_rpt_coercion(data)
+
+
+class RptDefinition(BaseModel):
+    """One recipe body. The catalog key is the name when ``name`` is omitted.
+
+    The document key is ``schema``. The attribute is ``schema_version`` so it
+    does not shadow ``BaseModel.schema``.
+    """
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    name: str | None = None
+    version: int = 1
+    schema_version: int = Field(default=1, alias="schema")
+    rate_tolerance: float = RPT_RATE_TOLERANCE
+    temperature: float | None = 25.0
+    temperature_delta: float = 1.0
+    max_gap: int = 0
+    isolate_cycles: bool = False
+    roles: list[RptRoleModel] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_bool_coercion(cls, data: Any) -> Any:
+        return _reject_rpt_coercion(data)
+
+
+class RptConfig(BaseModel):
+    """Named reference-performance recipes. The builtin catalog is applied at lookup.
+
+    ``definitions`` replaces a builtin of the same name. Omitted fields take
+    the recipe defaults, not the rest of the builtin. ``definitions`` defaults
+    to empty so the builtin ``c20_25c`` stays in code, not in this model.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    default: str = BUILTIN_RPT_NAME
+    definitions: dict[str, RptDefinition] = Field(default_factory=dict)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_bool_coercion(cls, data: Any) -> Any:
+        return _reject_rpt_coercion(data)
+
+    @model_validator(mode="after")
+    def _recipes_are_valid(self) -> RptConfig:
+        from cellpy.utils.rpt import _recipes_for
+
+        if not isinstance(self.default, str) or self.default.strip() == "" or self.default != self.default.strip():
+            raise ValueError("RPT default name is empty")
+        _recipes_for(self)
+        return self
+
+
 class CellpyConfig(BaseModel):
     """Root configuration object (parallel to legacy prms)."""
 
@@ -334,6 +443,7 @@ class CellpyConfig(BaseModel):
     instruments: InstrumentsConfig = Field(default_factory=InstrumentsConfig)
     defaults: ScienceDefaults = Field(default_factory=ScienceDefaults)
     units: UnitsConfig = Field(default_factory=UnitsConfig)
+    rpt: RptConfig = Field(default_factory=RptConfig)
     secrets: SecretsConfig = Field(default_factory=SecretsConfig)
 
     def model_dump_for_file(self) -> dict[str, Any]:
@@ -344,7 +454,7 @@ class CellpyConfig(BaseModel):
         Settings → Save path cannot write plaintext database credentials.
         """
 
-        data = self.model_dump(mode="json")
+        data = self.model_dump(mode="json", by_alias=True)
         data.pop("secrets", None)
         scrub_instrument_credentials(data)
         return data

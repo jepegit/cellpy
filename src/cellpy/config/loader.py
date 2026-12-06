@@ -376,44 +376,46 @@ def write_toml(path: Path, data: dict[str, Any]) -> None:
 
 
 def _format_toml(data: dict[str, Any], prefix: str = "") -> str:
-    lines: list[str] = []
+    """Render a nested dict as TOML.
+
+    Non-empty dicts become tables at any depth, so ``[rpt.definitions.lab]``
+    is kept. An empty dict is an inline ``{}``. ``None`` is omitted (TOML
+    has no null). A list of dicts is a list of inline tables.
+    """
+
+    scalars: list[str] = []
     tables: list[tuple[str, dict[str, Any]]] = []
     for key, value in data.items():
         if isinstance(value, dict) and value:
             tables.append((key, value))
+        elif value is None:
+            continue
         else:
-            lines.append(f"{key} = {_format_toml_value(value)}")
-    body = "\n".join(lines)
-    out: list[str] = []
-    if body:
-        out.append(body)
+            scalars.append(f"{key} = {_format_toml_value(value)}")
+    chunks: list[str] = []
+    if prefix:
+        body = "\n".join(scalars)
+        chunks.append(f"[{prefix}]\n{body}".rstrip())
+    elif scalars:
+        chunks.append("\n".join(scalars))
     for key, table in tables:
         header = f"{prefix}.{key}" if prefix else key
-        out.append(f"\n[{header}]\n{_format_toml_table(table)}")
-        for sub_key, sub_val in table.items():
-            if isinstance(sub_val, dict) and sub_val:
-                out.append(
-                    f"\n[{header}.{sub_key}]\n{_format_toml_table(sub_val)}"
-                )
-    return "\n".join(out).strip() + "\n"
-
-
-def _format_toml_table(data: dict[str, Any]) -> str:
-    lines: list[str] = []
-    for key, value in data.items():
-        if isinstance(value, dict) or value is None:
-            continue
-        lines.append(f"{key} = {_format_toml_value(value)}")
-    return "\n".join(lines)
+        chunks.append(_format_toml(table, header).strip())
+    return "\n\n".join(chunks).strip() + "\n"
 
 
 def _format_toml_value(value: Any) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
+    if isinstance(value, dict):
+        if not value:
+            return "{}"
+        inner = ", ".join(f"{key} = {_format_toml_value(item)}" for key, item in value.items() if item is not None)
+        return "{" + inner + "}"
     if isinstance(value, (int, float)):
         return str(value)
     if isinstance(value, list):
-        inner = ", ".join(_format_toml_value(v) for v in value)
+        inner = ", ".join(_format_toml_value(item) for item in value)
         return f"[{inner}]"
     escaped = str(value).replace("\\", "\\\\").replace('"', '\\"')
     return f'"{escaped}"'
