@@ -1342,6 +1342,43 @@ def test_plot_rpt_empty_match_draws_the_line_without_marks():
         plt.close(figure)
 
 
+def test_plot_rpt_keeps_a_line_when_a_test_id_is_missing():
+    plt = _mpl()
+    summary = pd.DataFrame(
+        {
+            "cycle_index": [5, 15],
+            "test_id": [float("nan"), 2],
+            "temperature_mean": [25.0, 25.0],
+            "discharge_capacity": [0.4, 1.4],
+        }
+    )
+    steps = pd.DataFrame(
+        [
+            (5, "discharge", 0.33, float("nan")),
+            (5, "charge", 0.33, float("nan")),
+            (15, "discharge", 0.05, 2),
+            (15, "charge", 0.05, 2),
+        ],
+        columns=["cycle_num", "step_type", "c_rate", "test_id"],
+    )
+    cell = SimpleNamespace(cell_name="blank-id", data=SimpleNamespace(steps=steps, summary=summary))
+    recipe = ReferencePerformanceTest.matching(
+        "slow",
+        discharge_rate=0.05,
+        temperature=None,
+        variables=("discharge_capacity",),
+    )
+    figure = plot_rpt(cell, recipe)
+    try:
+        axes = figure.axes[0]
+        lines = sorted(int(value) for line in axes.lines for value in line.get_xdata())
+        assert lines == [5, 15]
+        marked = [int(value) for value in axes.collections[0].get_offsets()[:, 0]]
+        assert marked == [15]
+    finally:
+        plt.close(figure)
+
+
 def test_plot_rpt_missing_capacity_column_raises():
     cell = _protocol([(1, 0.05, 0.05, 25.0)])
     with pytest.raises(KeyError, match="discharge_capacity"):

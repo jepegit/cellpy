@@ -1627,17 +1627,31 @@ def rpt_values(
 
 
 def _summary_lines(summary: pd.DataFrame):
-    """One frame per test, in id order. A missing id column is one frame."""
+    """One frame per test, in id order. A missing id column is one frame.
+
+    Rows with a missing id beside real ids are their own line. ``==`` does
+    not match a missing id, so that group is selected with ``isna``.
+    """
 
     headers = _summary_headers()
     test_column = headers.test_id
     if not _has_real_ids(summary, test_column):
         yield summary
         return
-    ids = summary[test_column].map(_whole_number)
+    # Series.map skips missing values, and a float series turns None into
+    # NaN. ``==`` never selects that row. Keep real Nones in an object series.
+    ids = pd.Series(
+        [_whole_number(value) for value in summary[test_column]],
+        index=summary.index,
+        dtype=object,
+    )
     ordered = sorted(set(ids), key=lambda value: (value is None, value if value is not None else 0))
     for test_id in ordered:
-        yield summary.loc[ids == test_id]
+        if test_id is None:
+            chosen = pd.Series([value is None for value in ids], index=ids.index)
+        else:
+            chosen = ids == test_id
+        yield summary.loc[chosen]
 
 
 def _block_label(block: RptBlock, test_ids: set[int | None]) -> str:
