@@ -161,6 +161,50 @@ flip is not applied in this MVP. Column name strings live in
 `cellpy.utils.soc` for now (not yet on `HeadersSummary` / cellpy-core
 `CycleCols`).
 
+### Re-anchoring (opt-in)
+
+Over a long carried campaign the coulomb count drifts (coulombic efficiency
+below 1, self-discharge between files, tester bias). `reanchor=` resets the
+balance at more than one point; the default `reanchor=None` anchors once.
+
+```python
+c.add_soc(
+    nom_cap="64.0 Ah",
+    nom_cap_specifics="absolute",
+    carry_across_tests=True,
+    reanchor="deep_discharge",          # or "full_charge", pairs, an RPT
+    reanchor_reference="previous",      # fade-aware threshold
+)
+```
+
+| `reanchor=` | Resets at |
+| --- | --- |
+| `"deep_discharge"` | every cycle whose discharge ≥ `reanchor_fraction` (0.85) × reference: empty after the discharge block |
+| `"full_charge"` | every cycle whose charge passes the same test: full (nominal) after the charge block |
+| `[(test_id, cycle), ...]` | those cycles only; `(None, cycle)` when the summary has no `test_id` |
+| `ReferencePerformanceTest`, `"rpt"`, `"rpt:<name>"` | the last `capacity` cycle of each RPT block (`find_rpt_blocks`); `reanchor_rpt_role=` picks another role |
+
+Bare cycle numbers are refused: a campaign merged with
+`renumber_cycles=False` repeats them across tests. Knobs:
+`reanchor_state` (`"empty"` / `"full"`), `reanchor_fraction`,
+`reanchor_reference` (`"nominal"`, `"previous"`, `"rolling"` with
+`reanchor_window`; the fade-aware ones use nominal only for the first
+detection, so a faded cell keeps re-anchoring) and `reanchor_min_gap`
+(minimum rows between two detected anchors). If the ageing cycles are full
+depth, every cycle re-anchors; use `reanchor_min_gap`, pairs or an RPT
+instead. Placement inside the cycle follows `cycle_order`.
+
+Each re-anchor writes `ah_balance_reanchor_offset` (Ah): what the running
+count read at the anchor point minus the target, positive when the count ran
+high. It is NaN on other rows, and at an anchor with no earlier absolute
+scale (the first `first_full_state` anchor itself). The new offset applies
+from the anchor row's start, so `ah_balance_start` there is the previous
+`ah_balance_end` minus the offset; plot the column to see the drift per
+stretch. The settings are stored in the cell meta and reused by
+`refresh_after("nominal_capacity")`, which also re-matches an RPT recipe on
+the new step `c_rate`. RPT matching and the SoC scale share the cell's
+nominal capacity, so set it on the cell rather than through `nom_cap=`.
+
 ## RIC — relative irreversible capacity
 
 Three cumulative ageing indicators, each a running sum over cycles

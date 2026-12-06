@@ -183,6 +183,12 @@ Quick facts:
   window's starting Ah (manual override; pass the previous cell's last
   `ah_balance_end` when cells stay separate). Continuation files are already
   one `test_id`. Raw capacity is unchanged. Not in default `make_summary`.
+  Long campaigns drift: `reanchor="deep_discharge"` (or `"full_charge"`,
+  `[(test_id, cycle), ...]` — never bare cycles — or an RPT recipe /
+  `"rpt:<name>"`) resets at more points, with knobs `reanchor_fraction` /
+  `_reference` (`nominal`/`previous`/`rolling`) / `_min_gap` / `_state`;
+  the correction per anchor is `ah_balance_reanchor_offset`. Default
+  `reanchor=None` anchors once (#1276).
 - Opt-in step-jump IR (#313): `c.add_step_ir()` or
   `make_summary(calculate_ir=True)` estimates ohms from the potential and
   current jump between a charge/discharge (including CV/taper) and the

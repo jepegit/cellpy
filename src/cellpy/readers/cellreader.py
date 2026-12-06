@@ -108,6 +108,7 @@ SUMMARY_META_DEPENDENCIES = {
             "ah_balance_end",
             "ah_balance_max",
             "ah_balance_min",
+            "ah_balance_reanchor_offset",
         ),
         "notes": (
             "Absolute nominal capacity rescales equivalent-cycle / EFC columns "
@@ -4960,9 +4961,12 @@ class CellpyCell:
             normalization_cycles=kwargs.get("normalization_cycles"),
             nom_cap=kwargs.get("nom_cap"),
             nom_cap_specifics=kwargs.get("nom_cap_specifics"),
+            refresh_soc=False,
         )
         if _C_RATE_REFRESH_FIELDS.intersection(normalized):
             self._refresh_c_rates()
+        # After the C-rates: an RPT re-anchor re-matches on step c_rate (#1276).
+        self._refresh_soc_columns_if_present()
         return self
 
     def _resolve_nom_cap_abs(self, data, nom_cap=None, nom_cap_specifics=None):
@@ -4991,6 +4995,7 @@ class CellpyCell:
         normalization_cycles=None,
         nom_cap=None,
         nom_cap_specifics=None,
+        refresh_soc=True,
     ):
         """Recompute meta-dependent summary columns in place."""
         self._guard_mixed_cycle_modes()
@@ -5013,7 +5018,8 @@ class CellpyCell:
             specific_conversion_factors=specific_conversion_factors,
         )
         self.data = data
-        self._refresh_soc_columns_if_present()
+        if refresh_soc:
+            self._refresh_soc_columns_if_present()
         self._refresh_step_ir_if_present()
         return data
 
@@ -5043,6 +5049,7 @@ class CellpyCell:
         meta = getattr(self.data, "meta_test_dependent", None)
         anchor = soc_mod.ANCHOR_FIRST_FULL_STATE
         carry = False
+        kwargs = {}
         if meta is not None:
             stored = getattr(meta, soc_mod.SOC_META_ANCHOR, None)
             if stored:
@@ -5052,8 +5059,17 @@ class CellpyCell:
             stored_carry = getattr(meta, soc_mod.SOC_META_CARRY, None)
             if isinstance(stored_carry, bool):
                 carry = stored_carry
+            stored_reanchor = getattr(meta, soc_mod.SOC_META_REANCHOR, None)
+            if stored_reanchor:
+                kwargs["reanchor"] = soc_mod.ReanchorSettings.from_json(str(stored_reanchor))
+            stored_order = getattr(meta, soc_mod.SOC_META_CYCLE_ORDER, None)
+            if isinstance(stored_order, str) and stored_order:
+                kwargs["cycle_order"] = stored_order
+            stored_fraction = getattr(meta, soc_mod.SOC_META_DEEP_FRACTION, None)
+            if isinstance(stored_fraction, (int, float)) and not isinstance(stored_fraction, bool):
+                kwargs["deep_discharge_fraction"] = float(stored_fraction)
         try:
-            self.add_soc(anchor=anchor, carry_across_tests=carry)
+            self.add_soc(anchor=anchor, carry_across_tests=carry, **kwargs)
         except Exception as exc:  # pragma: no cover - defensive
             logging.warning("refresh_after: could not rebuild SOC columns: %s", exc)
 
@@ -5522,6 +5538,13 @@ class CellpyCell:
         nom_cap: Optional[float] = None,
         nom_cap_specifics: Optional[str] = None,
         carry_across_tests: bool = False,
+        reanchor=None,
+        reanchor_state: Optional[str] = None,
+        reanchor_fraction: float = 0.85,
+        reanchor_reference: str = "nominal",
+        reanchor_window: int = 3,
+        reanchor_min_gap: int = 1,
+        reanchor_rpt_role: str = "capacity",
     ) -> "CellpyCell":
         """Add derived SOC and Ah-balance columns to the summary (opt-in).
 
@@ -5557,6 +5580,51 @@ class CellpyCell:
                 anchoring and Ah max/min within a cycle.
             nom_cap / nom_cap_specifics: Optional overrides for resolving
                 absolute nominal capacity (same semantics as ``make_summary``).
+            reanchor: Opt-in re-anchoring (#1276); default ``None`` anchors
+                once per window, as before. Resets the Ah balance at more
+                than one point so a long (carried) campaign does not drift:
+
+                - ``"deep_discharge"``: empty after the discharge block of
+                  every cycle whose discharge is at least
+                  ``reanchor_fraction`` of the reference.
+                - ``"full_charge"``: full (nominal) after the charge block of
+                  every cycle whose charge passes the same test.
+                - ``[(test_id, cycle), ...]``: only those cycles
+                  (``(None, cycle)`` when the summary has no ``test_id``).
+                  Bare cycle numbers are refused: campaign merges with
+                  ``renumber_cycles=False`` repeat them across tests.
+                - an RPT recipe: a ``ReferencePerformanceTest``, ``"rpt"``
+                  (the config default recipe) or ``"rpt:<name>"``. Resolved
+                  with ``find_rpt_blocks``; anchors at
+                  ``(block.test_id, block.roles[reanchor_rpt_role])``, the
+                  last ``capacity`` cycle of each block. RPT rate matching
+                  reads step ``c_rate`` from the cell's nominal capacity, so
+                  set the nominal on the cell (and ``refresh_after``) rather
+                  than through ``nom_cap=`` here (a differing override warns).
+                - a ``cellpy.utils.soc.ReanchorSettings``: used as is.
+
+                Each re-anchor writes ``ah_balance_reanchor_offset`` (Ah): the
+                running count at the anchor point minus the target (positive
+                when the count ran high), NaN on other rows. Works with and
+                without ``carry_across_tests``. The settings are stored in the
+                cell meta (``soc_reanchor``) and reused by
+                ``refresh_after("nominal_capacity")``; a direct ``add_soc``
+                call uses its own arguments. With full-depth ageing cycles
+                every cycle re-anchors; ``reanchor_min_gap`` or explicit
+                pairs / RPT thin that out.
+            reanchor_state: ``"empty"`` or ``"full"`` at each anchor. Default
+                ``full`` for ``"full_charge"``, ``empty`` otherwise.
+            reanchor_fraction: Detector threshold fraction (default 0.85).
+            reanchor_reference: ``"nominal"`` (fixed), ``"previous"`` (last
+                detected capacity) or ``"rolling"`` (median of the last
+                ``reanchor_window`` detected capacities). The fade-aware
+                ones use nominal for the first detection only, so a faded
+                cell keeps re-anchoring.
+            reanchor_window: Size of the ``"rolling"`` median (default 3).
+            reanchor_min_gap: Minimum distance in summary rows between two
+                detected anchors (default 1: every hit).
+            reanchor_rpt_role: RPT role whose chosen cycle is the anchor
+                (default ``"capacity"``).
 
         Returns:
             self (chainable).
@@ -5617,6 +5685,36 @@ class CellpyCell:
         if index_is_cycle:
             working = summary.reset_index()
 
+        settings = soc_mod.resolve_reanchor(
+            reanchor,
+            state=reanchor_state,
+            fraction=reanchor_fraction,
+            reference=reanchor_reference,
+            window=reanchor_window,
+            min_gap=reanchor_min_gap,
+            rpt_role=reanchor_rpt_role,
+        )
+        summary_reanchor = settings
+        if settings is not None and settings.mode == soc_mod.REANCHOR_RPT:
+            if nom_cap is not None or nom_cap_specifics is not None:
+                cell_nom = self._resolve_nom_cap_abs(data)
+                if cell_nom is None or not np.isclose(float(cell_nom), float(nom_cap_abs)):
+                    warnings.warn(
+                        "add_soc: the RPT recipe is matched on step c_rate from the cell's "
+                        f"nominal capacity ({cell_nom!r}), but SoC uses nom_cap={nom_cap_abs!r}. "
+                        "Set the nominal capacity on the cell and refresh_after('nominal_capacity') "
+                        "so both use the same value.",
+                        UserWarning,
+                        stacklevel=2,
+                    )
+            import dataclasses
+
+            summary_reanchor = dataclasses.replace(
+                settings,
+                mode=soc_mod.REANCHOR_EXPLICIT,
+                pairs=self._soc_rpt_pairs(settings),
+            )
+
         updated = soc_mod.add_soc_to_summary(
             working,
             nom_cap_ah=nom_cap_ah,
@@ -5628,6 +5726,8 @@ class CellpyCell:
             to_ah_factor=to_ah,
             cycle_order=cycle_order,
             carry_across_tests=carry_across_tests,
+            reanchor=summary_reanchor,
+            cycle_col=cyc.cycle_num,
         )
 
         if index_is_cycle and cyc.cycle_num in updated.columns:
@@ -5650,19 +5750,43 @@ class CellpyCell:
                 setattr(meta, soc_mod.SOC_META_ANCHOR, resolved_anchor)
                 setattr(meta, soc_mod.SOC_META_NOM_CAP_AH, nom_cap_ah)
                 setattr(meta, soc_mod.SOC_META_CARRY, bool(carry_across_tests))
+                setattr(meta, soc_mod.SOC_META_REANCHOR, settings.to_json() if settings else None)
+                setattr(meta, soc_mod.SOC_META_CYCLE_ORDER, cycle_order)
+                setattr(meta, soc_mod.SOC_META_DEEP_FRACTION, float(deep_discharge_fraction))
             except Exception:
                 logging.debug("add_soc: could not store SOC meta on cell", exc_info=True)
 
         logging.debug(
             "add_soc: added %s (nom_cap_ah=%s, raw_charge_unit=%s, anchor=%s, "
-            "carry_across_tests=%s)",
+            "carry_across_tests=%s, reanchor=%s)",
             list(soc_mod.SOC_SUMMARY_COLUMNS),
             nom_cap_ah,
             raw_charge_unit,
             resolved_anchor,
             carry_across_tests,
+            settings.to_dict() if settings else None,
         )
         return self
+
+    def _soc_rpt_pairs(self, settings):
+        """``(test_id, cycle)`` anchors from an RPT recipe (``add_soc(reanchor=...)``)."""
+        from collections.abc import Mapping
+
+        from cellpy.utils.rpt import ReferencePerformanceTest, find_rpt_blocks, resolve_rpt
+
+        source = settings.rpt
+        if isinstance(source, Mapping):
+            recipe = ReferencePerformanceTest.from_dict(source)
+        else:
+            recipe = resolve_rpt(str(source))
+        role = settings.rpt_role
+        if role not in {r.name for r in recipe.roles}:
+            raise ValueError(
+                f"add_soc: RPT {recipe.name!r} has no role {role!r} "
+                f"(roles: {[r.name for r in recipe.roles]})"
+            )
+        blocks = find_rpt_blocks(self, recipe)
+        return tuple((block.test_id, block.roles[role]) for block in blocks if role in block.roles)
 
     def add_to_summary(
         self,
