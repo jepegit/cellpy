@@ -145,7 +145,7 @@ c.data.summary[["cycle_num", "soc_start", "soc_end", "ah_balance_end"]]
 
 `ΔAh = charge_capacity − discharge_capacity` per cycle, divided by absolute
 nominal capacity (`nom_cap_abs`). By default the sum resets at each `test_id`
-(a campaign merge). `c.add_soc(carry_across_tests=True)` keeps one Ah window
+(a campaign merge); rows with a missing `test_id` are their own window. `c.add_soc(carry_across_tests=True)` keeps one Ah window
 in summary row order and applies the anchor once, so a later capacity check
 does not snap the balance back to empty. A number passed as `anchor=` is the
 starting Ah of that window (the whole cell when carrying, each test when not).

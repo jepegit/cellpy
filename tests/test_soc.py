@@ -146,6 +146,59 @@ def test_carry_follows_row_order_when_cycle_numbers_repeat():
     assert out[soc_mod.AH_BALANCE_END].tolist() == pytest.approx([32.0, 32.0, 48.0])
 
 
+def test_missing_test_ids_are_not_dropped_without_carry():
+    """A NaN test_id is its own window; rows are never lost from the summary."""
+    rows = [(1, 32.0, 0.0), (2, 0.0, 16.0)]
+    plain = _synthetic_summary(rows)
+    all_nan = _synthetic_summary(rows, test_id=np.nan)
+    out = soc_mod.add_soc_to_summary(all_nan, nom_cap_ah=64.0, anchor="empty_at_start")
+    ref = soc_mod.add_soc_to_summary(plain, nom_cap_ah=64.0, anchor="empty_at_start")
+    assert len(out) == len(all_nan)
+    np.testing.assert_allclose(
+        out[list(soc_mod.SOC_SUMMARY_COLUMNS)].to_numpy(dtype=float),
+        ref[list(soc_mod.SOC_SUMMARY_COLUMNS)].to_numpy(dtype=float),
+    )
+
+    # Mixed: the NaN-id rows are a third window beside tests 1 and 2.
+    a = _synthetic_summary(rows, test_id=1.0)
+    b = _synthetic_summary([(1, 8.0, 0.0)], test_id=np.nan)
+    c = _synthetic_summary([(1, 4.0, 0.0)], test_id=2.0)
+    mixed = pd.concat([a, b, c], ignore_index=True)
+    out = soc_mod.add_soc_to_summary(mixed, nom_cap_ah=64.0, anchor="empty_at_start")
+    assert out.index.tolist() == mixed.index.tolist()
+    assert out[soc_mod.AH_BALANCE_START].tolist() == pytest.approx(
+        [0.0, 32.0, 0.0, 0.0]
+    )
+    assert out[soc_mod.AH_BALANCE_END].tolist() == pytest.approx([32.0, 16.0, 8.0, 4.0])
+
+
+def test_numeric_anchor_survives_refresh(cell):
+    """refresh_after rebuilds a numeric anchor at full precision."""
+    cell.nom_cap_specifics = "absolute"
+    cell.data.nom_cap = 0.0016
+    cell.refresh_after("nominal_capacity")
+    start_ah = 0.00123456789012345
+    cell.add_soc(anchor=start_ah)
+    stored = getattr(cell.data.meta_test_dependent, soc_mod.SOC_META_ANCHOR)
+    assert stored.startswith("explicit:")
+    assert float(stored.split(":", 1)[1]) == start_ah
+    nom_before = getattr(cell.data.meta_test_dependent, soc_mod.SOC_META_NOM_CAP_AH)
+
+    cell.data.nom_cap = 0.0032
+    cell.refresh_after("nominal_capacity")
+    summary = cell.data.summary
+    assert summary[soc_mod.AH_BALANCE_START].iloc[0] == pytest.approx(
+        start_ah, rel=1e-12
+    )
+    # Rebuilt with the new nominal (twice the old one), not left stale.
+    nom_ah = getattr(cell.data.meta_test_dependent, soc_mod.SOC_META_NOM_CAP_AH)
+    assert nom_ah == pytest.approx(2 * nom_before)
+    assert summary[soc_mod.SOC_START].iloc[0] == pytest.approx(
+        100.0 * start_ah / nom_ah, rel=1e-9
+    )
+    assert getattr(cell.data.meta_test_dependent, soc_mod.SOC_META_ANCHOR) == stored
+
+
 def test_default_make_summary_has_no_soc(cell):
     """Opt-in: plain make_summary / fixture cell must not gain SOC columns."""
     summary = cell.data.summary
@@ -321,12 +374,13 @@ def test_reanchor_none_pair_on_a_frame_without_test_id():
         same[soc_mod.AH_BALANCE_REANCHOR_OFFSET],
         out[soc_mod.AH_BALANCE_REANCHOR_OFFSET],
     )
-    # All-NaN ids (carry: the per-test split drops NaN groups).
+    # All-NaN ids: one test, with or without carry.
     summary["test_id"] = np.nan
-    same = soc_mod.add_soc_to_summary(
-        summary, nom_cap_ah=NOM, carry_across_tests=True, reanchor=[(7, 5)]
-    )
-    assert same[soc_mod.AH_BALANCE_MIN].iloc[4] == pytest.approx(0.0)
+    for carry in (True, False):
+        same = soc_mod.add_soc_to_summary(
+            summary, nom_cap_ah=NOM, carry_across_tests=carry, reanchor=[(7, 5)]
+        )
+        assert same[soc_mod.AH_BALANCE_MIN].iloc[4] == pytest.approx(0.0)
 
 
 def test_reanchor_none_pair_names_the_test_without_an_id():

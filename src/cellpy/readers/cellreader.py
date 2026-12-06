@@ -5055,7 +5055,19 @@ class CellpyCell:
             if stored:
                 # Stored value may be a resolved label like
                 # "first_full_state:cycle_row=1:target_ah=0"; keep the policy name.
-                anchor = str(stored).split(":", 1)[0]
+                # A numeric anchor is stored as "explicit:<Ah>": rebuild the number.
+                policy, _, rest = str(stored).partition(":")
+                anchor = policy
+                if policy == soc_mod.ANCHOR_EXPLICIT_PREFIX:
+                    try:
+                        anchor = float(rest)
+                    except ValueError:
+                        logging.warning(
+                            "refresh_after: unreadable numeric SOC anchor %r; using %s",
+                            stored,
+                            soc_mod.ANCHOR_FIRST_FULL_STATE,
+                        )
+                        anchor = soc_mod.ANCHOR_FIRST_FULL_STATE
             stored_carry = getattr(meta, soc_mod.SOC_META_CARRY, None)
             if isinstance(stored_carry, bool):
                 carry = stored_carry

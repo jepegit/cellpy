@@ -66,8 +66,15 @@ today's behaviour (same values, no new column).
 - Sign of the offset column as the applied correction (new − old) — chose
   "count minus target" so the column reads as drift (positive = ran high).
 
-## Open / follow-ups
+## Pre-existing bugs fixed in the same PR
 
-- Refresh of a numeric `anchor=` is broken before this change: the meta
-  label `explicit:<Ah>` is not a known anchor, so the rebuild fails and logs
-  a warning (columns stay stale). Not touched here.
+- **Numeric `anchor=` refresh.** The meta label `explicit:<Ah>` (formatted
+  with `:g`, six digits) was not a known anchor, so `refresh_after` failed,
+  only logged it, and left stale columns. The label is now
+  `explicit:<repr(float)>` (exact round trip; `10` now reads `10.0`) and the
+  refresh path parses it back to the number.
+- **Missing `test_id` without carry.** The per-test split used
+  `groupby(test_id)` with pandas' default `dropna=True`: an all-NaN column
+  gave no SoC columns, and NaN rows beside real ids were dropped from the
+  returned summary (`add_soc` then wrote the shorter frame back). Now
+  `dropna=False`: missing ids are their own window, as in `cellpy.utils.rpt`.

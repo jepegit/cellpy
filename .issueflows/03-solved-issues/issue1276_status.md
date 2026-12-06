@@ -29,7 +29,7 @@ Design note: `.issueflows/04-designs-and-guides/soc-reanchor.md`.
 - Docs: `docs/reference/summary_columns.md`, `docs/agents/index.md`,
   `docs/fundamentals/glossary.md`, `AGENTS.md`.
 - Tests: `tests/test_soc.py tests/test_rpt.py tests/test_refresh_after_meta.py`
-  104 passed (incl. private PEC fixtures); `uv run pytest -m essential`: 1135 passed, 77 skipped.
+  104 passed (incl. private PEC fixtures); `uv run pytest -m essential`: 1135 passed, 77 skipped (re-run after the fixes).
 
 ## Overlap with PR #1278 (#888 PR 3, `get_cap(rpt=)`)
 
@@ -45,12 +45,17 @@ Design note: `.issueflows/04-designs-and-guides/soc-reanchor.md`.
   `tests/test_rpt.py` (77) passes with their code. Whichever lands second
   needs only a rebase.
 
+## Pre-existing bugs fixed here (follow-up commit, Jan asked)
+
+- Numeric `anchor=` refresh: label is `explicit:<repr>` and the refresh path
+  parses it back (was: rebuild failed, logged, stale columns).
+- Missing `test_id` without carry: `groupby(..., dropna=False)`; NaN ids are
+  their own window (was: all-NaN → no SoC; NaN rows dropped from the summary).
+- Tests `test_missing_test_ids_are_not_dropped_without_carry`,
+  `test_numeric_anchor_survives_refresh`; both fail without the fix.
+
 ## Not done / follow-ups
 
 - Skipped the stale sweep of other `01-current-issues` groups (888, 1178,
   1256, 1266): other agents work on those; moving them here would conflict.
-- Pre-existing: refresh of a numeric `anchor=` fails (meta label
-  `explicit:<Ah>` is not a known anchor; the rebuild is only logged).
-- Pre-existing: without carry, an all-NaN `test_id` column drops every row
-  from the per-test split (pandas `groupby` dropna), so no SoC is written.
 - New tests are not marked `essential` (SoC is opt-in, not the core pipeline).

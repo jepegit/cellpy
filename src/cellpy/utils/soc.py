@@ -82,6 +82,8 @@ ANCHOR_EMPTY_AT_START = "empty_at_start"
 ANCHOR_FULL_AT_START = "full_at_start"
 ANCHOR_FIRST_EMPTY = "first_empty"
 ANCHOR_NONE = "none"
+# Label prefix of a numeric anchor in the stored ``soc_anchor`` meta.
+ANCHOR_EXPLICIT_PREFIX = "explicit"
 
 _KNOWN_ANCHORS = frozenset(
     {
@@ -630,7 +632,8 @@ def _soc_block(
     scale_row: Optional[int] = -1
     if isinstance(anchor, float):
         offset = float(anchor) - float(relative_start.iloc[0])
-        anchor_label = f"explicit:{anchor:g}"
+        # Shortest exact repr, so the refresh path reads the same number back.
+        anchor_label = f"{ANCHOR_EXPLICIT_PREFIX}:{float(anchor)!r}"
     elif anchor in (ANCHOR_NONE,):
         offset = 0.0
         anchor_label = ANCHOR_NONE
@@ -875,7 +878,9 @@ def add_soc_to_summary(
     else:
         parts = [
             _soc_block(group, **block_kwargs, **_states_of(group, settings))
-            for _, group in summary.groupby(test_id_col, sort=False)
+            # dropna=False: rows with a missing test_id are their own window
+            # (same rule as cellpy.utils.rpt), not dropped from the result.
+            for _, group in summary.groupby(test_id_col, sort=False, dropna=False)
         ]
         result = pd.concat(parts).sort_index() if parts else summary.copy()
     result.attrs["soc_carry_across_tests"] = bool(carry_across_tests)
