@@ -20,19 +20,24 @@
   `[rpt].definitions` (it must not come back as 25 °C). Definition names
   that are not bare TOML keys are quoted and round-trip.
 - PR 2 (resolve): https://github.com/jepegit/cellpy/pull/1277
-  (`cursor/888-rpt-resolve-1649`). `find_slow_cycles` and
+  (`cursor/888-rpt-resolve-1649`). Merged. `find_slow_cycles` and
   `find_rpt_blocks`. Inclusive summary setpoints (`delta == 0`,
   `closed="both"`, temperature). Essential HPPC test: a 0.05 step
   under a 0.75 peak does not match `c20`.
+- PR 3 (API): https://github.com/jepegit/cellpy/pull/1278
+  (`cursor/888-rpt-api-1649`). `get_cap(rpt=)`, `get_cycle_summary`
+  (`get_summary` stays deprecated), and `rpt_values` (one row per block).
+  Agent docs are in the same change.
 
 ## Current state
 
-PR 2 resolves a recipe to cycle indexes and blocks. Still no
-`get_cap(rpt=)` and no `rpt_values`. The issue stays open
-(`Part of #888`).
+PR 3 is open. `get_cap(rpt=)` reads voltage curves for roles with
+`curves=True`. An empty match keeps the usual `split` shape. A summary
+`test_id` column that is entirely missing does not drop the values.
+`get_cycle_summary` copies the summary and can label every member cycle.
+`rpt_values` is one row per block. The issue stays open (`Part of #888`).
 
 ## Remaining
 
-- PR 3 — `rpt_values`, `get_cap(rpt=)`, `get_cycle_summary`, agent docs.
-- PR 4 — optional summary-plot labels.
-- Merge. Do not merge from this agent.
+- PR 4 — optional summary-plot labels. Not started.
+- Merge. Do not merge from this agent. #888 stays open.

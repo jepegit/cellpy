@@ -338,6 +338,26 @@ Deeper shape docs: [Data structure](../fundamentals/data_structure.md).
 Human tutorial path: [Cheat sheet](../getting_started/basic_usage.md),
 [Examples](../examples/index.md).
 
+## Reference performance tests
+
+`checkup_readings` returns the last cycle at a rate. A reference
+performance test is the lifetime series of those checkups. Rates are
+absolute C. The recipe is an argument; `fetch_meta` does not load it.
+`get_summary` stays deprecated.
+
+```python
+from cellpy.utils.rpt import find_slow_cycles, rpt_values
+
+slow = find_slow_cycles(c, discharge_rate="c20", temperature=25)
+curves = c.get_cap(rpt="c20_25c")          # roles with curves=True
+summary = c.get_cycle_summary(rpt="c20_25c")  # member rows, labelled
+wide = rpt_values(c, "c20_25c")            # one row per checkup
+```
+
+`rpt=` together with `cycle` or `cycles` raises `ValueError`. No `rpt`
+argument keeps today's behaviour. `get_cycle_summary()` with no arguments
+is a copy of `data.summary`.
+
 ## Recipe: researcher GUI / app around cellpy
 
 Typical agent task: “build a small app that loads my tester files and shows
