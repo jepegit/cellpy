@@ -24,6 +24,7 @@ from cellpy.utils.rpt import (
     RptRole,
     find_rpt_blocks,
     find_slow_cycles,
+    plot_rpt,
     build_catalog,
     catalog,
     resolve_rpt,
@@ -1283,6 +1284,123 @@ def test_all_missing_summary_test_ids_still_return_values():
     labelled = CellpyCell.get_cycle_summary(cell, rpt=recipe)
     assert list(labelled["cycle_index"]) == [5, 15]
     assert list(labelled["discharge_capacity"]) == [1.5, 1.4]
+
+
+def _mpl():
+    pytest.importorskip("matplotlib")
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    return plt
+
+
+def test_plot_rpt_marks_matched_cycles_on_capacity():
+    plt = _mpl()
+    cell = _with_capacity(
+        _protocol([(1, 0.33, 0.33, 25.0), (5, 0.05, 0.05, 25.0), (15, 0.05, 0.05, 25.0)]),
+        [0.4, 2.0, 1.8],
+    )
+    figure = plot_rpt(cell, _builtin())
+    try:
+        axes = figure.axes[0]
+        assert [int(value) for value in axes.lines[0].get_xdata()] == [1, 5, 15]
+        marked = sorted(int(value) for value in axes.collections[0].get_offsets()[:, 0])
+        assert marked == [5, 15]
+        assert sorted(text.get_text() for text in axes.texts) == ["1", "2"]
+        assert axes.get_ylabel() == "discharge_capacity"
+    finally:
+        plt.close(figure)
+
+
+def test_plot_rpt_on_an_existing_axes_only_adds_marks():
+    plt = _mpl()
+    cell = _with_capacity(_protocol([(5, 0.05, 0.05, 25.0)]), [2.0])
+    figure, axes = plt.subplots()
+    try:
+        returned = plot_rpt(cell, _builtin(), ax=axes)
+        assert returned is figure
+        assert len(axes.lines) == 0
+        assert [int(value) for value in axes.collections[0].get_offsets()[:, 0]] == [5]
+        assert [text.get_text() for text in axes.texts] == ["1"]
+    finally:
+        plt.close(figure)
+
+
+def test_plot_rpt_empty_match_draws_the_line_without_marks():
+    plt = _mpl()
+    cell = _with_capacity(_protocol([(1, 0.33, 0.33, 25.0)]), [0.4])
+    with pytest.warns(UserWarning, match="matched no blocks"):
+        figure = plot_rpt(cell, _builtin())
+    try:
+        axes = figure.axes[0]
+        assert [int(value) for value in axes.lines[0].get_xdata()] == [1]
+        assert len(axes.collections) == 0
+        assert len(axes.texts) == 0
+    finally:
+        plt.close(figure)
+
+
+def test_plot_rpt_keeps_a_line_when_a_test_id_is_missing():
+    plt = _mpl()
+    summary = pd.DataFrame(
+        {
+            "cycle_index": [5, 15],
+            "test_id": [float("nan"), 2],
+            "temperature_mean": [25.0, 25.0],
+            "discharge_capacity": [0.4, 1.4],
+        }
+    )
+    steps = pd.DataFrame(
+        [
+            (5, "discharge", 0.33, float("nan")),
+            (5, "charge", 0.33, float("nan")),
+            (15, "discharge", 0.05, 2),
+            (15, "charge", 0.05, 2),
+        ],
+        columns=["cycle_num", "step_type", "c_rate", "test_id"],
+    )
+    cell = SimpleNamespace(cell_name="blank-id", data=SimpleNamespace(steps=steps, summary=summary))
+    recipe = ReferencePerformanceTest.matching(
+        "slow",
+        discharge_rate=0.05,
+        temperature=None,
+        variables=("discharge_capacity",),
+    )
+    figure = plot_rpt(cell, recipe)
+    try:
+        axes = figure.axes[0]
+        lines = sorted(int(value) for line in axes.lines for value in line.get_xdata())
+        assert lines == [5, 15]
+        marked = [int(value) for value in axes.collections[0].get_offsets()[:, 0]]
+        assert marked == [15]
+    finally:
+        plt.close(figure)
+
+
+def test_plot_rpt_missing_capacity_column_raises():
+    cell = _protocol([(1, 0.05, 0.05, 25.0)])
+    with pytest.raises(KeyError, match="discharge_capacity"):
+        plot_rpt(cell, _builtin())
+
+
+def test_plot_rpt_requires_the_matplotlib_extra(monkeypatch):
+    import importlib.util
+
+    from cellpy.exceptions import OptionalDependencyError
+
+    real = importlib.util.find_spec
+
+    def hidden(name, *args, **kwargs):
+        if name == "matplotlib":
+            return None
+        return real(name, *args, **kwargs)
+
+    monkeypatch.setattr(importlib.util, "find_spec", hidden)
+    cell = _with_capacity(_protocol([(1, 0.05, 0.05, 25.0)]), [2.0])
+    with pytest.raises(OptionalDependencyError, match="plotting-mpl"):
+        plot_rpt(cell, _builtin())
 
 
 def test_get_cycle_summary_without_rpt_copies_and_filters():
