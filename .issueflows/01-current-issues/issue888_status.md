@@ -4,7 +4,8 @@
 
 ## What's done
 
-- PR 1 (model) is implemented on this branch.
+- PR 1 (model): https://github.com/jepegit/cellpy/pull/1275
+  (`cursor/888-rpt-model-1649`).
 - Frozen schema-1 `ReferencePerformanceTest` in `cellpy.utils.rpt`:
   validation, `to_dict` / `from_dict`, JSON and TOML, builtin `c20_25c`,
   `catalog` / `resolve_rpt`.
