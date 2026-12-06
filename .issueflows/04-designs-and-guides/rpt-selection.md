@@ -64,6 +64,8 @@ JSON is the BatBase contract. TOML is the same dict for `cellpy.toml`.
 is always present, including null, because the recipe default is 25 °C and
 omitting null would turn "do not filter on temperature" into that default.
 TOML has no null, so `to_toml()` refuses a null temperature; use JSON.
+Saving that recipe in `[rpt].definitions` refuses the same way. Dropping
+the key would reload as 25 °C.
 
 `version` is the lab's revision of the numbers. Editing 0.05 to 0.04 bumps
 `version` and leaves `schema` at 1. Adding a document field bumps `schema`.
@@ -179,6 +181,8 @@ Recipe bodies are not accepted from the environment. The `[rpt]` section
 is ordinary config (no credentials) and may be written to `cellpy.toml`.
 The builtin is not stored on the pydantic model, so the generated
 configuration reference only shows `default` and an empty `definitions`.
+A definition name that is not a bare TOML key is quoted in the table
+header (`[rpt.definitions."lab.45"]`), so the key round-trips.
 
 Users who still have only a legacy `.cellpy_prms_*.conf` get the builtin
 catalog from code. There is no `[rpt]` key in that parser.

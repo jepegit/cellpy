@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -324,6 +325,7 @@ def load_config(
         if active.kind == "toml":
             user_file_path = active.path
             user_data = _read_toml(user_file_path)
+            _reject_null_rpt_temperature(user_data)
             _reject_secrets_from_file(user_data, user_file_path)
             _reject_instrument_credentials_from_file(user_data, user_file_path)
             merged = _deep_merge(merged, user_data)
@@ -334,6 +336,7 @@ def load_config(
             # SQL_PWD; drop it with a warning rather than refusing to load
             # a file the user did not write in this format.
             _drop_legacy_secrets(legacy_data, active.path)
+            _reject_null_rpt_temperature(legacy_data)
             merged = _deep_merge(merged, legacy_data)
             _record_layer(registry, SourceLayer.USER_FILE, legacy_data)
 
@@ -346,6 +349,7 @@ def load_config(
             and project_file != user_file_path
         ):
             project_data = _read_toml(project_file)
+            _reject_null_rpt_temperature(project_data)
             _reject_secrets_from_file(project_data, project_file)
             _reject_instrument_credentials_from_file(project_data, project_file)
             merged = _deep_merge(merged, project_data)
@@ -361,6 +365,7 @@ def load_config(
             _record_layer(registry, SourceLayer.ENV, env_data)
 
     if overrides:
+        _reject_null_rpt_temperature(overrides)
         merged = _deep_merge(merged, _strip_none_values(overrides))
         _record_layer(registry, SourceLayer.RUNTIME, overrides)
 
@@ -371,15 +376,60 @@ def load_config(
 def write_toml(path: Path, data: dict[str, Any]) -> None:
     """Write a nested dict as TOML (stdlib read; minimal writer)."""
 
+    _reject_null_rpt_temperature(data)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(_format_toml(data), encoding="utf-8")
+
+
+def _reject_null_rpt_temperature(data: Any) -> None:
+    """Refuse a recipe whose ``temperature`` is null.
+
+    The config file is TOML, which has no null. Omitting the key would load
+    back as the 25 °C default and silently start filtering. ``to_toml`` on
+    the recipe object raises the same way. A missing key still means 25 °C.
+    """
+
+    if not isinstance(data, dict):
+        return
+    rpt = data.get("rpt")
+    if not isinstance(rpt, dict):
+        return
+    definitions = rpt.get("definitions")
+    if not isinstance(definitions, dict):
+        return
+    for name, body in definitions.items():
+        if isinstance(body, dict) and "temperature" in body and body["temperature"] is None:
+            raise ValueError(
+                "TOML cannot encode temperature null"
+                f" on RPT {name!r}. Use JSON for a recipe that does not filter on temperature."
+            )
+
+
+_BARE_TOML_KEY = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
+def _toml_key(key: Any) -> str:
+    """Quote a key that is not a TOML bare key.
+
+    A dotted name such as ``lab.45`` must stay one key. Unquoted, the header
+    ``[rpt.definitions.lab.45]`` is a different table.
+    """
+
+    text = str(key)
+    if _BARE_TOML_KEY.fullmatch(text):
+        return text
+    escaped = (
+        text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+    )
+    return f'"{escaped}"'
 
 
 def _format_toml(data: dict[str, Any], prefix: str = "") -> str:
     """Render a nested dict as TOML.
 
     Non-empty dicts become tables at any depth, so ``[rpt.definitions.lab]``
-    is kept. An empty dict is an inline ``{}``. ``None`` is omitted (TOML
+    is kept. A key that is not a bare TOML key is quoted, so ``lab.45`` stays
+    one table. An empty dict is an inline ``{}``. ``None`` is omitted (TOML
     has no null). A list of dicts is a list of inline tables.
     """
 
@@ -391,7 +441,7 @@ def _format_toml(data: dict[str, Any], prefix: str = "") -> str:
         elif value is None:
             continue
         else:
-            scalars.append(f"{key} = {_format_toml_value(value)}")
+            scalars.append(f"{_toml_key(key)} = {_format_toml_value(value)}")
     chunks: list[str] = []
     if prefix:
         body = "\n".join(scalars)
@@ -399,7 +449,7 @@ def _format_toml(data: dict[str, Any], prefix: str = "") -> str:
     elif scalars:
         chunks.append("\n".join(scalars))
     for key, table in tables:
-        header = f"{prefix}.{key}" if prefix else key
+        header = f"{prefix}.{_toml_key(key)}" if prefix else _toml_key(key)
         chunks.append(_format_toml(table, header).strip())
     return "\n\n".join(chunks).strip() + "\n"
 
@@ -410,7 +460,9 @@ def _format_toml_value(value: Any) -> str:
     if isinstance(value, dict):
         if not value:
             return "{}"
-        inner = ", ".join(f"{key} = {_format_toml_value(item)}" for key, item in value.items() if item is not None)
+        inner = ", ".join(
+            f"{_toml_key(key)} = {_format_toml_value(item)}" for key, item in value.items() if item is not None
+        )
         return "{" + inner + "}"
     if isinstance(value, (int, float)):
         return str(value)

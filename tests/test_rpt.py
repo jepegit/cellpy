@@ -387,6 +387,52 @@ def test_empty_definitions_dump_reloads(tmp_path):
     assert resolve_rpt("default", config=loaded).to_dict() == BUILTIN_DOCUMENT
 
 
+def test_null_recipe_temperature_is_not_saved_as_25c(tmp_path):
+    config = CellpyConfig(
+        rpt={
+            "definitions": {
+                "open_temp": {
+                    "temperature": None,
+                    "roles": [_capacity_role()],
+                }
+            }
+        }
+    )
+    assert catalog(config)["open_temp"].temperature is None
+    with pytest.raises(ValueError, match="temperature null"):
+        write_toml(tmp_path / "cellpy.toml", config.model_dump_for_file())
+    with pytest.raises(ValueError, match="temperature null"):
+        load_config(
+            {"rpt": {"definitions": {"open_temp": {"temperature": None, "roles": [_capacity_role()]}}}},
+            options=LoadOptions(
+                skip_files=True,
+                cwd=tmp_path,
+                env_file=tmp_path / "missing.env",
+                skip_env=True,
+            ),
+        )
+
+
+def test_definition_names_that_are_not_bare_toml_keys_round_trip(tmp_path):
+    config = CellpyConfig(
+        rpt={
+            "definitions": {
+                "lab.45": {"temperature": 45, "roles": [_capacity_role()]},
+                "lab 45": {"temperature": 45, "roles": [_capacity_role(discharge_rate=0.1)]},
+            }
+        }
+    )
+    path = tmp_path / "cellpy.toml"
+    write_toml(path, config.model_dump_for_file())
+    text = path.read_text(encoding="utf-8")
+    assert '[rpt.definitions."lab.45"]' in text
+    assert '[rpt.definitions."lab 45"]' in text
+    loaded = catalog(_load(path, tmp_path).config)
+    assert loaded["lab.45"].temperature == 45.0
+    assert loaded["lab 45"].roles[0].discharge_rate == 0.1
+    assert "lab" not in loaded
+
+
 def test_missing_configured_default_names_the_catalog():
     config = CellpyConfig(rpt={"default": "missing"})
     with pytest.raises(KeyError, match="missing"):

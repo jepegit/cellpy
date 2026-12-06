@@ -16,6 +16,9 @@
   `.issueflows/04-designs-and-guides/rpt-selection.md`.
 - Jan, 2026-12-06: back-to-back checkups merge (last cycle wins);
   builtin setpoints are `c20_25c`; rest/OCV stays out of v1.
+- A null recipe temperature is refused when writing or loading
+  `[rpt].definitions` (it must not come back as 25 °C). Definition names
+  that are not bare TOML keys are quoted and round-trip.
 
 ## Current state
 
