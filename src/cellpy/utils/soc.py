@@ -178,7 +178,7 @@ def _as_pairs(values: Any) -> tuple[tuple[Optional[int], int], ...]:
 class ReanchorSettings:
     """How ``add_soc`` re-anchors the Ah balance (#1276).
 
-    Build it with :func:`resolve_reanchor` or pass one as ``reanchor=``.
+    Build it with `resolve_reanchor` or pass one as ``reanchor=``.
     A passed instance is used as is; the ``reanchor_*`` keyword knobs only
     shape the string and pair forms.
 
