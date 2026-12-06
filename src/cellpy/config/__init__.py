@@ -30,6 +30,7 @@ _SECTION_NAMES = frozenset(
         "instruments",
         "defaults",
         "units",
+        "rpt",
         "secrets",
     }
 )

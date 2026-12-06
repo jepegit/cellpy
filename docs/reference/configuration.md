@@ -205,6 +205,16 @@ Session unit policy; keys validated against ``cellpycore.units.CellpyUnits``.
 | `pressure` | `str` | `bar` |
 
 
+## rpt
+
+Named reference-performance recipes. The builtin catalog is applied at lookup.
+
+| Setting | Type | Default |
+| --- | --- | --- |
+| `default` | `str` | `c20_25c` |
+| `definitions` | `dict` | `{}` |
+
+
 ## secrets
 
 Credentials are read from the **environment only** — never from a config file.
