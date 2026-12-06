@@ -19,10 +19,11 @@
 - A null recipe temperature is refused when writing or loading
   `[rpt].definitions` (it must not come back as 25 °C). Definition names
   that are not bare TOML keys are quoted and round-trip.
-- PR 2 (resolve): `find_slow_cycles` and `find_rpt_blocks`. Inclusive
-  summary setpoints (`delta == 0`, `closed="both"`, temperature).
-  Essential HPPC test: a 0.05 step under a 0.75 peak does not match
-  `c20`.
+- PR 2 (resolve): https://github.com/jepegit/cellpy/pull/1277
+  (`cursor/888-rpt-resolve-1649`). `find_slow_cycles` and
+  `find_rpt_blocks`. Inclusive summary setpoints (`delta == 0`,
+  `closed="both"`, temperature). Essential HPPC test: a 0.05 step
+  under a 0.75 peak does not match `c20`.
 
 ## Current state
 
