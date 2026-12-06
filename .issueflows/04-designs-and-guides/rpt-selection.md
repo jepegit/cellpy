@@ -198,7 +198,8 @@ tests is matched on each test's own rows, so one test's peak does not
 reject the other. The same id on the step table and the summary is one
 test. Different ids are still one test when each cycle has a single id per
 frame and those ids pair one-to-one. One summary id does not absorb
-several step tests. A `test_id` column whose values are all missing is
+several step tests. Cycles of that id with no step test are still
+returned. A `test_id` column whose values are all missing is
 one test; rows with a missing id beside real ids are their own test. A
 cycle number that sits in two tests is not taken from a frame that has
 no `test_id`. Each role that asks for a rate warns on its own when that

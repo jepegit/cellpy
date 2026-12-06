@@ -1117,10 +1117,12 @@ def _bucket_rows(
         )
     else:
         fill = _exclusive_cycles(summary_keys, bucket["summary"])
-        # One summary id must not absorb several step tests. Neighbouring
-        # checkups would become one block and the role would keep the last.
-        if len(_owner_span(step_keys, fill)) > 1:
-            return [], []
+        owned = {cycle for cycle in fill if _owners(step_keys, cycle)}
+        # Several step tests share this summary id. They keep their own
+        # cycles. Cycles with no step rows, or only a missing step id, stay
+        # here so the checkup is not dropped.
+        if len(_owner_span(step_keys, owned)) > 1:
+            fill = fill - owned
         step_positions = _positions_for_cycles(steps, "test_id", "cycle_num", fill)
         step_positions = _without_claimed(steps, "test_id", "cycle_num", step_positions, claimed_steps)
     claimed_steps.update(_claim_pairs(steps, "test_id", "cycle_num", step_positions))
@@ -1134,6 +1136,12 @@ def _bucket_rows(
             bucket["steps"],
             claimed_summary,
         )
+        if not bucket["steps"] and len(_owner_span(step_keys, owned)) > 1:
+            summary_positions = [
+                index
+                for index in summary_positions
+                if _whole_number(summary[summary_cycle].iloc[index]) in fill
+            ]
     else:
         fill = _exclusive_cycles(step_keys, bucket["steps"])
         summary_positions = _positions_for_cycles(summary, summary_test, summary_cycle, fill)

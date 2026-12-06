@@ -973,6 +973,36 @@ def test_summary_rows_are_not_reported_twice():
     ]
 
 
+def test_a_summary_cycle_without_a_step_test_is_kept():
+    recipe = ReferencePerformanceTest(
+        name="band",
+        temperature=None,
+        roles=(RptRole(name="end", bands=(RptBand("end_voltage_discharge", 3.0, 0.0),)),),
+    )
+    summary = pd.DataFrame(
+        {
+            "cycle_index": [5, 6, 8],
+            "test_id": [9, 9, 9],
+            "end_voltage_discharge": [3.0, 3.0, 3.0],
+        }
+    )
+    steps = pd.DataFrame(
+        [
+            (5, "discharge", 0.05, 1),
+            (6, "discharge", 0.05, 2),
+            (8, "discharge", 0.05, float("nan")),
+        ],
+        columns=["cycle_num", "step_type", "c_rate", "test_id"],
+    )
+    cell = SimpleNamespace(cell_name="kept", data=SimpleNamespace(steps=steps, summary=summary))
+    blocks = find_rpt_blocks(cell, recipe)
+    assert [(block.test_id, block.cycles) for block in blocks] == [
+        (1, (5,)),
+        (2, (6,)),
+        (9, (8,)),
+    ]
+
+
 def test_a_step_only_cycle_keeps_its_test_id():
     recipe = ReferencePerformanceTest(
         name="steps",
