@@ -1,6 +1,6 @@
 # Issue #888 — status
 
-- [ ] Done
+- [x] Done
 
 ## What's done
 
@@ -27,14 +27,17 @@
 - PR 3 (API): https://github.com/jepegit/cellpy/pull/1278
   (`cursor/888-rpt-api-1649`). Merged. `get_cap(rpt=)`,
   `get_cycle_summary` (`get_summary` stays deprecated), and `rpt_values`.
+- PR 4 (plot): https://github.com/jepegit/cellpy/pull/1280
+  (`cursor/888-rpt-plot-1649`). `plot_rpt` marks matched blocks on a
+  capacity-versus-cycle summary. `summary_plot` and `Batch.plot` are
+  unchanged.
 
 ## Current state
 
-PR 3 is merged. PR 4 (`cursor/888-rpt-plot-1649`) marks matched blocks
-on a capacity-versus-cycle summary (`plot_rpt`). `summary_plot` and
-`Batch.plot` are unchanged. This is the last slice of the plan.
+The plan is complete: model, cycle resolution, getters, and the summary
+plot. `plot_rpt` needs `cellpy[plotting-mpl]`. Jan merges
+https://github.com/jepegit/cellpy/pull/1280. This agent does not merge.
 
 ## Remaining
 
-- Record the PR 4 URL here after it is open.
-- Merge. Do not merge from this agent.
+- None in the plan.
