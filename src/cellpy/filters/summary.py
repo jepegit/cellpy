@@ -19,7 +19,10 @@ Both range forms use **exclusive lower / inclusive upper** bounds so the
 two forms behave consistently:
 
 - ``(low, high)`` -> keep rows where ``low < value <= high``.
+  ``low >= high`` raises. A point range is not equality.
 - ``{"value": v, "delta": d}`` -> keep rows where ``v - d < value <= v + d``.
+  ``d == 0`` keeps rows where the column equals ``v``.
+  ``{"closed": "both"}`` keeps rows where ``v - d <= value <= v + d``.
 - ``None`` -> no filter applied.
 """
 
@@ -35,7 +38,7 @@ import pandas as pd
 
 logger = logging.getLogger(__name__)
 
-RangeArg = Optional[Union[tuple, list, Mapping[str, float]]]
+RangeArg = Optional[Union[tuple, list, Mapping[str, Any]]]
 ColumnsArg = Union[str, Sequence[str]]
 
 
@@ -46,18 +49,22 @@ def _coerce_columns(columns: ColumnsArg) -> tuple[str, ...]:
     return tuple(columns)
 
 
-def _range_bounds(range_arg: RangeArg) -> Optional[tuple[float, float]]:
-    """Normalize a range argument to ``(low, high)`` with exclusive lower /
-    inclusive upper semantics, or ``None`` if no filter should be applied.
+def _range_bounds(range_arg: RangeArg) -> Optional[tuple[float, float, str]]:
+    """Normalize a range to ``(low, high, how)``.
+
+    ``how`` is ``"open"`` (exclusive lower, inclusive upper), ``"both"``
+    (inclusive), or ``"equal"``. ``None`` means no filter.
 
     Raises:
         TypeError: if ``range_arg`` is neither None, a 2-element sequence,
             nor a mapping with ``value``/``delta``.
-        ValueError: if the resulting low >= high.
+        ValueError: if a tuple has low >= high, delta is negative, or
+            ``closed`` is not ``"both"``.
     """
     if range_arg is None:
         return None
 
+    how = "open"
     if isinstance(range_arg, Mapping):
         missing = {"value", "delta"} - set(range_arg)
         if missing:
@@ -66,10 +73,17 @@ def _range_bounds(range_arg: RangeArg) -> Optional[tuple[float, float]]:
                 f"missing: {sorted(missing)}"
             )
             raise ValueError(msg)
+        closed = range_arg.get("closed")
+        if closed is not None and closed != "both":
+            raise ValueError(f'closed must be "both" or omitted, got {closed!r}')
+        if closed == "both":
+            how = "both"
         v = float(range_arg["value"])
         d = float(range_arg["delta"])
         if d < 0:
             raise ValueError(f"delta must be non-negative, got {d}")
+        if d == 0:
+            return v, v, "equal"
         low, high = v - d, v + d
     elif isinstance(range_arg, (tuple, list)) and len(range_arg) == 2:
         low, high = float(range_arg[0]), float(range_arg[1])
@@ -84,18 +98,18 @@ def _range_bounds(range_arg: RangeArg) -> Optional[tuple[float, float]]:
         raise ValueError(
             f"range lower bound ({low}) must be < upper bound ({high})"
         )
-    return low, high
+    return low, high, how
 
 
 def _apply_range_filter(
     df: pd.DataFrame,
     columns: tuple[str, ...],
-    bounds: tuple[float, float],
+    bounds: tuple[float, float, str],
 ) -> pd.Series:
     """Return a boolean mask: row is kept iff *every* listed column lies
     inside ``bounds`` (AND across columns). Missing columns raise
     ``KeyError`` so misconfiguration fails loudly."""
-    low, high = bounds
+    low, high, how = bounds
     missing = [c for c in columns if c not in df.columns]
     if missing:
         msg = (
@@ -107,7 +121,12 @@ def _apply_range_filter(
     mask = pd.Series(True, index=df.index)
     for col in columns:
         col_vals = df[col]
-        mask &= (col_vals > low) & (col_vals <= high)
+        if how == "equal":
+            mask &= col_vals == low
+        elif how == "both":
+            mask &= (col_vals >= low) & (col_vals <= high)
+        else:
+            mask &= (col_vals > low) & (col_vals <= high)
     return mask
 
 
@@ -128,6 +147,7 @@ def _rate_filter(
 
 _RANGE_FILTERS: dict[str, _FilterFn] = {
     "rate": _rate_filter,
+    "temperature": _rate_filter,
 }
 
 
@@ -148,6 +168,8 @@ def filter_summary(
     *,
     rate: RangeArg = None,
     rate_columns: ColumnsArg = None,
+    temperature: RangeArg = None,
+    temperature_columns: ColumnsArg = None,
     **extra_filters: Any,
 ) -> pd.DataFrame:
     """Filter rows of a cellpy summary DataFrame.
@@ -159,13 +181,18 @@ def filter_summary(
             Accepts ``None`` (no filter), a 2-element ``(low, high)``
             tuple/list (keep rows with ``low < value <= high``), or a
             mapping ``{"value": v, "delta": d}`` (keep rows with
-            ``v - d < value <= v + d``).
+            ``v - d < value <= v + d``). ``d == 0`` keeps exact equality.
+            ``"closed": "both"`` includes the lower endpoint.
         rate_columns: Which column(s) the ``rate`` filter applies to.
             ``None`` (default) resolves to the summary C-rate columns
             (``HeadersSummary.charge_c_rate`` / ``.discharge_c_rate``).
             A single string is coerced to a one-element tuple. With more
             than one column the predicate is AND-ed across columns - a
             row is kept only if *every* listed column lies in range.
+        temperature: Same range forms as ``rate``, applied to
+            ``temperature_columns``. RPT passes ``"closed": "both"``.
+        temperature_columns: Column(s) for ``temperature``. ``None``
+            resolves to ``HeadersSummary.temperature_mean``.
         **extra_filters: Reserved for additional range filters
             registered via `register_range_filter`. Unknown filter
             names raise ``ValueError`` so typos fail loudly.
@@ -180,9 +207,14 @@ def filter_summary(
             argument is malformed.
         TypeError: A range argument has an unsupported type.
     """
-    if rate_columns is None:
+    hdr_summary = None
+    if rate is not None and rate_columns is None:
         hdr_summary = get_headers_summary()
         rate_columns = (hdr_summary.charge_c_rate, hdr_summary.discharge_c_rate)
+    if temperature is not None and temperature_columns is None:
+        if hdr_summary is None:
+            hdr_summary = get_headers_summary()
+        temperature_columns = (hdr_summary.temperature_mean,)
 
     range_kwargs = {k: v for k, v in extra_filters.items() if not k.endswith("_columns")}
     column_kwargs = {k: v for k, v in extra_filters.items() if k.endswith("_columns")}
@@ -205,7 +237,11 @@ def filter_summary(
         )
         raise ValueError(msg)
 
-    if rate is None and not any(v is not None for v in range_kwargs.values()):
+    if (
+        rate is None
+        and temperature is None
+        and not any(v is not None for v in range_kwargs.values())
+    ):
         return df.copy()
 
     mask = pd.Series(True, index=df.index)
@@ -214,6 +250,13 @@ def filter_summary(
         mask &= _RANGE_FILTERS["rate"](df, rate, rate_columns)
         logger.debug(
             "filter_summary: rate filter applied to columns %s", rate_columns
+        )
+
+    if temperature is not None:
+        mask &= _RANGE_FILTERS["temperature"](df, temperature, temperature_columns)
+        logger.debug(
+            "filter_summary: temperature filter applied to columns %s",
+            temperature_columns,
         )
 
     for name, range_arg in range_kwargs.items():

@@ -19,16 +19,20 @@
 - A null recipe temperature is refused when writing or loading
   `[rpt].definitions` (it must not come back as 25 °C). Definition names
   that are not bare TOML keys are quoted and round-trip.
+- PR 2 (resolve): https://github.com/jepegit/cellpy/pull/1277
+  (`cursor/888-rpt-resolve-1649`). `find_slow_cycles` and
+  `find_rpt_blocks`. Inclusive summary setpoints (`delta == 0`,
+  `closed="both"`, temperature). Essential HPPC test: a 0.05 step
+  under a 0.75 peak does not match `c20`.
 
 ## Current state
 
-Model and config catalog only. No cycle resolution and no `get_cap(rpt=)`.
-The issue stays open (`Part of #888`).
+PR 2 resolves a recipe to cycle indexes and blocks. Still no
+`get_cap(rpt=)` and no `rpt_values`. The issue stays open
+(`Part of #888`).
 
 ## Remaining
 
-- PR 2 — `find_slow_cycles` / `find_rpt_blocks`, inclusive summary
-  setpoints, essential HPPC test.
 - PR 3 — `rpt_values`, `get_cap(rpt=)`, `get_cycle_summary`, agent docs.
 - PR 4 — optional summary-plot labels.
 - Merge. Do not merge from this agent.

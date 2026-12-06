@@ -1,13 +1,15 @@
-"""ReferencePerformanceTest document, catalog, and [rpt] config (#888).
+"""ReferencePerformanceTest document, catalog, and cycle resolution (#888).
 
-Cycle resolution is a later slice. This file checks the frozen recipe,
-its dict / JSON / TOML round trip, and the config catalog.
+This file checks the frozen recipe, its dict / JSON / TOML round trip,
+the config catalog, and resolving a recipe to cycles and blocks.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
+import pandas as pd
 import pytest
 from pydantic import ValidationError
 
@@ -19,6 +21,8 @@ from cellpy.utils.rpt import (
     ReferencePerformanceTest,
     RptBand,
     RptRole,
+    find_rpt_blocks,
+    find_slow_cycles,
     build_catalog,
     catalog,
     resolve_rpt,
@@ -431,6 +435,609 @@ def test_definition_names_that_are_not_bare_toml_keys_round_trip(tmp_path):
     assert loaded["lab.45"].temperature == 45.0
     assert loaded["lab 45"].roles[0].discharge_rate == 0.1
     assert "lab" not in loaded
+
+
+def _steps(rows) -> pd.DataFrame:
+    return pd.DataFrame(rows, columns=["cycle_num", "step_type", "c_rate"])
+
+
+def _protocol(cycles, test_ids=None, name="synthetic"):
+    """``cycles`` is ``(cycle, discharge, charge, temperature)``.
+
+    ``discharge`` may be one rate or a tuple of step rates (an HPPC peak).
+    """
+
+    step_rows = []
+    summary_rows = []
+    for cycle, discharge, charge, temperature in cycles:
+        rates = discharge if isinstance(discharge, tuple) else (discharge,)
+        for rate in rates:
+            step_rows.append((cycle, "discharge", rate))
+        step_rows.append((cycle, "charge", charge))
+        summary_rows.append((cycle, temperature))
+    summary = pd.DataFrame(summary_rows, columns=["cycle_index", "temperature_mean"])
+    if test_ids is not None:
+        summary["test_id"] = [test_ids[cycle] for cycle, _temp in summary_rows]
+    cell = SimpleNamespace(
+        cell_name=name,
+        data=SimpleNamespace(steps=_steps(step_rows), summary=summary),
+    )
+    return cell
+
+
+def _builtin():
+    return resolve_rpt("c20_25c", config=CellpyConfig())
+
+
+@pytest.mark.essential
+def test_hppc_peak_does_not_match_c20():
+    cell = _protocol(
+        [
+            (1, 0.33, 0.33, 25.0),
+            (5, 0.05, 0.05, 25.0),
+            (10, (0.05, 0.75), 0.05, 25.0),
+            (15, 0.05, 0.05, 25.0),
+        ]
+    )
+    assert find_slow_cycles(
+        cell,
+        charge_rate="c20",
+        discharge_rate="c20",
+        temperature=25,
+    ) == [5, 15]
+    blocks = find_rpt_blocks(cell, _builtin())
+    assert [(block.block_id, block.cycles, block.roles["capacity"]) for block in blocks] == [
+        (1, (5,), 5),
+        (2, (15,), 15),
+    ]
+    assert 10 not in {cycle for block in blocks for cycle in block.cycles}
+
+
+def test_temperature_window_drops_the_hot_checkup():
+    cell = _protocol(
+        [
+            (1, 0.33, 0.33, 25.0),
+            (5, 0.05, 0.05, 25.0),
+            (15, 0.05, 0.05, 45.0),
+        ]
+    )
+    blocks = find_rpt_blocks(cell, _builtin())
+    assert [block.cycles for block in blocks] == [(5,)]
+
+
+def test_temperature_setpoint_includes_both_endpoints():
+    cell = _protocol(
+        [
+            (1, 0.05, 0.05, 24.0),
+            (2, 0.05, 0.05, 26.0),
+            (3, 0.05, 0.05, 23.9),
+            (4, 0.05, 0.05, 26.1),
+        ]
+    )
+    assert find_slow_cycles(cell, discharge_rate=0.05, temperature=25, temperature_delta=1) == [1, 2]
+
+
+def test_zero_temperature_delta_means_equality():
+    cell = _protocol(
+        [
+            (1, 0.05, 0.05, 25.0),
+            (2, 0.05, 0.05, 25.1),
+        ]
+    )
+    assert find_slow_cycles(cell, discharge_rate=0.05, temperature=25, temperature_delta=0) == [1]
+
+
+def test_back_to_back_checkups_merge_and_the_last_cycle_wins():
+    cell = _protocol(
+        [
+            (5, 0.05, 0.05, 25.0),
+            (6, 0.05, 0.05, 25.0),
+        ]
+    )
+    blocks = find_rpt_blocks(cell, _builtin())
+    assert len(blocks) == 1
+    assert blocks[0].cycles == (5, 6)
+    assert blocks[0].roles["capacity"] == 6
+
+
+def test_isolate_cycles_splits_a_one_role_recipe():
+    recipe = ReferencePerformanceTest(
+        name="split",
+        temperature=None,
+        isolate_cycles=True,
+        roles=(RptRole(name="capacity", discharge_rate=0.05),),
+    )
+    cell = _protocol([(5, 0.05, 0.05, 25.0), (6, 0.05, 0.05, 25.0)])
+    blocks = find_rpt_blocks(cell, recipe)
+    assert [(block.block_id, block.cycles) for block in blocks] == [(1, (5,)), (2, (6,))]
+
+
+def test_neighbouring_roles_are_one_block():
+    recipe = ReferencePerformanceTest(
+        name="block",
+        temperature=None,
+        roles=(
+            RptRole(name="capacity", charge_rate=0.05, discharge_rate=0.05),
+            RptRole(name="pulse", charge_rate=1.0, discharge_rate=1.0, curves=False),
+        ),
+    )
+    cell = _protocol(
+        [
+            (10, 0.33, 0.33, 25.0),
+            (20, 0.05, 0.05, 25.0),
+            (21, 1.0, 1.0, 25.0),
+            (30, 0.33, 0.33, 25.0),
+        ]
+    )
+    blocks = find_rpt_blocks(cell, recipe)
+    assert len(blocks) == 1
+    assert blocks[0].cycles == (20, 21)
+    assert blocks[0].roles == {"capacity": 20, "pulse": 21}
+    assert blocks[0].rpt_name == "block"
+
+
+def test_a_hole_between_required_roles_drops_the_block():
+    recipe = ReferencePerformanceTest(
+        name="gapped",
+        temperature=None,
+        roles=(
+            RptRole(name="capacity", discharge_rate=0.05),
+            RptRole(name="pulse", discharge_rate=1.0),
+        ),
+    )
+    cell = _protocol(
+        [
+            (20, 0.05, 0.05, 25.0),
+            (21, 0.33, 0.33, 25.0),
+            (22, 1.0, 1.0, 25.0),
+        ]
+    )
+    with pytest.warns(UserWarning, match="gapped"):
+        assert find_rpt_blocks(cell, recipe) == []
+
+
+def test_max_gap_one_keeps_the_block_and_not_the_hole():
+    recipe = ReferencePerformanceTest(
+        name="gapped",
+        temperature=None,
+        max_gap=1,
+        roles=(
+            RptRole(name="capacity", discharge_rate=0.05),
+            RptRole(name="pulse", discharge_rate=1.0),
+        ),
+    )
+    cell = _protocol(
+        [
+            (20, 0.05, 0.05, 25.0),
+            (21, 0.33, 0.33, 25.0),
+            (22, 1.0, 1.0, 25.0),
+        ]
+    )
+    blocks = find_rpt_blocks(cell, recipe)
+    assert len(blocks) == 1
+    assert blocks[0].cycles == (20, 22)
+    assert 21 not in blocks[0].cycles
+    assert blocks[0].roles == {"capacity": 20, "pulse": 22}
+
+
+def test_blocks_do_not_cross_test_id_and_ids_restart():
+    cell = _protocol(
+        [
+            (5, 0.05, 0.05, 25.0),
+            (15, 0.05, 0.05, 25.0),
+            (20, 0.05, 0.05, 25.0),
+            (30, 0.05, 0.05, 25.0),
+        ],
+        test_ids={5: 1, 15: 1, 20: 2, 30: 2},
+    )
+    blocks = find_rpt_blocks(cell, _builtin())
+    assert [(block.test_id, block.block_id, block.cycles) for block in blocks] == [
+        (1, 1, (5,)),
+        (1, 2, (15,)),
+        (2, 1, (20,)),
+        (2, 2, (30,)),
+    ]
+
+
+def test_optional_role_can_miss():
+    recipe = ReferencePerformanceTest(
+        name="optional",
+        temperature=None,
+        roles=(
+            RptRole(name="capacity", discharge_rate=0.05),
+            RptRole(name="pulse", discharge_rate=1.0, required=False),
+        ),
+    )
+    cell = _protocol([(4, 0.05, 0.05, 25.0)])
+    blocks = find_rpt_blocks(cell, recipe)
+    assert len(blocks) == 1
+    assert blocks[0].roles == {"capacity": 4}
+
+
+def test_a_cycle_can_be_the_chosen_cycle_for_two_roles():
+    recipe = ReferencePerformanceTest(
+        name="shared",
+        temperature=None,
+        roles=(
+            RptRole(name="capacity", discharge_rate=0.05),
+            RptRole(name="same", discharge_rate=0.05),
+        ),
+    )
+    cell = _protocol([(4, 0.05, 0.05, 25.0), (5, 0.05, 0.05, 25.0)])
+    blocks = find_rpt_blocks(cell, recipe)
+    assert blocks[0].roles == {"capacity": 5, "same": 5}
+
+
+def test_two_recipes_are_or():
+    slow = ReferencePerformanceTest(
+        name="slow",
+        version=2,
+        temperature=None,
+        roles=(RptRole(name="capacity", discharge_rate=0.05),),
+    )
+    pulse = ReferencePerformanceTest(
+        name="pulse",
+        version=4,
+        temperature=None,
+        roles=(RptRole(name="pulse", discharge_rate=1.0),),
+    )
+    cell = _protocol([(4, 0.05, 0.05, 25.0), (9, 1.0, 1.0, 25.0)])
+    blocks = find_rpt_blocks(cell, [slow, pulse])
+    assert [(block.rpt_name, block.rpt_version, block.cycles) for block in blocks] == [
+        ("slow", 2, (4,)),
+        ("pulse", 4, (9,)),
+    ]
+
+
+def test_missing_temperature_column_raises():
+    summary = pd.DataFrame({"cycle_index": [1], "discharge_capacity": [1.0]})
+    steps = _steps([(1, "discharge", 0.05)])
+    cell = SimpleNamespace(cell_name="bare", data=SimpleNamespace(steps=steps, summary=summary))
+    with pytest.raises(KeyError, match="temperature_mean"):
+        find_slow_cycles(cell, discharge_rate=0.05, temperature=25)
+
+
+def test_all_nan_temperature_matches_nothing():
+    cell = _protocol([(1, 0.05, 0.05, 25.0)])
+    cell.data.summary["temperature_mean"] = float("nan")
+    with pytest.warns(UserWarning, match="empty"):
+        assert find_slow_cycles(cell, discharge_rate=0.05, temperature=25) == []
+
+
+def test_missing_step_c_rate_matches_nothing():
+    summary = pd.DataFrame({"cycle_index": [1], "temperature_mean": [25.0]})
+    cell = SimpleNamespace(
+        cell_name="",
+        file_names=["/data/SAL_010.res"],
+        data=SimpleNamespace(steps=None, summary=summary),
+    )
+    with pytest.warns(UserWarning, match="SAL_010.res"):
+        assert find_slow_cycles(cell, discharge_rate="c20") == []
+
+
+def test_same_cycle_number_in_two_tests_is_not_one_peak():
+    summary = pd.DataFrame(
+        {
+            "cycle_index": [5, 5],
+            "test_id": [1, 2],
+            "temperature_mean": [25.0, 25.0],
+        }
+    )
+    steps = pd.DataFrame(
+        [
+            (5, "discharge", 0.05, 1),
+            (5, "charge", 0.05, 1),
+            (5, "discharge", 0.05, 2),
+            (5, "discharge", 0.75, 2),
+            (5, "charge", 0.05, 2),
+        ],
+        columns=["cycle_num", "step_type", "c_rate", "test_id"],
+    )
+    cell = SimpleNamespace(cell_name="two-tests", data=SimpleNamespace(steps=steps, summary=summary))
+    assert find_slow_cycles(cell, charge_rate="c20", discharge_rate="c20", temperature=25) == [5]
+    blocks = find_rpt_blocks(cell, _builtin())
+    assert [(block.test_id, block.cycles) for block in blocks] == [(1, (5,))]
+
+
+def test_repeated_cycle_numbers_stay_in_their_own_tests():
+    summary = pd.DataFrame(
+        {
+            "cycle_index": [5, 5],
+            "test_id": [1, 2],
+            "temperature_mean": [25.0, 25.0],
+        }
+    )
+    steps = pd.DataFrame(
+        [
+            (5, "discharge", 0.05, 1),
+            (5, "charge", 0.05, 1),
+            (5, "discharge", 0.05, 2),
+            (5, "charge", 0.05, 2),
+        ],
+        columns=["cycle_num", "step_type", "c_rate", "test_id"],
+    )
+    cell = SimpleNamespace(cell_name="twins", data=SimpleNamespace(steps=steps, summary=summary))
+    blocks = find_rpt_blocks(cell, _builtin())
+    assert [(block.test_id, block.block_id, block.cycles) for block in blocks] == [
+        (1, 1, (5,)),
+        (2, 1, (5,)),
+    ]
+
+
+def test_different_test_ids_on_steps_and_summary_still_match():
+    summary = pd.DataFrame({"cycle_index": [5], "test_id": [1], "temperature_mean": [25.0]})
+    steps = pd.DataFrame(
+        [(5, "discharge", 0.05, 7), (5, "charge", 0.05, 7)],
+        columns=["cycle_num", "step_type", "c_rate", "test_id"],
+    )
+    cell = SimpleNamespace(cell_name="renamed", data=SimpleNamespace(steps=steps, summary=summary))
+    assert find_slow_cycles(cell, charge_rate="c20", discharge_rate="c20", temperature=25) == [5]
+    blocks = find_rpt_blocks(cell, _builtin())
+    assert [(block.test_id, block.cycles) for block in blocks] == [(1, (5,))]
+
+
+def test_one_step_test_id_follows_each_summary_test():
+    summary = pd.DataFrame(
+        {
+            "cycle_index": [5, 10],
+            "test_id": [1, 2],
+            "temperature_mean": [25.0, 25.0],
+        }
+    )
+    steps = pd.DataFrame(
+        [
+            (5, "discharge", 0.05, 0),
+            (5, "charge", 0.05, 0),
+            (10, "discharge", 0.05, 0),
+            (10, "discharge", 0.75, 0),
+            (10, "charge", 0.05, 0),
+        ],
+        columns=["cycle_num", "step_type", "c_rate", "test_id"],
+    )
+    cell = SimpleNamespace(cell_name="split-ids", data=SimpleNamespace(steps=steps, summary=summary))
+    assert find_slow_cycles(cell, charge_rate="c20", discharge_rate="c20", temperature=25) == [5]
+    blocks = find_rpt_blocks(cell, _builtin())
+    assert [(block.test_id, block.cycles) for block in blocks] == [(1, (5,))]
+
+
+def test_repeated_cycle_without_summary_test_id_does_not_share_temperature():
+    summary = pd.DataFrame({"cycle_index": [5, 5], "temperature_mean": [25.0, 45.0]})
+    steps = pd.DataFrame(
+        [
+            (5, "discharge", 0.05, 1),
+            (5, "charge", 0.05, 1),
+            (5, "discharge", 0.05, 2),
+            (5, "charge", 0.05, 2),
+        ],
+        columns=["cycle_num", "step_type", "c_rate", "test_id"],
+    )
+    cell = SimpleNamespace(cell_name="ambiguous", data=SimpleNamespace(steps=steps, summary=summary))
+    assert find_slow_cycles(cell, charge_rate="c20", discharge_rate="c20", temperature=25) == []
+    with pytest.warns(UserWarning, match="ambiguous"):
+        assert find_rpt_blocks(cell, _builtin()) == []
+
+
+def test_repeated_cycle_without_step_test_id_does_not_mix_peaks():
+    summary = pd.DataFrame(
+        {
+            "cycle_index": [5, 5],
+            "test_id": [1, 2],
+            "temperature_mean": [25.0, 25.0],
+        }
+    )
+    steps = pd.DataFrame(
+        [
+            (5, "discharge", 0.05),
+            (5, "charge", 0.05),
+            (5, "discharge", 0.75),
+            (5, "charge", 0.05),
+        ],
+        columns=["cycle_num", "step_type", "c_rate"],
+    )
+    cell = SimpleNamespace(cell_name="mixed-steps", data=SimpleNamespace(steps=steps, summary=summary))
+    assert find_slow_cycles(cell, charge_rate="c20", discharge_rate="c20", temperature=25) == []
+    with pytest.warns(UserWarning, match="mixed-steps"):
+        assert find_rpt_blocks(cell, _builtin()) == []
+
+
+def test_unique_cycles_match_when_only_the_steps_name_the_test():
+    summary = pd.DataFrame({"cycle_index": [5, 10], "temperature_mean": [25.0, 25.0]})
+    steps = pd.DataFrame(
+        [
+            (5, "discharge", 0.05, 1),
+            (5, "charge", 0.05, 1),
+            (10, "discharge", 0.05, 2),
+            (10, "discharge", 0.75, 2),
+            (10, "charge", 0.05, 2),
+        ],
+        columns=["cycle_num", "step_type", "c_rate", "test_id"],
+    )
+    cell = SimpleNamespace(cell_name="steps-only", data=SimpleNamespace(steps=steps, summary=summary))
+    assert find_slow_cycles(cell, charge_rate="c20", discharge_rate="c20", temperature=25) == [5]
+    blocks = find_rpt_blocks(cell, _builtin())
+    assert [(block.test_id, block.cycles) for block in blocks] == [(1, (5,))]
+
+
+def test_a_later_role_warns_when_its_direction_has_no_rate():
+    steps = pd.DataFrame(
+        [(1, "charge", 0.05), (1, "discharge", float("nan"))],
+        columns=["cycle_num", "step_type", "c_rate"],
+    )
+    summary = pd.DataFrame({"cycle_index": [1], "temperature_mean": [25.0]})
+    cell = SimpleNamespace(cell_name="half", data=SimpleNamespace(steps=steps, summary=summary))
+    recipe = ReferencePerformanceTest(
+        name="split",
+        temperature=None,
+        roles=(
+            RptRole(name="charge", charge_rate=0.05),
+            RptRole(name="discharge", discharge_rate=0.05, required=False),
+        ),
+    )
+    with pytest.warns(UserWarning, match="role 'discharge'") as caught:
+        blocks = find_rpt_blocks(cell, recipe)
+    assert [block.roles for block in blocks] == [{"charge": 1}]
+    assert not any("role 'charge'" in str(item.message) for item in caught)
+
+
+def test_one_summary_id_does_not_merge_distinct_step_tests():
+    summary = pd.DataFrame(
+        {
+            "cycle_index": [5, 6],
+            "test_id": [9, 9],
+            "temperature_mean": [25.0, 25.0],
+        }
+    )
+    steps = pd.DataFrame(
+        [
+            (5, "discharge", 0.05, 1),
+            (5, "charge", 0.05, 1),
+            (6, "discharge", 0.05, 2),
+            (6, "charge", 0.05, 2),
+        ],
+        columns=["cycle_num", "step_type", "c_rate", "test_id"],
+    )
+    cell = SimpleNamespace(cell_name="two-steps", data=SimpleNamespace(steps=steps, summary=summary))
+    blocks = find_rpt_blocks(cell, _builtin())
+    assert [(block.test_id, block.cycles) for block in blocks] == [
+        (1, (5,)),
+        (2, (6,)),
+    ]
+
+
+def test_all_missing_test_ids_are_one_test():
+    summary = pd.DataFrame(
+        {
+            "cycle_index": [5, 10],
+            "test_id": [float("nan"), float("nan")],
+            "temperature_mean": [25.0, 25.0],
+        }
+    )
+    steps = pd.DataFrame(
+        [
+            (5, "discharge", 0.05, float("nan")),
+            (5, "charge", 0.05, float("nan")),
+            (10, "discharge", 0.33, float("nan")),
+            (10, "charge", 0.33, float("nan")),
+        ],
+        columns=["cycle_num", "step_type", "c_rate", "test_id"],
+    )
+    cell = SimpleNamespace(cell_name="blank-ids", data=SimpleNamespace(steps=steps, summary=summary))
+    assert find_slow_cycles(cell, charge_rate="c20", discharge_rate="c20", temperature=25) == [5]
+    blocks = find_rpt_blocks(cell, _builtin())
+    assert [(block.test_id, block.cycles) for block in blocks] == [(None, (5,))]
+
+
+def test_a_missing_test_id_beside_a_real_one_stays_its_own_test():
+    summary = pd.DataFrame({"cycle_index": [5, 10], "temperature_mean": [25.0, 25.0]})
+    steps = pd.DataFrame(
+        [
+            (5, "discharge", 0.05, float("nan")),
+            (5, "charge", 0.05, float("nan")),
+            (10, "discharge", 0.33, 1),
+            (10, "charge", 0.33, 1),
+        ],
+        columns=["cycle_num", "step_type", "c_rate", "test_id"],
+    )
+    cell = SimpleNamespace(cell_name="partial", data=SimpleNamespace(steps=steps, summary=summary))
+    assert find_slow_cycles(cell, charge_rate="c20", discharge_rate="c20", temperature=25) == [5]
+    blocks = find_rpt_blocks(cell, _builtin())
+    assert [(block.test_id, block.cycles) for block in blocks] == [(None, (5,))]
+
+
+def test_summary_rows_are_not_reported_twice():
+    recipe = ReferencePerformanceTest(
+        name="band",
+        temperature=None,
+        roles=(RptRole(name="end", bands=(RptBand("end_voltage_discharge", 3.0, 0.0),)),),
+    )
+    summary = pd.DataFrame(
+        {
+            "cycle_index": [5, 10],
+            "test_id": [1, 2],
+            "temperature_mean": [25.0, 25.0],
+            "end_voltage_discharge": [3.0, 3.0],
+        }
+    )
+    steps = pd.DataFrame(
+        [
+            (5, "discharge", 0.05, 0),
+            (10, "discharge", 0.05, 0),
+        ],
+        columns=["cycle_num", "step_type", "c_rate", "test_id"],
+    )
+    cell = SimpleNamespace(cell_name="once", data=SimpleNamespace(steps=steps, summary=summary))
+    blocks = find_rpt_blocks(cell, recipe)
+    assert [(block.test_id, block.cycles) for block in blocks] == [
+        (1, (5,)),
+        (2, (10,)),
+    ]
+
+
+def test_a_summary_cycle_without_a_step_test_is_kept():
+    recipe = ReferencePerformanceTest(
+        name="band",
+        temperature=None,
+        roles=(RptRole(name="end", bands=(RptBand("end_voltage_discharge", 3.0, 0.0),)),),
+    )
+    summary = pd.DataFrame(
+        {
+            "cycle_index": [5, 6, 8],
+            "test_id": [9, 9, 9],
+            "end_voltage_discharge": [3.0, 3.0, 3.0],
+        }
+    )
+    steps = pd.DataFrame(
+        [
+            (5, "discharge", 0.05, 1),
+            (6, "discharge", 0.05, 2),
+            (8, "discharge", 0.05, float("nan")),
+        ],
+        columns=["cycle_num", "step_type", "c_rate", "test_id"],
+    )
+    cell = SimpleNamespace(cell_name="kept", data=SimpleNamespace(steps=steps, summary=summary))
+    blocks = find_rpt_blocks(cell, recipe)
+    assert [(block.test_id, block.cycles) for block in blocks] == [
+        (1, (5,)),
+        (2, (6,)),
+        (9, (8,)),
+    ]
+
+
+def test_a_step_only_cycle_keeps_its_test_id():
+    recipe = ReferencePerformanceTest(
+        name="steps",
+        temperature=None,
+        roles=(RptRole(name="capacity", discharge_rate=0.05),),
+    )
+    summary = pd.DataFrame({"cycle_index": [5], "test_id": [1], "temperature_mean": [25.0]})
+    steps = _steps([(5, "discharge", 0.05), (15, "discharge", 0.05)])
+    steps["test_id"] = [1, 2]
+    cell = SimpleNamespace(cell_name="split", data=SimpleNamespace(steps=steps, summary=summary))
+    blocks = find_rpt_blocks(cell, recipe)
+    assert [(block.test_id, block.block_id, block.cycles) for block in blocks] == [
+        (1, 1, (5,)),
+        (2, 1, (15,)),
+    ]
+
+
+def test_role_temperature_replaces_the_recipe():
+    recipe = ReferencePerformanceTest(
+        name="hot",
+        temperature=25,
+        roles=(RptRole(name="capacity", discharge_rate=0.05, temperature=45),),
+    )
+    cell = _protocol([(1, 0.05, 0.05, 25.0), (2, 0.05, 0.05, 45.0)])
+    blocks = find_rpt_blocks(cell, recipe)
+    assert [block.cycles for block in blocks] == [(2,)]
+
+
+def test_a_band_filters_on_its_column():
+    cell = _protocol([(1, 0.05, 0.05, 25.0), (2, 0.05, 0.05, 25.0)])
+    cell.data.summary["end_voltage_discharge"] = [3.0, 2.5]
+    assert find_slow_cycles(
+        cell,
+        bands=(RptBand("end_voltage_discharge", 3.0, 0.0),),
+    ) == [1]
 
 
 def test_missing_configured_default_names_the_catalog():

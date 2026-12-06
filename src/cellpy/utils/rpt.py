@@ -1,8 +1,9 @@
 """Named reference-performance recipes (issue #888).
 
 A recipe is a frozen document. BatBase stores it and passes it back.
-Rates are absolute C, the same sign as step ``c_rate``. This module does
-not read a cell and does not choose cycles.
+Rates are absolute C, the same sign as step ``c_rate``. ``find_slow_cycles``
+and ``find_rpt_blocks`` read the step table and the summary. The recipe is
+not written onto the cell.
 
 The decision record is ``.issueflows/04-designs-and-guides/rpt-selection.md``.
 """
@@ -12,9 +13,13 @@ from __future__ import annotations
 import json
 import math
 import tomllib
+import warnings
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
+
+import pandas as pd
 
 from cellpy.utils.rate_token import parse_rate_token
 
@@ -628,13 +633,793 @@ def _recipe_toml(data: Mapping[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+@dataclass(frozen=True)
+class RptBlock:
+    """One RPT event: the matching cycles and the last cycle of each role.
+
+    ``block_id`` counts events inside one test, in cycle order. It is not
+    stable if a cycle is inserted earlier in the file. The recipe identity
+    is ``rpt_name`` and ``rpt_version``.
+    """
+
+    block_id: int
+    test_id: int | None
+    cycles: tuple[int, ...]
+    roles: Mapping[str, int]
+    rpt_name: str
+    rpt_version: int
+
+
+def _summary_headers():
+    from cellpy.parameters.internal_settings import get_headers_summary
+
+    return get_headers_summary()
+
+
+def _cell_label(cell: Any) -> str:
+    for owner in (cell, getattr(cell, "data", None)):
+        if owner is None:
+            continue
+        name = getattr(owner, "cell_name", None)
+        if isinstance(name, str) and name.strip():
+            return name
+    files = getattr(cell, "file_names", None) or []
+    if files:
+        leaf = Path(str(files[0])).name
+        if leaf:
+            return leaf
+    return "cell"
+
+
+def _cell_frames(cell: Any) -> tuple[Any, Any]:
+    data = getattr(cell, "data", None)
+    if data is None:
+        return None, None
+    return getattr(data, "steps", None), getattr(data, "summary", None)
+
+
+def _whole_number(value: Any) -> int | None:
+    try:
+        if pd.isna(value):
+            return None
+    except (TypeError, ValueError):
+        pass
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(number) or number != int(number):
+        return None
+    return int(number)
+
+
+def _id_set(frame: Any, column: str) -> set[int]:
+    if frame is None or column not in getattr(frame, "columns", []):
+        return set()
+    found: set[int] = set()
+    for value in frame[column]:
+        number = _whole_number(value)
+        if number is not None:
+            found.add(number)
+    return found
+
+
+def _steps_have_c_rate(steps: Any) -> bool:
+    if steps is None or getattr(steps, "empty", True):
+        return False
+    return {"cycle_num", "step_type", "c_rate"} <= set(steps.columns)
+
+
+def _direction_has_finite_rate(steps: Any, direction: str) -> bool:
+    rows = steps.loc[steps["step_type"] == direction, "c_rate"]
+    for value in rows:
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(number):
+            return True
+    return False
+
+
+def _warn(message: str) -> None:
+    warnings.warn(message, UserWarning, stacklevel=3)
+
+
+def _rate_cycles(
+    steps: Any,
+    charge_rate: float | str | None,
+    discharge_rate: float | str | None,
+    rate_tolerance: float,
+    label: str,
+    *,
+    warn: bool,
+) -> set[int] | None:
+    """Matching cycles, or ``None`` when no rate predicate is set."""
+
+    targets = []
+    if charge_rate is not None:
+        targets.append(("charge", charge_rate))
+    if discharge_rate is not None:
+        targets.append(("discharge", discharge_rate))
+    if not targets:
+        return None
+    if not _steps_have_c_rate(steps):
+        if warn:
+            _warn(f"RPT rate match on {label} has no step c_rate; that rate matches no cycle.")
+        return set()
+    if not any(_direction_has_finite_rate(steps, direction) for direction, _target in targets):
+        if warn:
+            _warn(f"RPT rate match on {label} has no finite step c_rate; that rate matches no cycle.")
+        return set()
+    from cellpy.utils.rate_match import match_rate_cycles
+
+    matched: set[int] | None = None
+    for direction, target in targets:
+        cycles = set(
+            match_rate_cycles(
+                steps,
+                target,
+                rate_tolerance=rate_tolerance,
+                direction=direction,
+            )
+        )
+        matched = cycles if matched is None else matched & cycles
+    return matched
+
+
+def _setpoint_cycles(
+    summary: Any,
+    column: str,
+    value: float,
+    delta: float,
+    label: str,
+    *,
+    warn: bool,
+) -> set[int]:
+    from cellpy.filters.summary import filter_summary
+
+    frame = summary if summary is not None else pd.DataFrame()
+    spec = {"value": value, "delta": delta, "closed": "both"}
+    if column not in getattr(frame, "columns", []):
+        filter_summary(frame, temperature=spec, temperature_columns=column)
+    series = frame[column]
+    if len(series) == 0 or bool(series.isna().all()):
+        if warn:
+            _warn(f"RPT column {column!r} on {label} is empty; that setpoint matches no cycle.")
+        return set()
+    filtered = filter_summary(frame, temperature=spec, temperature_columns=column)
+    cycle_column = _summary_headers().cycle_index
+    if cycle_column not in filtered.columns:
+        raise KeyError(
+            f"filter_summary: missing column(s) [{cycle_column!r}] "
+            f"(available: {list(filtered.columns)[:8]}...)."
+        )
+    return _id_set(filtered, cycle_column)
+
+
+@dataclass(frozen=True)
+class _MatchSpec:
+    charge_rate: float | str | None
+    discharge_rate: float | str | None
+    rate_tolerance: float
+    temperature: float | None
+    temperature_delta: float
+    bands: tuple[RptBand, ...]
+
+
+def _match_frame(steps: Any, summary: Any, spec: _MatchSpec, label: str, *, warn: bool) -> set[int]:
+    """Cycles in one test (or in a cell with no ``test_id``) that match."""
+
+    selected: set[int] | None = None
+
+    def restrict(cycles: set[int]) -> None:
+        nonlocal selected
+        selected = cycles if selected is None else selected & cycles
+
+    rates = _rate_cycles(
+        steps,
+        spec.charge_rate,
+        spec.discharge_rate,
+        spec.rate_tolerance,
+        label,
+        warn=warn,
+    )
+    if rates is not None:
+        restrict(rates)
+    if spec.temperature is not None:
+        column = _summary_headers().temperature_mean
+        restrict(
+            _setpoint_cycles(
+                summary,
+                column,
+                float(spec.temperature),
+                float(spec.temperature_delta),
+                label,
+                warn=warn,
+            )
+        )
+    for band in spec.bands:
+        restrict(_setpoint_cycles(summary, band.column, band.value, band.delta, label, warn=warn))
+    if selected is None:
+        cycle_column = _summary_headers().cycle_index
+        selected = _id_set(summary, cycle_column) or _id_set(steps, "cycle_num")
+    return selected
+
+
+def _row_keys(frame: Any, test_column: str, cycle_column: str) -> list[tuple[int | None, int | None]]:
+    """``(test_id, cycle)`` per row. A value that is not a whole number is ``None``."""
+
+    if frame is None or getattr(frame, "empty", True) or test_column not in frame.columns:
+        return []
+    cycles = frame[cycle_column] if cycle_column in frame.columns else None
+    keys: list[tuple[int | None, int | None]] = []
+    for index, test in enumerate(frame[test_column]):
+        cycle = _whole_number(cycles.iloc[index]) if cycles is not None else None
+        keys.append((_whole_number(test), cycle))
+    return keys
+
+
+def _owners(keys: list[tuple[int | None, int | None]], cycle: int) -> set[int]:
+    return {test_id for test_id, found in keys if found == cycle and test_id is not None}
+
+
+def _cycles_of(keys: list[tuple[int | None, int | None]], test_ids: set[int]) -> set[int]:
+    return {cycle for test_id, cycle in keys if test_id in test_ids and cycle is not None}
+
+
+def _exclusive_cycles(keys: list[tuple[int | None, int | None]], test_ids: set[int]) -> set[int]:
+    """Cycles whose test ids on this frame all sit inside ``test_ids``."""
+
+    found = set()
+    for cycle in _cycles_of(keys, test_ids):
+        if _owners(keys, cycle) <= test_ids:
+            found.add(cycle)
+    return found
+
+
+def _uf_add(parent: dict[tuple[str, int], tuple[str, int]], key: tuple[str, int]) -> None:
+    parent.setdefault(key, key)
+
+
+def _uf_find(parent: dict[tuple[str, int], tuple[str, int]], key: tuple[str, int]) -> tuple[str, int]:
+    while parent[key] != key:
+        parent[key] = parent[parent[key]]
+        key = parent[key]
+    return key
+
+
+def _uf_union(parent: dict[tuple[str, int], tuple[str, int]], left: tuple[str, int], right: tuple[str, int]) -> None:
+    _uf_add(parent, left)
+    _uf_add(parent, right)
+    left_root = _uf_find(parent, left)
+    right_root = _uf_find(parent, right)
+    if left_root != right_root:
+        parent[right_root] = left_root
+
+
+def _union_id_aliases(
+    parent: dict[tuple[str, int], tuple[str, int]],
+    step_keys: list[tuple[int | None, int | None]],
+    summary_keys: list[tuple[int | None, int | None]],
+) -> None:
+    """Link unequal ids when each cycle has one id per frame and the map is one-to-one."""
+
+    cycles = {cycle for _test_id, cycle in step_keys if cycle is not None}
+    cycles &= {cycle for _test_id, cycle in summary_keys if cycle is not None}
+    pairs: set[tuple[int, int]] = set()
+    for cycle in cycles:
+        step_owners = _owners(step_keys, cycle)
+        summary_owners = _owners(summary_keys, cycle)
+        if len(step_owners) == 1 and len(summary_owners) == 1:
+            pairs.add((next(iter(step_owners)), next(iter(summary_owners))))
+    step_to_summary: dict[int, set[int]] = {}
+    summary_to_step: dict[int, set[int]] = {}
+    for step_id, summary_id in pairs:
+        step_to_summary.setdefault(step_id, set()).add(summary_id)
+        summary_to_step.setdefault(summary_id, set()).add(step_id)
+    for step_id, summary_id in pairs:
+        one_summary = len(step_to_summary[step_id]) == 1
+        one_step = len(summary_to_step[summary_id]) == 1
+        if one_summary and one_step:
+            _uf_union(parent, ("steps", step_id), ("summary", summary_id))
+
+
+def _link_test_ids(
+    step_keys: list[tuple[int | None, int | None]],
+    summary_keys: list[tuple[int | None, int | None]],
+) -> dict[tuple[str, int], tuple[str, int]]:
+    parent: dict[tuple[str, int], tuple[str, int]] = {}
+    step_ids = {test_id for test_id, _cycle in step_keys if test_id is not None}
+    summary_ids = {test_id for test_id, _cycle in summary_keys if test_id is not None}
+    for test_id in step_ids:
+        _uf_add(parent, ("steps", test_id))
+    for test_id in summary_ids:
+        _uf_add(parent, ("summary", test_id))
+    for test_id in step_ids & summary_ids:
+        _uf_union(parent, ("steps", test_id), ("summary", test_id))
+    if step_keys and summary_keys:
+        _union_id_aliases(parent, step_keys, summary_keys)
+    return parent
+
+
+def _components(
+    parent: dict[tuple[str, int], tuple[str, int]],
+    step_keys: list[tuple[int | None, int | None]],
+    summary_keys: list[tuple[int | None, int | None]],
+) -> list[dict[str, set[int]]]:
+    grouped: dict[tuple[str, int], dict[str, set[int]]] = {}
+    for key in parent:
+        root = _uf_find(parent, key)
+        bucket = grouped.setdefault(root, {"steps": set(), "summary": set()})
+        side, test_id = key
+        bucket[side].add(test_id)
+
+    def sort_key(bucket: dict[str, set[int]]) -> tuple[int, int]:
+        cycles = _cycles_of(step_keys, bucket["steps"]) | _cycles_of(summary_keys, bucket["summary"])
+        first = min(cycles) if cycles else 10**12
+        ids = bucket["summary"] or bucket["steps"]
+        return (first, min(ids) if ids else 0)
+
+    return sorted(grouped.values(), key=sort_key)
+
+
+def _positions_for_ids(
+    frame: Any,
+    test_column: str,
+    cycle_column: str,
+    test_ids: set[int],
+    other_keys: list[tuple[int | None, int | None]],
+    other_ids: set[int],
+    claimed: set[tuple[int | None, int]],
+) -> list[int]:
+    """Rows of these test ids, leaving out pairs another test already kept."""
+
+    if frame is None or not test_ids or test_column not in getattr(frame, "columns", []):
+        return []
+    cycles = frame[cycle_column] if cycle_column in frame.columns else None
+    positions: list[int] = []
+    for index, test in enumerate(frame[test_column]):
+        test_id = _whole_number(test)
+        if test_id not in test_ids:
+            continue
+        cycle = _whole_number(cycles.iloc[index]) if cycles is not None else None
+        if cycle is not None and (test_id, cycle) in claimed:
+            continue
+        if cycle is None or not other_ids:
+            positions.append(index)
+            continue
+        owners = _owners(other_keys, cycle)
+        if not owners or owners & other_ids:
+            positions.append(index)
+    return positions
+
+
+def _has_real_ids(frame: Any, column: str) -> bool:
+    """True when ``column`` holds at least one whole-number test id."""
+
+    if frame is None or getattr(frame, "empty", True) or column not in getattr(frame, "columns", []):
+        return False
+    return any(_whole_number(value) is not None for value in frame[column])
+
+
+def _owner_span(keys: list[tuple[int | None, int | None]], cycles: set[int]) -> set[int]:
+    found: set[int] = set()
+    for cycle in cycles:
+        found |= _owners(keys, cycle)
+    return found
+
+
+def _positions_for_cycles(frame: Any, test_column: str, cycle_column: str, cycles: set[int]) -> list[int]:
+    """Rows of ``cycles`` when the frame has no real test id, or exactly one."""
+
+    if frame is None or not cycles or cycle_column not in getattr(frame, "columns", []):
+        return []
+    allowed = set(cycles)
+    if _has_real_ids(frame, test_column):
+        keys = _row_keys(frame, test_column, cycle_column)
+        allowed = {cycle for cycle in cycles if len(_owners(keys, cycle)) == 1}
+    positions: list[int] = []
+    for index, value in enumerate(frame[cycle_column]):
+        if _whole_number(value) in allowed:
+            positions.append(index)
+    return positions
+
+
+def _claim_pairs(
+    frame: Any,
+    test_column: str,
+    cycle_column: str,
+    positions: list[int],
+) -> set[tuple[int | None, int]]:
+    """``(test_id, cycle)`` for kept rows. A frame with no test id uses ``None``."""
+
+    if frame is None or not positions or cycle_column not in getattr(frame, "columns", []):
+        return set()
+    has_test = test_column in frame.columns
+    found: set[tuple[int | None, int]] = set()
+    for index in positions:
+        cycle = _whole_number(frame[cycle_column].iloc[index])
+        if cycle is None:
+            continue
+        test_id = _whole_number(frame[test_column].iloc[index]) if has_test else None
+        found.add((test_id, cycle))
+    return found
+
+
+def _without_claimed(
+    frame: Any,
+    test_column: str,
+    cycle_column: str,
+    positions: list[int],
+    claimed: set[tuple[int | None, int]],
+) -> list[int]:
+    if frame is None or not claimed:
+        return positions
+    has_test = test_column in getattr(frame, "columns", [])
+    kept: list[int] = []
+    for index in positions:
+        cycle = _whole_number(frame[cycle_column].iloc[index]) if cycle_column in frame.columns else None
+        test_id = _whole_number(frame[test_column].iloc[index]) if has_test else None
+        if cycle is not None and (test_id, cycle) in claimed:
+            continue
+        kept.append(index)
+    return kept
+
+
+def _kept_cycles(frame: Any, cycle_column: str, positions: list[int]) -> set[int]:
+    if frame is None or not positions or cycle_column not in getattr(frame, "columns", []):
+        return set()
+    found = set()
+    for index in positions:
+        number = _whole_number(frame[cycle_column].iloc[index])
+        if number is not None:
+            found.add(number)
+    return found
+
+
+def _take_rows(frame: Any, positions: list[int]) -> Any:
+    if frame is None:
+        return None
+    return frame.iloc[positions]
+
+
+def _component_test_id(bucket: dict[str, set[int]]) -> int | None:
+    if bucket["summary"]:
+        return min(bucket["summary"])
+    if bucket["steps"]:
+        return min(bucket["steps"])
+    return None
+
+
+def _bucket_rows(
+    steps: Any,
+    summary: Any,
+    step_keys: list[tuple[int | None, int | None]],
+    summary_keys: list[tuple[int | None, int | None]],
+    bucket: dict[str, set[int]],
+    claimed_steps: set[tuple[int | None, int]],
+    claimed_summary: set[tuple[int | None, int]],
+) -> tuple[list[int], list[int]]:
+    """Row positions for one test. Kept pairs are recorded so they are not copied."""
+
+    summary_cycle = _summary_headers().cycle_index
+    summary_test = _summary_headers().test_id
+    if bucket["steps"]:
+        step_positions = _positions_for_ids(
+            steps,
+            "test_id",
+            "cycle_num",
+            bucket["steps"],
+            summary_keys,
+            bucket["summary"],
+            claimed_steps,
+        )
+    else:
+        fill = _exclusive_cycles(summary_keys, bucket["summary"])
+        owned = {cycle for cycle in fill if _owners(step_keys, cycle)}
+        # Several step tests share this summary id. They keep their own
+        # cycles. Cycles with no step rows, or only a missing step id, stay
+        # here so the checkup is not dropped.
+        if len(_owner_span(step_keys, owned)) > 1:
+            fill = fill - owned
+        step_positions = _positions_for_cycles(steps, "test_id", "cycle_num", fill)
+        step_positions = _without_claimed(steps, "test_id", "cycle_num", step_positions, claimed_steps)
+    claimed_steps.update(_claim_pairs(steps, "test_id", "cycle_num", step_positions))
+    if bucket["summary"]:
+        summary_positions = _positions_for_ids(
+            summary,
+            summary_test,
+            summary_cycle,
+            bucket["summary"],
+            step_keys,
+            bucket["steps"],
+            claimed_summary,
+        )
+        if not bucket["steps"] and len(_owner_span(step_keys, owned)) > 1:
+            summary_positions = [
+                index
+                for index in summary_positions
+                if _whole_number(summary[summary_cycle].iloc[index]) in fill
+            ]
+    else:
+        fill = _exclusive_cycles(step_keys, bucket["steps"])
+        summary_positions = _positions_for_cycles(summary, summary_test, summary_cycle, fill)
+        summary_positions = _without_claimed(summary, summary_test, summary_cycle, summary_positions, claimed_summary)
+    claimed_summary.update(_claim_pairs(summary, summary_test, summary_cycle, summary_positions))
+    return step_positions, summary_positions
+
+
+def _null_positions(frame: Any, column: str) -> list[int]:
+    """Rows whose test id is missing, when the column also has real ids."""
+
+    if not _has_real_ids(frame, column):
+        return []
+    return [index for index, value in enumerate(frame[column]) if _whole_number(value) is None]
+
+
+def _iter_tests(steps: Any, summary: Any):
+    """Yield ``(test_id, steps, summary)``. One yield when neither frame has a real id.
+
+    The same id on both frames is one test. Different ids are one test when
+    each cycle has a single id per frame and those ids pair one-to-one, so
+    step id ``0`` still meets summary id ``1``. A summary id does not absorb
+    several step tests. A column that is entirely missing is one test. Rows
+    with a missing id beside real ids are their own test. A cycle number
+    that belongs to two tests is not copied from a frame that has no
+    ``test_id``.
+    """
+
+    headers = _summary_headers()
+    summary_column = headers.test_id
+    has_summary = _has_real_ids(summary, summary_column)
+    has_steps = _has_real_ids(steps, "test_id")
+    if not has_summary and not has_steps:
+        yield None, steps, summary
+        return
+    step_keys = _row_keys(steps, "test_id", "cycle_num") if has_steps else []
+    summary_keys = _row_keys(summary, summary_column, headers.cycle_index) if has_summary else []
+    parent = _link_test_ids(step_keys, summary_keys)
+    claimed_steps: set[tuple[int | None, int]] = set()
+    claimed_summary: set[tuple[int | None, int]] = set()
+    prepared = []
+    summary_first = sorted(_components(parent, step_keys, summary_keys), key=lambda bucket: not bucket["summary"])
+    for bucket in summary_first:
+        step_positions, summary_positions = _bucket_rows(
+            steps,
+            summary,
+            step_keys,
+            summary_keys,
+            bucket,
+            claimed_steps,
+            claimed_summary,
+        )
+        if not step_positions and not summary_positions:
+            continue
+        cycles = _kept_cycles(steps, "cycle_num", step_positions)
+        cycles |= _kept_cycles(summary, headers.cycle_index, summary_positions)
+        test_id = _component_test_id(bucket)
+        sort_id = test_id if test_id is not None else 10**9
+        first = min(cycles) if cycles else 10**12
+        prepared.append((first, sort_id, test_id, step_positions, summary_positions))
+    step_nulls = _null_positions(steps, "test_id")
+    summary_nulls = _null_positions(summary, summary_column)
+    if step_nulls or summary_nulls:
+        null_cycles = _kept_cycles(steps, "cycle_num", step_nulls)
+        null_cycles |= _kept_cycles(summary, headers.cycle_index, summary_nulls)
+        if not has_summary:
+            summary_nulls = _positions_for_cycles(summary, summary_column, headers.cycle_index, null_cycles)
+        if not has_steps:
+            step_nulls = _positions_for_cycles(steps, "test_id", "cycle_num", null_cycles)
+        first = min(null_cycles) if null_cycles else 10**12
+        prepared.append((first, 10**9, None, step_nulls, summary_nulls))
+    prepared.sort(key=lambda item: (item[0], item[1]))
+    for _first, _sort_id, test_id, step_positions, summary_positions in prepared:
+        yield test_id, _take_rows(steps, step_positions), _take_rows(summary, summary_positions)
+
+
+def find_slow_cycles(
+    cell: Any,
+    *,
+    charge_rate: float | str | None = None,
+    discharge_rate: float | str | None = None,
+    rate_tolerance: float = RPT_RATE_TOLERANCE,
+    temperature: float | None = None,
+    temperature_delta: float = 1.0,
+    bands: Sequence[RptBand | Mapping[str, Any]] = (),
+) -> list[int]:
+    """Every cycle that matches, ascending. No grouping.
+
+    A set charge rate and a set discharge rate are intersected. Each call
+    uses the step table's peak ``c_rate`` (``match_rate_cycles``), not the
+    summary's first-step rate. Predicates run per test. The same id on both
+    frames is one test; different ids still pair when each cycle has one id
+    per frame and that map is one-to-one. A cycle number shared by two tests
+    is not read from a frame that lacks ``test_id``, so one test's peak or
+    setpoint cannot accept or reject the other. Temperature and bands are
+    inclusive summary setpoints. A missing predicate column raises
+    ``KeyError``. No step ``c_rate``, or a column that is all missing, warns
+    and that predicate matches nothing.
+    """
+
+    label = _cell_label(cell)
+    steps, summary = _cell_frames(cell)
+    spec = _MatchSpec(
+        charge_rate=charge_rate,
+        discharge_rate=discharge_rate,
+        rate_tolerance=rate_tolerance,
+        temperature=temperature,
+        temperature_delta=temperature_delta,
+        bands=tuple(_coerce_band(band) for band in bands),
+    )
+    # Warn or raise against the whole cell once. Per-test slices stay quiet.
+    _match_frame(steps, summary, spec, label, warn=True)
+    found: set[int] = set()
+    for _test_id, step_rows, summary_rows in _iter_tests(steps, summary):
+        found |= _match_frame(step_rows, summary_rows, spec, label, warn=False)
+    return sorted(found)
+
+
+def _runs(cycles: list[int], *, max_gap: int, isolate: bool) -> list[list[int]]:
+    if isolate:
+        return [[cycle] for cycle in cycles]
+    if not cycles:
+        return []
+    grouped = [[cycles[0]]]
+    for previous, current in zip(cycles, cycles[1:]):
+        if current - previous > max_gap + 1:
+            grouped.append([current])
+        else:
+            grouped[-1].append(current)
+    return grouped
+
+
+def _as_recipes(rpt: Any) -> list[ReferencePerformanceTest]:
+    if isinstance(rpt, str):
+        return [resolve_rpt(rpt)]
+    if isinstance(rpt, ReferencePerformanceTest):
+        return [rpt]
+    if isinstance(rpt, Sequence) and not isinstance(rpt, (str, bytes)):
+        recipes: list[ReferencePerformanceTest] = []
+        for item in rpt:
+            if isinstance(item, str):
+                recipes.append(resolve_rpt(item))
+            elif isinstance(item, ReferencePerformanceTest):
+                recipes.append(item)
+            else:
+                raise TypeError("rpt must be a name or a ReferencePerformanceTest, " f"got {type(item).__name__}")
+        return recipes
+    raise TypeError("rpt must be a name or a ReferencePerformanceTest, " f"got {type(rpt).__name__}")
+
+
+def _role_spec(recipe: ReferencePerformanceTest, role: RptRole) -> _MatchSpec:
+    return _MatchSpec(
+        charge_rate=role.charge_rate,
+        discharge_rate=role.discharge_rate,
+        rate_tolerance=recipe.rate_tolerance if role.rate_tolerance is None else role.rate_tolerance,
+        temperature=recipe.temperature if role.temperature is None else role.temperature,
+        temperature_delta=recipe.temperature_delta if role.temperature_delta is None else role.temperature_delta,
+        bands=role.bands,
+    )
+
+
+def _warn_missing_rates(steps: Any, specs: list[tuple[RptRole, _MatchSpec]], label: str) -> None:
+    """Warn once per role whose requested directions have no finite step rate.
+
+    A missing ``c_rate`` column is one warning for the whole table. A later
+    role is not skipped because an earlier role found a finite rate.
+    """
+
+    rated = [(role, spec) for role, spec in specs if spec.charge_rate is not None or spec.discharge_rate is not None]
+    if not rated:
+        return
+    if not _steps_have_c_rate(steps):
+        _warn(f"RPT rate match on {label} has no step c_rate; that rate matches no cycle.")
+        return
+    for role, spec in rated:
+        directions = []
+        if spec.charge_rate is not None:
+            directions.append("charge")
+        if spec.discharge_rate is not None:
+            directions.append("discharge")
+        if any(_direction_has_finite_rate(steps, direction) for direction in directions):
+            continue
+        _warn(
+            f"RPT rate match on {label} has no finite step c_rate "
+            f"for role {role.name!r}; that rate matches no cycle."
+        )
+
+
+def _blocks_for(cell: Any, recipe: ReferencePerformanceTest) -> list[RptBlock]:
+    label = _cell_label(cell)
+    steps, summary = _cell_frames(cell)
+    specs = [(role, _role_spec(recipe, role)) for role in recipe.roles]
+    # Raise or warn once on the whole cell. Matching below is per test,
+    # so this pass only looks for a missing column or a dead rate table.
+    _warn_missing_rates(steps, specs, label)
+    columns_checked: set[str] = set()
+    temperature_column = _summary_headers().temperature_mean
+    for _role, spec in specs:
+        if spec.temperature is not None and temperature_column not in columns_checked:
+            _setpoint_cycles(
+                summary,
+                temperature_column,
+                float(spec.temperature),
+                float(spec.temperature_delta),
+                label,
+                warn=True,
+            )
+            columns_checked.add(temperature_column)
+        for band in spec.bands:
+            if band.column in columns_checked:
+                continue
+            _setpoint_cycles(summary, band.column, band.value, band.delta, label, warn=True)
+            columns_checked.add(band.column)
+    blocks: list[RptBlock] = []
+    for test_id, step_rows, summary_rows in _iter_tests(steps, summary):
+        role_cycles = {
+            role.name: _match_frame(step_rows, summary_rows, spec, label, warn=False) for role, spec in specs
+        }
+        candidates = sorted(set().union(*role_cycles.values())) if role_cycles else []
+        block_id = 0
+        for run in _runs(candidates, max_gap=recipe.max_gap, isolate=recipe.isolate_cycles):
+            run_set = set(run)
+            if any(role.required and not (role_cycles[role.name] & run_set) for role in recipe.roles):
+                continue
+            chosen: dict[str, int] = {}
+            for role in recipe.roles:
+                hits = [cycle for cycle in run if cycle in role_cycles[role.name]]
+                if hits:
+                    chosen[role.name] = hits[-1]
+            block_id += 1
+            blocks.append(
+                RptBlock(
+                    block_id=block_id,
+                    test_id=test_id,
+                    cycles=tuple(run),
+                    roles=chosen,
+                    rpt_name=recipe.name,
+                    rpt_version=recipe.version,
+                )
+            )
+    if not blocks:
+        _warn(f"RPT {recipe.name!r} matched no blocks on {_cell_label(cell)}.")
+    return blocks
+
+
+def find_rpt_blocks(
+    cell: Any,
+    rpt: str | ReferencePerformanceTest | Sequence[str | ReferencePerformanceTest],
+) -> list[RptBlock]:
+    """One block per RPT event. A sequence of recipes is OR.
+
+    Back-to-back checkups with no non-matching cycle between them are one
+    block (``max_gap=0``). The chosen cycle of each role is the last match
+    in that block. ``isolate_cycles=True`` splits a one-role recipe into one
+    block per cycle. A block never crosses ``test_id``. An empty match warns
+    and returns ``[]``.
+    """
+
+    recipes = _as_recipes(rpt)
+    if not recipes:
+        _warn(f"RPT matched no blocks on {_cell_label(cell)}.")
+        return []
+    blocks: list[RptBlock] = []
+    for recipe in recipes:
+        blocks.extend(_blocks_for(cell, recipe))
+    return blocks
+
+
 __all__ = [
     "BUILTIN_RPT_NAME",
     "RPT_RATE_TOLERANCE",
     "ReferencePerformanceTest",
     "RptBand",
+    "RptBlock",
     "RptRole",
     "build_catalog",
     "catalog",
+    "find_rpt_blocks",
+    "find_slow_cycles",
     "resolve_rpt",
 ]

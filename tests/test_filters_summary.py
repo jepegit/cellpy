@@ -106,6 +106,37 @@ def test_unknown_filter_name_raises_valueerror() -> None:
         filter_summary(df, capacity=(0, 100))
 
 
+def test_delta_zero_keeps_exact_equality() -> None:
+    df = _summary([(1, 0.5, 0.5), (2, 0.5001, 0.5001)])
+    out = filter_summary(df, rate={"value": 0.5, "delta": 0})
+    assert list(out["cycle_index"]) == [1]
+
+
+def test_closed_both_includes_the_lower_endpoint() -> None:
+    df = _summary([(1, 0.4, 0.4), (2, 0.5, 0.5), (3, 0.6, 0.6)])
+    default = filter_summary(df, rate={"value": 0.5, "delta": 0.1})
+    inclusive = filter_summary(df, rate={"value": 0.5, "delta": 0.1, "closed": "both"})
+    assert list(default["cycle_index"]) == [2, 3]
+    assert list(inclusive["cycle_index"]) == [1, 2, 3]
+
+
+def test_unknown_closed_raises() -> None:
+    df = _summary([(1, 0.5, 0.5)])
+    with pytest.raises(ValueError, match="closed"):
+        filter_summary(df, rate={"value": 0.5, "delta": 0.1, "closed": "left"})
+
+
+def test_temperature_uses_temperature_mean_and_includes_endpoints() -> None:
+    df = pd.DataFrame(
+        {
+            "cycle_index": [1, 2, 3, 4],
+            "temperature_mean": [24.0, 25.0, 26.0, 27.0],
+        }
+    )
+    out = filter_summary(df, temperature={"value": 25, "delta": 1, "closed": "both"})
+    assert list(out["cycle_index"]) == [1, 2, 3]
+
+
 def test_bad_range_lower_ge_upper_raises_valueerror() -> None:
     df = _summary([(1, 0.5, 0.5)])
     with pytest.raises(ValueError, match="lower bound"):
