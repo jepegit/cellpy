@@ -3,7 +3,8 @@
 A recipe is a frozen document. BatBase stores it and passes it back.
 Rates are absolute C, the same sign as step ``c_rate``. ``find_slow_cycles``
 and ``find_rpt_blocks`` read the step table and the summary. ``rpt_values``
-reads one summary row per block. The recipe is not written onto the cell.
+reads one summary row per block. ``plot_rpt`` marks those cycles on a
+capacity-versus-cycle summary. The recipe is not written onto the cell.
 
 The decision record is ``.issueflows/04-designs-and-guides/rpt-selection.md``.
 """
@@ -1625,6 +1626,98 @@ def rpt_values(
     return pd.DataFrame(rows, columns=columns)
 
 
+def _summary_lines(summary: pd.DataFrame):
+    """One frame per test, in id order. A missing id column is one frame."""
+
+    headers = _summary_headers()
+    test_column = headers.test_id
+    if not _has_real_ids(summary, test_column):
+        yield summary
+        return
+    ids = summary[test_column].map(_whole_number)
+    ordered = sorted(set(ids), key=lambda value: (value is None, value if value is not None else 0))
+    for test_id in ordered:
+        yield summary.loc[ids == test_id]
+
+
+def _block_label(block: RptBlock, test_ids: set[int | None]) -> str:
+    if len(test_ids) > 1 and block.test_id is not None:
+        return f"{block.test_id}.{block.block_id}"
+    return str(block.block_id)
+
+
+def plot_rpt(cell: Any, rpt: Any, *, y: str | None = None, ax: Any = None) -> Any:
+    """Mark matched RPT cycles on capacity versus cycle.
+
+    With no ``ax``, draws the summary capacity line and the marks. Pass
+    ``ax`` to mark a summary figure that already exists; that line is left
+    as the caller drew it. ``y`` selects the summary column (default
+    discharge capacity). Each member cycle is marked. The annotation is
+    the block id, or ``test.block`` when more than one test is on the
+    figure. An empty match warns and, when this function created the
+    axes, still draws the capacity line.
+
+    Matplotlib is imported here. Install ``cellpy[plotting-mpl]`` when it
+    is missing. This does not draw raw voltage curves.
+    """
+
+    headers = _summary_headers()
+    summary = _summary_frame(cell)
+    y_column = headers.discharge_capacity if y is None else y
+    cycle_column = headers.cycle_index
+    if cycle_column not in summary.columns:
+        raise KeyError(f"summary has no {cycle_column!r} column")
+    if y_column not in summary.columns:
+        raise KeyError(f"summary has no {y_column!r} column")
+    from cellpy.plotting.backends.mpl import require_matplotlib
+
+    require_matplotlib("plot_rpt")
+    import matplotlib.pyplot as plt
+
+    matches = _matched_blocks(cell, rpt)
+    created = ax is None
+    if created:
+        _figure, ax = plt.subplots()
+    marked_x: list[int] = []
+    marked_y: list[Any] = []
+    labels: list[tuple[int, Any, str]] = []
+    test_ids = {match.block.test_id for match in matches}
+    if created:
+        for frame in _summary_lines(summary):
+            ordered = frame.sort_values(cycle_column)
+            ax.plot(ordered[cycle_column], ordered[y_column], color="0.45", marker="o", linestyle="-")
+        ax.set_xlabel(cycle_column)
+        ax.set_ylabel(y_column)
+        names: list[str] = []
+        for match in matches:
+            if match.block.rpt_name not in names:
+                names.append(match.block.rpt_name)
+        if names:
+            ax.set_title(", ".join(names))
+    for match in matches:
+        block = match.block
+        xs: list[int] = []
+        ys: list[Any] = []
+        for cycle in block.cycles:
+            rows = _rows_for_member(summary, cycle, block.test_id)
+            if rows.empty:
+                continue
+            xs.append(cycle)
+            ys.append(rows.iloc[-1][y_column])
+        if not xs:
+            continue
+        marked_x.extend(xs)
+        marked_y.extend(ys)
+        labels.append((xs[-1], ys[-1], _block_label(block, test_ids)))
+    if marked_x:
+        ax.scatter(marked_x, marked_y, zorder=3, label="RPT", color="tab:orange")
+        for x_value, y_value, text in labels:
+            ax.annotate(text, (x_value, y_value), textcoords="offset points", xytext=(4, 4))
+        if created:
+            ax.legend()
+    return ax.figure
+
+
 __all__ = [
     "BUILTIN_RPT_NAME",
     "RPT_RATE_TOLERANCE",
@@ -1636,6 +1729,7 @@ __all__ = [
     "catalog",
     "find_rpt_blocks",
     "find_slow_cycles",
+    "plot_rpt",
     "resolve_rpt",
     "rpt_values",
 ]

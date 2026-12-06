@@ -249,6 +249,18 @@ summary value on that cycle. A missing summary column warns once and is
 missing values; other columns are still filled. `test_id` is present when
 the summary has it.
 
+## Summary plot
+
+`plot_rpt(cell, rpt)` draws summary capacity against cycle index and marks
+every member cycle of each block. The annotation is the block id, or
+`test.block` when more than one test is on the figure. Pass `ax` to mark
+a summary figure that already exists; the capacity line is not redrawn.
+`y` selects another summary column. Matplotlib is imported only when the
+function runs (`cellpy[plotting-mpl]`). An empty match warns and, when
+the function created the axes, still draws the capacity line with no
+marks. Raw voltage curves stay on `get_cap`. `summary_plot` and
+`Batch.plot` are unchanged.
+
 ## Not in v1
 
 - Storing the recipe from inside cellpy, or reading a protocol id off
@@ -258,4 +270,3 @@ the summary has it.
 - Signed C-rates, a voltage window on the builtin, step-type roles, or
   aggregates other than "last cycle in the role".
 - Moving the matcher into cellpy-core.
-- Summary-plot labels for RPT blocks (optional follow-up).

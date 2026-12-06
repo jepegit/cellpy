@@ -346,13 +346,17 @@ absolute C. The recipe is an argument; `fetch_meta` does not load it.
 `get_summary` stays deprecated.
 
 ```python
-from cellpy.utils.rpt import find_slow_cycles, rpt_values
+from cellpy.utils.rpt import find_slow_cycles, plot_rpt, rpt_values
 
 slow = find_slow_cycles(c, discharge_rate="c20", temperature=25)
 curves = c.get_cap(rpt="c20_25c")          # roles with curves=True
 summary = c.get_cycle_summary(rpt="c20_25c")  # member rows, labelled
 wide = rpt_values(c, "c20_25c")            # one row per checkup
+fig = plot_rpt(c, "c20_25c")               # capacity vs cycle, blocks marked
 ```
+
+`plot_rpt` needs `cellpy[plotting-mpl]`. Pass `ax` to mark a summary
+figure that already exists. It does not draw raw voltage curves.
 
 `rpt=` together with `cycle` or `cycles` raises `ValueError`. No `rpt`
 argument keeps today's behaviour. `get_cycle_summary()` with no arguments
