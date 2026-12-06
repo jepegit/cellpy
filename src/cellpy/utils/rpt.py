@@ -1463,11 +1463,17 @@ def _summary_frame(cell: Any) -> pd.DataFrame:
 
 
 def _rows_for_member(frame: pd.DataFrame, cycle: int, test_id: int | None) -> pd.DataFrame:
+    """Summary rows for one member cycle.
+
+    A ``test_id`` column with no whole-number id is ignored, matching the
+    block builder: the block may still carry the step-table id.
+    """
+
     headers = _summary_headers()
     cycles = frame[headers.cycle_index].map(_whole_number)
     mask = cycles == cycle
     test_column = headers.test_id
-    if test_column in frame.columns:
+    if _has_real_ids(frame, test_column):
         ids = frame[test_column].map(_whole_number)
         if test_id is None:
             mask = mask & ids.isna()

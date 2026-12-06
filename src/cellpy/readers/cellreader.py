@@ -4130,8 +4130,10 @@ class CellpyCell:
                 and passes them as ``cycles``. Pulse cycles stay out.
                 ``cycle`` / ``cycles`` together with ``rpt`` raises
                 ``ValueError``. No role with ``curves=True`` raises
-                ``ValueError``. An empty match warns and returns an empty
-                frame. Omit ``rpt`` to keep today's cycle selection.
+                ``ValueError``. An empty match warns and returns the same
+                shape as an empty cycle list (a frame, or a pair when
+                ``split`` is set). Omit ``rpt`` to keep today's cycle
+                selection.
             **kwargs: sent to ``get_ccap`` and ``get_dcap``. ``rpt`` is not
                 forwarded.
 
@@ -4164,6 +4166,10 @@ class CellpyCell:
 
             selected = _curve_cycles(self, rpt)
             if not selected:
+                # Same shape as capacity_curves.get_cap on an empty cycle
+                # list: a frame, or (None, None) when split asks for a pair.
+                if split and not (categorical_column or label_cycle_number):
+                    return None, None
                 return externals.pandas.DataFrame()
             cycle = None
             cycles = selected

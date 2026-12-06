@@ -1080,6 +1080,12 @@ def test_empty_rpt_returns_an_empty_frame():
         curves = CellpyCell.get_cap(cell, rpt=_builtin())
     assert curves.empty
     with pytest.warns(UserWarning, match="matched no blocks"):
+        capacity, voltage = CellpyCell.get_cap(cell, rpt=_builtin(), split=True)
+    assert capacity is None and voltage is None
+    with pytest.warns(UserWarning, match="matched no blocks"):
+        labelled_cycles = CellpyCell.get_cap(cell, rpt=_builtin(), split=True, label_cycle_number=True)
+    assert labelled_cycles.empty
+    with pytest.warns(UserWarning, match="matched no blocks"):
         wide = rpt_values(cell, _builtin())
     assert wide.empty
     assert "cycle_capacity" in wide.columns
@@ -1242,6 +1248,41 @@ def test_an_optional_role_that_misses_is_missing_on_the_wide_row():
     assert pd.isna(frame.loc[0, "cycle_pulse"])
     assert frame.loc[0, "capacity__discharge_capacity"] == 2.0
     assert pd.isna(frame.loc[0, "pulse__discharge_capacity"])
+
+
+def test_all_missing_summary_test_ids_still_return_values():
+    recipe = ReferencePerformanceTest.matching(
+        "slow",
+        discharge_rate=0.05,
+        temperature=None,
+        variables=("discharge_capacity",),
+    )
+    summary = pd.DataFrame(
+        {
+            "cycle_index": [5, 15],
+            "test_id": [float("nan"), float("nan")],
+            "discharge_capacity": [1.5, 1.4],
+        }
+    )
+    steps = pd.DataFrame(
+        [
+            (5, "discharge", 0.05, 1),
+            (5, "charge", 0.05, 1),
+            (15, "discharge", 0.05, 2),
+            (15, "charge", 0.05, 2),
+        ],
+        columns=["cycle_num", "step_type", "c_rate", "test_id"],
+    )
+    cell = SimpleNamespace(cell_name="nan-summary", data=SimpleNamespace(steps=steps, summary=summary))
+    assert [(block.test_id, block.cycles) for block in find_rpt_blocks(cell, recipe)] == [
+        (1, (5,)),
+        (2, (15,)),
+    ]
+    wide = rpt_values(cell, recipe)
+    assert list(wide["capacity__discharge_capacity"]) == [1.5, 1.4]
+    labelled = CellpyCell.get_cycle_summary(cell, rpt=recipe)
+    assert list(labelled["cycle_index"]) == [5, 15]
+    assert list(labelled["discharge_capacity"]) == [1.5, 1.4]
 
 
 def test_get_cycle_summary_without_rpt_copies_and_filters():

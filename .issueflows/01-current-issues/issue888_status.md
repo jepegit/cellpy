@@ -32,9 +32,10 @@
 ## Current state
 
 PR 3 is open. `get_cap(rpt=)` reads voltage curves for roles with
-`curves=True`. `get_cycle_summary` copies the summary and can label
-every member cycle. `rpt_values` is one row per block. The issue stays
-open (`Part of #888`).
+`curves=True`. An empty match keeps the usual `split` shape. A summary
+`test_id` column that is entirely missing does not drop the values.
+`get_cycle_summary` copies the summary and can label every member cycle.
+`rpt_values` is one row per block. The issue stays open (`Part of #888`).
 
 ## Remaining
 
