@@ -1,5 +1,74 @@
 # History
 
+## [2.2.1] - 2026-12-06
+
+<!-- changelog-ids: ce106ccda650 c0068f5ee70d 9ce2f4f00972 34df4a2e4ad2 87e6b6b89c9e f197f3c0c824 04357a3ec15f 1c0b706862f6 caacb2c87ced 0b0546b33278 57220cbde6fb -->
+
+- The benchmark compare no longer runs on pull requests. It runs on the Monday
+  scheduled suite and on a manual CI (scheduled) dispatch, still on
+  ubuntu-latest with uv against the committed v1.x baseline. Warn stays +20%
+  and fail stays +100%. A slowdown does not fail the pull request. (#1178)
+- Reopening a v9 `.cellpy` file restores `cellpy_units` from `meta.json`. A
+  summary built after reopen uses the units that were saved.
+  `cellpy.get(..., units={...})` still overrides the keys you pass, after the
+  restore. A file saved with the defaults reopens with the defaults.
+  `raw_units` is unchanged. HDF5 files do not store the mapping. (#1256)
+- `cellpy.get(cell_name=)` keeps that name on the cell. It replaces the name
+  taken from the filename and is what a later `get` of the saved file reports.
+  The keyword is not forwarded to the loader. Omitting it still uses the file
+  stem. `build_cellpy_file(..., cell_name=)` writes the same name. (#1255)
+- A versioned reference-performance recipe,
+  `cellpy.utils.rpt.ReferencePerformanceTest` (schema 1). Rates are absolute
+  C. Dict, JSON, and TOML round-trip, including an `[rpt]` section on
+  `CellpyConfig`. The builtin recipe is `c20_25c`. cellpy does not write the
+  recipe onto the cell; a caller (BatBase) stores the dict and passes it
+  back. (#888)
+- `find_slow_cycles` and `find_rpt_blocks` turn a schema-1 recipe into cycle
+  indexes and blocks. Summary setpoints are inclusive. Each test is matched
+  on its own, so the same cycle number in two tests is not one peak. An HPPC
+  peak still does not match `c20`. (#888)
+- `c.get_cap(rpt=)` returns voltage curves for roles that set `curves`.
+  `c.get_cycle_summary(rpt=)` copies the member rows and labels each one
+  (`rpt_name`, `rpt_version`, `rpt_block`, `rpt_role`). `rpt_values(c, rpt)`
+  returns one row per checkup. `get_summary` stays deprecated. A summary
+  whose `test_id` is entirely missing is selected by cycle. (#888)
+- `plot_rpt(cell, rpt)` draws summary capacity against cycle index and marks
+  every member cycle of each matched block. The annotation is the block id,
+  or `test.block` when more than one test is on the figure. Pass `ax` to mark
+  a figure that already exists, and `y` to choose another summary column
+  (default discharge capacity). Matplotlib is imported only when the function
+  runs (`cellpy[plotting-mpl]`). Raw voltage curves stay on `get_cap`.
+  `summary_plot` and `Batch.plot` are unchanged. (#888)
+- Opt-in SoC re-anchoring. `add_soc(reanchor=...)` resets the Ah balance at
+  deep discharges (`"deep_discharge"`), full charges (`"full_charge"`), chosen
+  `(test_id, cycle)` pairs, or the capacity cycle of each block of a reference
+  performance test (`ReferencePerformanceTest`, `"rpt"`, `"rpt:<name>"`), so a
+  long carried campaign no longer drifts. Knobs: `reanchor_fraction` (default
+  0.85), `reanchor_reference` (`"nominal"`, fade-aware `"previous"` /
+  `"rolling"`), `reanchor_window`, `reanchor_min_gap`, `reanchor_state`,
+  `reanchor_rpt_role`. The correction at each anchor is
+  `ah_balance_reanchor_offset`. `refresh_after("nominal_capacity")` keeps the
+  settings and rebuilds SoC after the C-rates. Default `reanchor=None` anchors
+  once and adds no new column. Bare cycle numbers are refused. (#1276)
+- `refresh_after` rebuilds SoC after `add_soc(anchor=<number>)`. The stored
+  label is `explicit:<repr(float)>` and is read back (a value that used to be
+  written with six digits, such as `10`, now reads `10.0`). `add_soc` without
+  `carry_across_tests` keeps summary rows whose `test_id` is missing; those
+  rows are their own window instead of being dropped. (#1276)
+- `c.get_first_rest()` returns the raw rows of the earliest step whose type
+  is exactly `rest` (not `ocvrlx_up` or `ocvrlx_down`).
+  `first_rest_collector(batch).plot()` draws one voltage-versus-time curve
+  per cell. The x axis defaults to `step_time`. A cell with no rest is
+  skipped, named in a `UserWarning`, and listed on `meta.cells_skipped`.
+  Plotly is the default (`cellpy[batch]`). `backend="matplotlib"` needs
+  `cellpy[plotting-mpl]`. `get_ocv` is unchanged. Later slices (any step
+  type, then every step of that type) stay on #352. (#352)
+- Each first-rest curve stays inside that step's datapoint window
+  (`datapoint_num_first`–`datapoint_num_last`, or legacy
+  `point_first`–`point_last`). A later ustep that reuses the cycle and step
+  number stays out. The same `test_id` split applies when the raw column is
+  present. (#352)
+
 ## [2.2.0] - 2026-12-05
 
 <!-- changelog-ids: 026f63eb7ad8 ca76c83ae846 -->
