@@ -22,6 +22,7 @@ from cellpy.collect.collection import Collection, CollectionMeta, load_collectio
 from cellpy.collect.collector import (
     BatchCollector,
     cycles_collector,
+    first_rest_collector,
     dva_collector,
     ica_collector,
     normalize_column,
@@ -34,10 +35,12 @@ from cellpy.collect.dva import collect_dva
 from cellpy.collect.ica import collect_ica
 from cellpy.collect.options import (
     CurveOptions,
+    FirstRestOptions,
     IcaOptions,
     SaveOptions,
     SummaryOptions,
 )
+from cellpy.collect.rest import collect_first_rest
 from cellpy.collect.summary import collect_summaries
 
 __all__ = [
@@ -46,6 +49,7 @@ __all__ = [
     "load_collection",
     "collect_summaries",
     "collect_cycles",
+    "collect_first_rest",
     "collect_ica",
     "collect_dva",
     "from_cells",
@@ -53,11 +57,13 @@ __all__ = [
     "CellItem",
     "SummaryOptions",
     "CurveOptions",
+    "FirstRestOptions",
     "IcaOptions",
     "SaveOptions",
     "BatchCollector",
     "summary_collector",
     "cycles_collector",
+    "first_rest_collector",
     "ica_collector",
     "dva_collector",
     "standard_gravimetric",

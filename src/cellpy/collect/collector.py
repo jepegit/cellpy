@@ -21,7 +21,13 @@ import polars as pl
 from cellpy.collect.curves import collect_cycles
 from cellpy.collect.dva import collect_dva
 from cellpy.collect.ica import collect_ica
-from cellpy.collect.options import CurveOptions, IcaOptions, SummaryOptions
+from cellpy.collect.options import (
+    CurveOptions,
+    FirstRestOptions,
+    IcaOptions,
+    SummaryOptions,
+)
+from cellpy.collect.rest import collect_first_rest
 from cellpy.collect.summary import collect_summaries
 
 #: A collect function takes ``(batch, options, **overrides)`` -> Collection.
@@ -324,6 +330,45 @@ def cycles_collector(
         **overrides,
     }
     return BatchCollector(batch, collect_cycles, options, autorun=autorun, **overrides)
+
+
+def first_rest_collector(
+    batch: Any,
+    options: FirstRestOptions | None = None,
+    *,
+    x: str | None = None,
+    autorun: bool = True,
+    **overrides,
+) -> BatchCollector:
+    """Collect each cell's first rest and hold the `Collection`.
+
+    One voltage trace per cell: the earliest step whose type is exactly
+    ``rest``. ``.plot()`` draws ``step_time`` against ``potential`` unless
+    ``x`` says otherwise. ``.plot(x="test_time")`` overrides that for one
+    figure. ``backend="matplotlib"`` uses the ``plotting-mpl`` extra.
+
+    A cell with no rest step is skipped. The call warns (``UserWarning``)
+    with the cell label. ``meta.cells_skipped`` lists those cells.
+
+    Examples:
+        >>> rests = first_rest_collector(b)
+        >>> rests.plot()
+        >>> rests.plot(x="test_time", backend="matplotlib")
+
+    Args:
+        batch: The `Batch` to collect from.
+        options: A `FirstRestOptions` object. Keyword arguments still update it.
+        x: Default horizontal column for `plot` (``step_time`` when omitted).
+        autorun: Run the collector immediately (default ``True``).
+        **overrides: Any other field of `FirstRestOptions` (``transforms``).
+
+    Returns:
+        BatchCollector: bound to `collect_first_rest`.
+    """
+    overrides = {**_given(x=x), **overrides}
+    return BatchCollector(
+        batch, collect_first_rest, options, autorun=autorun, **overrides
+    )
 
 
 def ica_collector(

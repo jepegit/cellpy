@@ -239,6 +239,14 @@ Quick facts:
   show it). The series legend still hides the whole series. Only one of
   them: solid line, no Direction buttons. `combine_directions=False` gives
   one facet per variable.
+  First rest (the wetting hold) for a batch:
+  `from cellpy.collect import first_rest_collector` then
+  `first_rest_collector(b).plot()`. One curve per cell: the earliest step
+  whose type is exactly `rest` (`ocvrlx_*` is not that step). X defaults to
+  `step_time`; `plot(x="test_time")` switches. `backend="matplotlib"` needs
+  `cellpy[plotting-mpl]`; the plotly default needs `cellpy[batch]`. A cell
+  with no rest is skipped and named in a `UserWarning`
+  (`meta.cells_skipped`). One cell: `c.get_first_rest()`.
   `mark_as_bad` is a session flag (unknown cell name → `ValueError`); `drop` /
   `drop_cells_marked_bad` remove now
   (plot/summaries work without `update()`). `save()` then next `load` (default

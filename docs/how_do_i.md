@@ -250,6 +250,20 @@ ocv = c.get_ocv(cycles=5, direction="up")   # cycle_num, step_num, step_time, po
 
 `direction` is `"up"` or `"down"`.
 
+**…plot the first rest (wetting hold) for every cell in a batch?**
+
+```python
+from cellpy.collect import first_rest_collector
+
+fig = first_rest_collector(b).plot()                 # step_time vs potential
+fig = first_rest_collector(b).plot(x="test_time")    # same traces, other x
+```
+
+One curve per cell: the earliest step whose type is exactly `rest`.
+`ocvrlx_up` and `ocvrlx_down` stay on `get_ocv`. A cell with no rest is
+skipped and named in a `UserWarning`. `backend="matplotlib"` needs
+`cellpy[plotting-mpl]`. One cell, no plot: `c.get_first_rest()`.
+
 **…compute dQ/dV or dV/dQ?**
 
 ```python

@@ -103,7 +103,22 @@ class Collection:
         unless ``order_variables=`` is given (#923); derived series (the CV
         split, a normalized retention curve) keep their own order after them.
         Default y-axis titles include units (#947).
+
+        A ``first_rest`` collection draws one line per cell
+        (`plot_first_rest`). ``x`` defaults to the collected option
+        (``step_time`` unless ``x=`` was set on the collector).
+        ``backend="matplotlib"`` needs the ``plotting-mpl`` extra.
+        ``backend="plotly"`` needs the ``batch`` extra.
         """
+        if (family_kind or self.kind) == "first_rest":
+            from cellpy.plotting.first_rest import plot_first_rest
+
+            x = kwargs.pop("x", None)
+            if x is None:
+                x = (self.meta.options or {}).get("x") or "step_time"
+            backend = kwargs.pop("backend", "plotly")
+            return plot_first_rest(self.data, x=x, backend=backend, **kwargs)
+
         from cellpy.plotting import collected_plot
 
         family = family_kind or self._FAMILY.get(self.kind, "cycles")
