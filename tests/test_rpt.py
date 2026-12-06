@@ -15,6 +15,7 @@ from pydantic import ValidationError
 
 from cellpy.config.loader import LoadOptions, load_config, write_toml
 from cellpy.config.models import CellpyConfig
+from cellpy.readers.cellreader import CellpyCell
 from cellpy.utils.rpt import (
     BUILTIN_RPT_NAME,
     RPT_RATE_TOLERANCE,
@@ -26,6 +27,7 @@ from cellpy.utils.rpt import (
     build_catalog,
     catalog,
     resolve_rpt,
+    rpt_values,
 )
 
 BUILTIN_DOCUMENT = {
@@ -1044,3 +1046,210 @@ def test_missing_configured_default_names_the_catalog():
     config = CellpyConfig(rpt={"default": "missing"})
     with pytest.raises(KeyError, match="missing"):
         resolve_rpt("default", config=config)
+
+
+def _with_capacity(cell, values):
+    cell.data.summary["discharge_capacity"] = values
+    return cell
+
+
+def test_get_cap_rejects_a_cycle_list_together_with_rpt():
+    cell = _protocol([(1, 0.05, 0.05, 25.0)])
+    with pytest.raises(ValueError, match="rpt"):
+        CellpyCell.get_cap(cell, cycles=[1], rpt=_builtin())
+    with pytest.raises(ValueError, match="rpt"):
+        CellpyCell.get_cap(cell, cycle=1, rpt=_builtin())
+    with pytest.raises(ValueError, match="rpt"):
+        CellpyCell.get_cycle_summary(cell, cycles=[1], rpt=_builtin())
+
+
+def test_get_cap_rejects_a_recipe_with_no_curves():
+    recipe = ReferencePerformanceTest(
+        name="quiet",
+        temperature=None,
+        roles=(RptRole(name="capacity", discharge_rate=0.05, curves=False),),
+    )
+    cell = _protocol([(1, 0.05, 0.05, 25.0)])
+    with pytest.raises(ValueError, match="curves"):
+        CellpyCell.get_cap(cell, rpt=recipe)
+
+
+def test_empty_rpt_returns_an_empty_frame():
+    cell = _protocol([(1, 0.33, 0.33, 25.0)])
+    with pytest.warns(UserWarning, match="matched no blocks"):
+        curves = CellpyCell.get_cap(cell, rpt=_builtin())
+    assert curves.empty
+    with pytest.warns(UserWarning, match="matched no blocks"):
+        wide = rpt_values(cell, _builtin())
+    assert wide.empty
+    assert "cycle_capacity" in wide.columns
+    with pytest.warns(UserWarning, match="matched no blocks"):
+        labelled = CellpyCell.get_cycle_summary(cell, rpt=_builtin())
+    assert labelled.empty
+    assert "rpt_role" in labelled.columns
+
+
+def test_get_cap_passes_each_shared_cycle_once(monkeypatch):
+    captured = {}
+
+    def fake(cell, cycle=None, cycles=None, **kwargs):
+        captured["cycle"] = cycle
+        captured["cycles"] = list(cycles)
+        captured["kwargs"] = kwargs
+        return pd.DataFrame({"asked": [list(cycles)]})
+
+    monkeypatch.setattr("cellpy.readers.capacity_curves.get_cap", fake)
+    cell = _protocol([(1, 0.33, 0.33, 25.0), (5, 0.05, 0.05, 25.0), (15, 0.05, 0.05, 25.0)])
+    also = ReferencePerformanceTest.matching(
+        "also",
+        discharge_rate="c20",
+        temperature=25,
+        variables=("discharge_capacity",),
+    )
+    result = CellpyCell.get_cap(cell, rpt=[_builtin(), also], method="forth")
+    assert captured["cycles"] == [5, 15]
+    assert captured["cycle"] is None
+    assert "rpt" not in captured["kwargs"]
+    assert captured["kwargs"]["method"] == "forth"
+    assert result.loc[0, "asked"] == [5, 15]
+    blocks = find_rpt_blocks(cell, [_builtin(), also])
+    assert len(blocks) == 4
+
+
+def test_a_cycle_in_two_tests_is_one_curve_and_two_blocks(monkeypatch):
+    captured = {}
+
+    def fake(cell, cycle=None, cycles=None, **kwargs):
+        captured["cycles"] = list(cycles)
+        return pd.DataFrame()
+
+    monkeypatch.setattr("cellpy.readers.capacity_curves.get_cap", fake)
+    cell = _protocol([(5, 0.05, 0.05, 25.0), (5, 0.05, 0.05, 25.0)])
+    cell.data.summary["test_id"] = [1, 2]
+    cell.data.steps["test_id"] = [1, 1, 2, 2]
+    _with_capacity(cell, [1.0, 2.0])
+    recipe = ReferencePerformanceTest.matching(
+        "slow",
+        discharge_rate=0.05,
+        temperature=None,
+        variables=("discharge_capacity",),
+    )
+    CellpyCell.get_cap(cell, rpt=recipe)
+    assert captured["cycles"] == [5]
+    blocks = find_rpt_blocks(cell, recipe)
+    assert [(block.test_id, block.cycles) for block in blocks] == [(1, (5,)), (2, (5,))]
+    labelled = CellpyCell.get_cycle_summary(cell, rpt=recipe)
+    assert list(labelled["test_id"]) == [1, 2]
+    assert list(labelled["rpt_block"]) == [1, 1]
+    wide = rpt_values(cell, recipe)
+    assert list(wide["test_id"]) == [1, 2]
+    assert list(wide["capacity__discharge_capacity"]) == [1.0, 2.0]
+
+
+def test_rpt_values_reads_each_role_and_warns_once_for_missing_ir():
+    recipe = ReferencePerformanceTest(
+        name="pair",
+        temperature=None,
+        roles=(
+            RptRole(
+                name="capacity",
+                discharge_rate=0.05,
+                curves=True,
+                variables=("discharge_capacity", "ir_discharge"),
+            ),
+            RptRole(name="pulse", discharge_rate=1.0, curves=False, variables=("discharge_capacity",)),
+        ),
+    )
+    cell = _with_capacity(
+        _protocol([(20, 0.05, 0.05, 25.0), (21, 1.0, 1.0, 25.0), (22, 0.33, 0.33, 25.0)]),
+        [2.0, 1.5, 0.4],
+    )
+    with pytest.warns(UserWarning, match="ir_discharge") as caught:
+        frame = rpt_values(cell, recipe)
+    assert len(caught) == 1
+    assert len(frame) == 1
+    assert frame.loc[0, "cycle_capacity"] == 20
+    assert frame.loc[0, "cycle_pulse"] == 21
+    assert frame.loc[0, "cycle_start"] == 20
+    assert frame.loc[0, "cycle_end"] == 21
+    assert frame.loc[0, "capacity__discharge_capacity"] == 2.0
+    assert frame.loc[0, "pulse__discharge_capacity"] == 1.5
+    assert pd.isna(frame.loc[0, "capacity__ir_discharge"])
+    labelled = CellpyCell.get_cycle_summary(cell, rpt=recipe)
+    assert list(labelled["cycle_index"]) == [20, 21]
+    assert list(labelled["rpt_role"]) == ["capacity", "pulse"]
+    assert list(labelled["rpt_block"]) == [1, 1]
+
+
+def test_rpt_values_uses_the_last_cycle_of_a_merged_block():
+    cell = _with_capacity(
+        _protocol([(1, 0.05, 0.05, 25.0), (2, 0.05, 0.05, 25.0), (3, 0.05, 0.05, 25.0)]),
+        [1.0, 2.0, 3.0],
+    )
+    recipe = ReferencePerformanceTest.matching(
+        "slow",
+        discharge_rate=0.05,
+        temperature=None,
+        variables=("discharge_capacity",),
+    )
+    frame = rpt_values(cell, recipe)
+    assert len(frame) == 1
+    assert frame.loc[0, "cycle_capacity"] == 3
+    assert frame.loc[0, "cycle_start"] == 1
+    assert frame.loc[0, "cycle_end"] == 3
+    assert frame.loc[0, "capacity__discharge_capacity"] == 3.0
+    assert "test_id" not in frame.columns
+    labelled = CellpyCell.get_cycle_summary(cell, rpt=recipe)
+    assert list(labelled["rpt_role"]) == ["capacity", "capacity", "capacity"]
+    isolated = ReferencePerformanceTest(
+        name="slow",
+        temperature=None,
+        isolate_cycles=True,
+        roles=(RptRole(name="capacity", discharge_rate=0.05, variables=("discharge_capacity",)),),
+    )
+    split = rpt_values(cell, isolated)
+    assert list(split["capacity__discharge_capacity"]) == [1.0, 2.0, 3.0]
+    assert list(split["rpt_block"]) == [1, 2, 3]
+
+
+def test_a_cycle_that_matches_two_roles_is_one_labelled_row():
+    recipe = ReferencePerformanceTest(
+        name="both",
+        temperature=None,
+        roles=(
+            RptRole(name="capacity", discharge_rate=0.05, curves=True),
+            RptRole(name="pulse", discharge_rate=0.05, curves=False),
+        ),
+    )
+    cell = _protocol([(5, 0.05, 0.05, 25.0)])
+    labelled = CellpyCell.get_cycle_summary(cell, rpt=recipe)
+    assert len(labelled) == 1
+    assert labelled.loc[0, "rpt_role"] == "capacity+pulse"
+
+
+def test_an_optional_role_that_misses_is_missing_on_the_wide_row():
+    recipe = ReferencePerformanceTest(
+        name="opt",
+        temperature=None,
+        roles=(
+            RptRole(name="capacity", discharge_rate=0.05, variables=("discharge_capacity",)),
+            RptRole(name="pulse", discharge_rate=1.0, required=False, variables=("discharge_capacity",)),
+        ),
+    )
+    cell = _with_capacity(_protocol([(5, 0.05, 0.05, 25.0)]), [2.0])
+    frame = rpt_values(cell, recipe)
+    assert frame.loc[0, "cycle_capacity"] == 5
+    assert pd.isna(frame.loc[0, "cycle_pulse"])
+    assert frame.loc[0, "capacity__discharge_capacity"] == 2.0
+    assert pd.isna(frame.loc[0, "pulse__discharge_capacity"])
+
+
+def test_get_cycle_summary_without_rpt_copies_and_filters():
+    cell = _protocol([(1, 0.05, 0.05, 25.0), (2, 0.33, 0.33, 25.0)])
+    copied = CellpyCell.get_cycle_summary(cell)
+    assert copied is not cell.data.summary
+    copied.loc[0, "cycle_index"] = -1
+    assert cell.data.summary.loc[0, "cycle_index"] == 1
+    filtered = CellpyCell.get_cycle_summary(cell, cycles=[2])
+    assert list(filtered["cycle_index"]) == [2]
+    assert "rpt_role" not in filtered.columns

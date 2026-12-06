@@ -4070,6 +4070,7 @@ class CellpyCell:
         cycle_mode=None,
         usteps=None,
         dynamic=False,
+        rpt=None,
         **kwargs,
     ):
         """Gets the capacity for the run.
@@ -4122,7 +4123,17 @@ class CellpyCell:
                 else charge (defaults to ``CellpyCell.cycle_mode``).
             dynamic: for dynamic retrieving data from cellpy-file.
                 [NOT IMPLEMENTED YET]
-            **kwargs: sent to ``get_ccap`` and ``get_dcap``.
+            rpt (str, ReferencePerformanceTest, sequence): opt-in reference
+                performance test. A name (``"default"`` uses
+                ``config.rpt.default``), a recipe, or a sequence of those
+                (OR). Collects the chosen cycles of roles with ``curves=True``
+                and passes them as ``cycles``. Pulse cycles stay out.
+                ``cycle`` / ``cycles`` together with ``rpt`` raises
+                ``ValueError``. No role with ``curves=True`` raises
+                ``ValueError``. An empty match warns and returns an empty
+                frame. Omit ``rpt`` to keep today's cycle selection.
+            **kwargs: sent to ``get_ccap`` and ``get_dcap``. ``rpt`` is not
+                forwarded.
 
         Returns:
             ``pandas.DataFrame`` ((cycle) voltage, capacity, (direction (-1, 1)))
@@ -4141,10 +4152,21 @@ class CellpyCell:
             curve = c.get_cap(5)                     # potential and capacity, mAh/g
             curve = c.get_cap(5, mode="absolute")    # not normalised
             curves = c.get_cap([2, 3], label_cycle_number=True)  # tidy, with a cycle column
+            curves = c.get_cap(rpt="c20_25c")  # roles that set curves=True
             ```
 
             See [Capacity vs voltage](../examples/03_capacity_vs_voltage.md).
         """
+        if rpt is not None:
+            if cycle is not None or cycles is not None:
+                raise ValueError("get_cap received both rpt and a cycle selection; pass rpt or cycles, not both")
+            from cellpy.utils.rpt import _curve_cycles
+
+            selected = _curve_cycles(self, rpt)
+            if not selected:
+                return externals.pandas.DataFrame()
+            cycle = None
+            cycles = selected
         return capacity_curves.get_cap(
             self,
             cycle=cycle,
@@ -4776,6 +4798,26 @@ class CellpyCell:
         else:
             logging.info("Returning datasets[test_no].summary")
             return cell.summary
+
+    def get_cycle_summary(self, cycles=None, rpt=None):
+        """Return a copy of the cycle summary.
+
+        With no arguments this is ``data.summary`` copied. ``cycles`` keeps
+        those cycle indexes (``filter_cycles``). ``rpt`` keeps every member
+        cycle of the reference performance test and adds ``rpt_name``,
+        ``rpt_version``, ``rpt_block``, and ``rpt_role``. ``rpt_role`` is the
+        matching role names in definition order, joined with ``+``. One row
+        per summary row, not one row per role. ``cycles`` together with
+        ``rpt`` raises ``ValueError``. An empty match warns and returns an
+        empty frame.
+
+        ``get_summary`` stays the deprecated accessor and still returns
+        ``data.summary`` itself.
+        """
+
+        from cellpy.utils.rpt import _cycle_summary
+
+        return _cycle_summary(self, cycles=cycles, rpt=rpt)
 
     # -----------internal-helpers-----------------------------------------------
 

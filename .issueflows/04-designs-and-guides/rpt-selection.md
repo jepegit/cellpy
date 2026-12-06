@@ -190,7 +190,8 @@ catalog from code. There is no `[rpt]` key in that parser.
 ## Resolving cycles
 
 `find_slow_cycles` and `find_rpt_blocks` implement the rules below.
-`get_cap(rpt=)` and `rpt_values` are a later slice.
+`get_cap(rpt=)`, `get_cycle_summary(rpt=)`, and `rpt_values` read those
+blocks. A getter with no `rpt` argument keeps today's behaviour.
 
 Per recipe, per `test_id` (a cell with no `test_id` column on either frame
 is one group; a block never crosses tests). The same cycle number in two
@@ -226,6 +227,28 @@ sets `"closed": "both"`. RPT passes `closed="both"`.
 
 Empty result: warn, return an empty list or frame, do not raise.
 
+## Reading values
+
+`CellpyCell.get_cap(rpt=)` collects the chosen cycle of every role with
+`curves=True`, sorts the unique numbers, and passes them as `cycles`.
+`rpt` is not forwarded into `capacity_curves.get_cap`. `cycle` or `cycles`
+together with `rpt` raises `ValueError`. No role sets `curves` →
+`ValueError`. Pulse cycles stay out of the voltage curve. The same cycle
+number in two recipes (OR) is one curve.
+
+`CellpyCell.get_cycle_summary()` returns a copy of `data.summary`.
+`cycles=` filters that copy. `rpt=` returns every member cycle (every
+role, not only `curves`) and adds `rpt_name`, `rpt_version`, `rpt_block`,
+and `rpt_role`. `rpt_role` joins the matching role names in definition
+order with `+`. One row per summary row. `get_summary` stays deprecated
+and still returns `data.summary` itself.
+
+`rpt_values(cell, rpt)` is one row per block: `cycle_<role>` is the chosen
+cycle (missing when an optional role missed), `<role>__<variable>` is the
+summary value on that cycle. A missing summary column warns once and is
+missing values; other columns are still filled. `test_id` is present when
+the summary has it.
+
 ## Not in v1
 
 - Storing the recipe from inside cellpy, or reading a protocol id off
@@ -235,5 +258,4 @@ Empty result: warn, return an empty list or frame, do not raise.
 - Signed C-rates, a voltage window on the builtin, step-type roles, or
   aggregates other than "last cycle in the role".
 - Moving the matcher into cellpy-core.
-- `get_cap(rpt=)` / `get_cycle_summary(rpt=)` (the API slice, after cycle
-  resolution). A getter with no `rpt` argument keeps today's behaviour.
+- Summary-plot labels for RPT blocks (optional follow-up).

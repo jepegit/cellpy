@@ -194,7 +194,15 @@ Quick facts:
   matches peak step `c_rate` within absolute `rate_tolerance` (default `0.05`)
   and returns `capacity_c4`-style names (`cellpy.utils.rate_token` /
   `rate_match`). Default `rates=None` unchanged; `cycle_policy="balanced"`
-  still available for single-series.
+  still available for single-series. `checkup_readings` is the last cycle
+  only. A reference performance test is the lifetime series, rates are
+  absolute C, and the recipe is an argument (`fetch_meta` does not load it):
+  `from cellpy.utils.rpt import find_slow_cycles, rpt_values` then
+  `find_slow_cycles(c, discharge_rate="c20", temperature=25)`,
+  `c.get_cap(rpt="c20_25c")` (roles with `curves=True`),
+  `c.get_cycle_summary(rpt="c20_25c")` (member rows, `rpt_block`),
+  `rpt_values(c, "c20_25c")` (one row per checkup). `get_summary` stays
+  deprecated.
 - Example data: `from cellpy.utils import example_data` → `example_data.raw_file()`.
 - ICA/DVA: `from cellpy import ica` then `ica.dqdv(c)` / `ica.dvdq(c)`.
   Recipe: `opts = ica.IcaOptions(...)` then `options=opts` (or one-off kwargs).

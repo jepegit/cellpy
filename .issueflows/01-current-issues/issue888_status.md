@@ -27,12 +27,13 @@
 
 ## Current state
 
-PR 2 resolves a recipe to cycle indexes and blocks. Still no
-`get_cap(rpt=)` and no `rpt_values`. The issue stays open
-(`Part of #888`).
+PR 2 is merged. PR 3 (`cursor/888-rpt-api-1649`) adds `get_cap(rpt=)`,
+`get_cycle_summary` (`get_summary` stays deprecated), and `rpt_values`
+(one row per block). Agent docs are in the same change. The issue stays
+open (`Part of #888`).
 
 ## Remaining
 
-- PR 3 — `rpt_values`, `get_cap(rpt=)`, `get_cycle_summary`, agent docs.
-- PR 4 — optional summary-plot labels.
+- PR 4 — optional summary-plot labels. Not started.
+- Record the PR 3 URL here after it is open.
 - Merge. Do not merge from this agent.

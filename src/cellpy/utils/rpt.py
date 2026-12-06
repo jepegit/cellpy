@@ -2,8 +2,8 @@
 
 A recipe is a frozen document. BatBase stores it and passes it back.
 Rates are absolute C, the same sign as step ``c_rate``. ``find_slow_cycles``
-and ``find_rpt_blocks`` read the step table and the summary. The recipe is
-not written onto the cell.
+and ``find_rpt_blocks`` read the step table and the summary. ``rpt_values``
+reads one summary row per block. The recipe is not written onto the cell.
 
 The decision record is ``.issueflows/04-designs-and-guides/rpt-selection.md``.
 """
@@ -17,7 +17,7 @@ import warnings
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import pandas as pd
 
@@ -648,6 +648,14 @@ class RptBlock:
     roles: Mapping[str, int]
     rpt_name: str
     rpt_version: int
+
+
+class _BlockMatch(NamedTuple):
+    """A block plus which cycles of the run belonged to each role."""
+
+    block: RptBlock
+    members: dict[str, frozenset[int]]
+    recipe: ReferencePerformanceTest
 
 
 def _summary_headers():
@@ -1330,7 +1338,7 @@ def _warn_missing_rates(steps: Any, specs: list[tuple[RptRole, _MatchSpec]], lab
         )
 
 
-def _blocks_for(cell: Any, recipe: ReferencePerformanceTest) -> list[RptBlock]:
+def _blocks_for(cell: Any, recipe: ReferencePerformanceTest) -> list[_BlockMatch]:
     label = _cell_label(cell)
     steps, summary = _cell_frames(cell)
     specs = [(role, _role_spec(recipe, role)) for role in recipe.roles]
@@ -1355,7 +1363,7 @@ def _blocks_for(cell: Any, recipe: ReferencePerformanceTest) -> list[RptBlock]:
                 continue
             _setpoint_cycles(summary, band.column, band.value, band.delta, label, warn=True)
             columns_checked.add(band.column)
-    blocks: list[RptBlock] = []
+    matches: list[_BlockMatch] = []
     for test_id, step_rows, summary_rows in _iter_tests(steps, summary):
         role_cycles = {
             role.name: _match_frame(step_rows, summary_rows, spec, label, warn=False) for role, spec in specs
@@ -1367,24 +1375,30 @@ def _blocks_for(cell: Any, recipe: ReferencePerformanceTest) -> list[RptBlock]:
             if any(role.required and not (role_cycles[role.name] & run_set) for role in recipe.roles):
                 continue
             chosen: dict[str, int] = {}
+            members: dict[str, frozenset[int]] = {}
             for role in recipe.roles:
                 hits = [cycle for cycle in run if cycle in role_cycles[role.name]]
                 if hits:
+                    members[role.name] = frozenset(hits)
                     chosen[role.name] = hits[-1]
             block_id += 1
-            blocks.append(
-                RptBlock(
-                    block_id=block_id,
-                    test_id=test_id,
-                    cycles=tuple(run),
-                    roles=chosen,
-                    rpt_name=recipe.name,
-                    rpt_version=recipe.version,
+            matches.append(
+                _BlockMatch(
+                    RptBlock(
+                        block_id=block_id,
+                        test_id=test_id,
+                        cycles=tuple(run),
+                        roles=chosen,
+                        rpt_name=recipe.name,
+                        rpt_version=recipe.version,
+                    ),
+                    members,
+                    recipe,
                 )
             )
-    if not blocks:
+    if not matches:
         _warn(f"RPT {recipe.name!r} matched no blocks on {_cell_label(cell)}.")
-    return blocks
+    return matches
 
 
 def find_rpt_blocks(
@@ -1400,14 +1414,209 @@ def find_rpt_blocks(
     and returns ``[]``.
     """
 
-    recipes = _as_recipes(rpt)
+    return [item.block for item in _matched_blocks(cell, rpt)]
+
+
+def _matched_blocks(
+    cell: Any,
+    rpt: Any,
+    recipes: Sequence[ReferencePerformanceTest] | None = None,
+) -> list[_BlockMatch]:
+    if recipes is None:
+        recipes = _as_recipes(rpt)
     if not recipes:
         _warn(f"RPT matched no blocks on {_cell_label(cell)}.")
         return []
-    blocks: list[RptBlock] = []
+    matches: list[_BlockMatch] = []
     for recipe in recipes:
-        blocks.extend(_blocks_for(cell, recipe))
-    return blocks
+        matches.extend(_blocks_for(cell, recipe))
+    return matches
+
+
+def _curve_cycles(cell: Any, rpt: Any) -> list[int]:
+    """Sorted cycles from roles with ``curves=True``.
+
+    A recipe whose roles all leave ``curves`` unset raises ``ValueError``.
+    An empty match is an empty list; ``_matched_blocks`` already warned.
+    """
+
+    recipes = _as_recipes(rpt)
+    if recipes and not any(role.curves for recipe in recipes for role in recipe.roles):
+        raise ValueError("RPT has no role with curves=True; set curves on a role or pass cycles to get_cap")
+    found: list[int] = []
+    matches = _matched_blocks(cell, rpt, recipes)
+    for match in matches:
+        for role in match.recipe.roles:
+            if role.curves and role.name in match.block.roles:
+                found.append(match.block.roles[role.name])
+    cycles = sorted(set(found))
+    if matches and not cycles:
+        _warn(f"RPT matched no voltage curves on {_cell_label(cell)}.")
+    return cycles
+
+
+def _summary_frame(cell: Any) -> pd.DataFrame:
+    _steps, summary = _cell_frames(cell)
+    if summary is None:
+        return pd.DataFrame()
+    return summary
+
+
+def _rows_for_member(frame: pd.DataFrame, cycle: int, test_id: int | None) -> pd.DataFrame:
+    headers = _summary_headers()
+    cycles = frame[headers.cycle_index].map(_whole_number)
+    mask = cycles == cycle
+    test_column = headers.test_id
+    if test_column in frame.columns:
+        ids = frame[test_column].map(_whole_number)
+        if test_id is None:
+            mask = mask & ids.isna()
+        else:
+            mask = mask & (ids == test_id)
+    return frame.loc[mask]
+
+
+def _empty_labelled(frame: pd.DataFrame) -> pd.DataFrame:
+    labelled = frame.iloc[0:0].copy()
+    for name in ("rpt_name", "rpt_version", "rpt_block", "rpt_role"):
+        labelled[name] = pd.Series(dtype="object")
+    return labelled
+
+
+def _cycle_summary(cell: Any, *, cycles: Any = None, rpt: Any = None) -> pd.DataFrame:
+    """Summary rows for ``cycles`` or for every member cycle of ``rpt``.
+
+    ``rpt_role`` joins every role that matched that cycle, in definition
+    order, with ``+``. One row per summary row, not one row per role.
+    """
+
+    if cycles is not None and rpt is not None:
+        raise ValueError("get_cycle_summary received both cycles and rpt; pass one of them")
+    summary = _summary_frame(cell)
+    if rpt is None:
+        if cycles is None:
+            return summary.copy()
+        from cellpy.filters.cycles import filter_cycles
+
+        return filter_cycles(summary, cycles=cycles, column=_summary_headers().cycle_index)
+    matches = _matched_blocks(cell, rpt)
+    headers = _summary_headers()
+    if not matches:
+        return _empty_labelled(summary)
+    if headers.cycle_index not in summary.columns:
+        raise KeyError(f"summary has no {headers.cycle_index!r} column")
+    from cellpy.filters.cycles import filter_cycles
+
+    wanted = sorted({cycle for match in matches for cycle in match.block.cycles})
+    narrowed = filter_cycles(summary, cycles=wanted, column=headers.cycle_index)
+    pieces: list[pd.DataFrame] = []
+    for match in matches:
+        block = match.block
+        for cycle in block.cycles:
+            names = [role.name for role in match.recipe.roles if cycle in match.members.get(role.name, ())]
+            part = _rows_for_member(narrowed, cycle, block.test_id)
+            if part.empty:
+                continue
+            part = part.copy()
+            part["rpt_name"] = block.rpt_name
+            part["rpt_version"] = block.rpt_version
+            part["rpt_block"] = block.block_id
+            part["rpt_role"] = "+".join(names)
+            pieces.append(part)
+    if not pieces:
+        return _empty_labelled(narrowed)
+    return pd.concat(pieces, ignore_index=True)
+
+
+def _value_columns(recipes: Sequence[ReferencePerformanceTest]) -> list[str]:
+    columns: list[str] = []
+    seen: set[str] = set()
+    for recipe in recipes:
+        for role in recipe.roles:
+            cycle_column = f"cycle_{role.name}"
+            if cycle_column not in seen:
+                columns.append(cycle_column)
+                seen.add(cycle_column)
+            for variable in role.variables:
+                name = f"{role.name}__{variable}"
+                if name not in seen:
+                    columns.append(name)
+                    seen.add(name)
+    return columns
+
+
+def _summary_source(summary: pd.DataFrame, cycle: int, test_id: int | None) -> pd.Series | None:
+    headers = _summary_headers()
+    if summary.empty or headers.cycle_index not in summary.columns:
+        return None
+    picked = _rows_for_member(summary, cycle, test_id)
+    if picked.empty:
+        return None
+    return picked.iloc[-1]
+
+
+def rpt_values(
+    cell: Any,
+    rpt: str | ReferencePerformanceTest | Sequence[str | ReferencePerformanceTest],
+) -> pd.DataFrame:
+    """One row per RPT block.
+
+    ``cycle_<role>`` is the last matching cycle of that role, or missing
+    when an optional role did not hit. ``<role>__<variable>`` is the summary
+    value on that cycle. A missing summary column is missing values and one
+    warning for that column. Capacities are still filled when IR was never
+    calculated. ``test_id`` is included when the summary has that column.
+    """
+
+    recipes = _as_recipes(rpt)
+    _steps, summary = _cell_frames(cell)
+    if summary is None:
+        summary = pd.DataFrame()
+    headers = _summary_headers()
+    include_test_id = headers.test_id in summary.columns
+    columns = ["rpt_name", "rpt_version", "rpt_block"]
+    if include_test_id:
+        columns.append("test_id")
+    columns.extend(["cycle_start", "cycle_end"])
+    columns.extend(_value_columns(recipes))
+    matches = _matched_blocks(cell, rpt, recipes)
+    missing: list[str] = []
+    seen_missing: set[str] = set()
+    for match in matches:
+        for role in match.recipe.roles:
+            if role.name not in match.block.roles:
+                continue
+            for variable in role.variables:
+                if variable not in summary.columns and variable not in seen_missing:
+                    seen_missing.add(variable)
+                    missing.append(variable)
+    for variable in missing:
+        _warn(f"RPT value column {variable!r} is missing on {_cell_label(cell)}; that value is missing.")
+    rows: list[dict[str, Any]] = []
+    for match in matches:
+        block = match.block
+        row: dict[str, Any] = {
+            "rpt_name": block.rpt_name,
+            "rpt_version": block.rpt_version,
+            "rpt_block": block.block_id,
+            "cycle_start": min(block.cycles) if block.cycles else pd.NA,
+            "cycle_end": max(block.cycles) if block.cycles else pd.NA,
+        }
+        if include_test_id:
+            row["test_id"] = block.test_id
+        for column in columns:
+            row.setdefault(column, float("nan"))
+        for role in match.recipe.roles:
+            chosen = block.roles.get(role.name)
+            row[f"cycle_{role.name}"] = float("nan") if chosen is None else chosen
+            source = None if chosen is None else _summary_source(summary, chosen, block.test_id)
+            for variable in role.variables:
+                if source is None or variable not in summary.columns:
+                    row[f"{role.name}__{variable}"] = float("nan")
+                else:
+                    row[f"{role.name}__{variable}"] = source[variable]
+        rows.append(row)
+    return pd.DataFrame(rows, columns=columns)
 
 
 __all__ = [
@@ -1422,4 +1631,5 @@ __all__ = [
     "find_rpt_blocks",
     "find_slow_cycles",
     "resolve_rpt",
+    "rpt_values",
 ]
