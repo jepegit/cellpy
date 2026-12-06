@@ -365,7 +365,7 @@ class ReferencePerformanceTest:
         """One capacity role for a single slow-cycle check.
 
         Schema 1, version 1, ``curves=True``, ``required=True``.
-        ``rate_tolerance`` defaults to :data:`RPT_RATE_TOLERANCE` (0.01),
+        ``rate_tolerance`` defaults to ``RPT_RATE_TOLERANCE`` (0.01),
         not the 0.05 used by ``checkup_readings``.
         """
 
@@ -437,7 +437,7 @@ class ReferencePerformanceTest:
         """TOML for the same dict ``to_dict`` emits.
 
         TOML has no null. A recipe with ``temperature=None`` cannot be
-        written this way; use :meth:`to_json`.
+        written this way; use ``to_json``.
         """
 
         data = self.to_dict()
@@ -555,7 +555,7 @@ def resolve_rpt(
 ) -> ReferencePerformanceTest:
     """Return a recipe object.
 
-    A :class:`ReferencePerformanceTest` is returned as itself. ``"default"``
+    A ``ReferencePerformanceTest`` is returned as itself. ``"default"``
     reads ``config.rpt.default`` and looks that name up. Any other string is
     a catalog name. A missing name raises ``KeyError`` naming the catalog.
     """
