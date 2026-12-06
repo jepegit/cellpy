@@ -2,7 +2,7 @@
 
 One curve per cell: the raw rows of the earliest ``rest`` step. Later slices
 of #352 will select other step types. This module only collects; drawing lives
-in `cellpy.plotting.first_rest`.
+in `cellpy.collect.rest_plot`.
 """
 
 from __future__ import annotations

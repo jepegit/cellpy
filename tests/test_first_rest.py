@@ -189,6 +189,81 @@ def test_plot_rejects_an_unknown_x_column():
         collected.plot(x="nope")
 
 
+@pytest.mark.essential
+def test_ustep_sharing_the_step_number_stays_outside_the_point_window():
+    """A later segment can reuse cycle and step. Only the rest's points return."""
+    steps = {
+        "cycle_num": [1, 1],
+        "step_num": [1, 1],
+        "step_type": ["rest", "charge"],
+        "datapoint_num_first": [1, 3],
+        "datapoint_num_last": [2, 4],
+        "test_id": [1, 1],
+    }
+    raw = {
+        "cycle_num": [1, 1, 1, 1],
+        "step_num": [1, 1, 1, 1],
+        "step_time": [0.0, 1.0, 0.0, 1.0],
+        "test_time": [0.0, 1.0, 2.0, 3.0],
+        "potential": [3.2, 3.25, 3.8, 3.9],
+        "datapoint_num": [1, 2, 3, 4],
+        "test_id": [1, 1, 1, 1],
+    }
+    trace = _cell(steps, raw).get_first_rest()
+    assert trace["potential"].tolist() == [3.2, 3.25]
+    assert trace["datapoint_num"].tolist() == [1, 2]
+
+
+@pytest.mark.essential
+def test_legacy_point_first_orders_and_splits_tests():
+    """Legacy headers: ``point_first`` / ``type`` / ``data_point``, raw ``test_id``."""
+    cell = CellpyCell(initialize=True, native_schema=False)
+    cell.data.steps = pd.DataFrame(
+        {
+            "cycle": [1, 1],
+            "step": [1, 1],
+            "type": ["rest", "rest"],
+            "point_first": [50, 1],
+            "point_last": [51, 2],
+            "test_id": [1, 2],
+        }
+    )
+    cell.data.raw = pd.DataFrame(
+        {
+            "cycle_index": [1, 1, 1, 1],
+            "step_index": [1, 1, 1, 1],
+            "step_time": [0.0, 1.0, 0.0, 1.0],
+            "test_time": [9.0, 10.0, 0.0, 1.0],
+            "voltage": [2.5, 2.4, 3.6, 3.61],
+            "data_point": [1, 2, 1, 2],
+            "test_id": [1, 1, 2, 2],
+        }
+    )
+    trace = cell.get_first_rest()
+    assert trace["potential"].tolist() == [3.6, 3.61]
+    assert trace["test_id"].tolist() == [2, 2]
+
+
+@pytest.mark.essential
+def test_importing_the_plot_module_does_not_import_matplotlib():
+    """The plotly path must not load pyplot via ``cellpy.plotting``."""
+    import subprocess
+    import sys
+
+    script = (
+        "import cellpy.collect.rest_plot, sys\n"
+        "assert 'matplotlib' not in sys.modules\n"
+        "assert 'matplotlib.pyplot' not in sys.modules\n"
+    )
+    completed = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+
+
 def test_empty_collection_plot_raises():
     batch = from_cells(
         {

@@ -4,6 +4,9 @@ Plotly is the default, same as the other collectors (``cellpy[batch]``).
 ``backend="matplotlib"`` draws with matplotlib and needs the
 ``plotting-mpl`` extra. Neither library is imported until that backend
 is asked for.
+
+This module lives under ``collect`` so a plotly plot does not import
+``cellpy.plotting`` (that package imports matplotlib at import time).
 """
 
 from __future__ import annotations
@@ -50,7 +53,7 @@ def plot_first_rest(
         raise ValueError("first-rest frame is empty")
     missing = [name for name in (x, y) if name not in frame.columns]
     if missing:
-        raise ValueError(f"first-rest frame has no column {missing[0]!r} " f"(columns: {list(frame.columns)})")
+        raise ValueError(f"first-rest frame has no column {missing[0]!r} (columns: {list(frame.columns)})")
 
     key = (backend or "plotly").strip().lower()
     if key == "matplotlib":
@@ -100,10 +103,19 @@ def _plot_plotly(frame, *, x: str, y: str, height, width):
     return fig
 
 
-def _plot_matplotlib(frame, *, x: str, y: str):
-    from cellpy.plotting.backends.mpl import require_matplotlib
+def _require_matplotlib(context: str) -> None:
+    if importlib.util.find_spec("matplotlib") is not None:
+        return
+    from cellpy.exceptions import OptionalDependencyError
 
-    require_matplotlib("first_rest plot(backend='matplotlib')")
+    raise OptionalDependencyError(
+        f"{context} needs matplotlib, which is not installed. "
+        "Install the extra with:  pip install cellpy[plotting-mpl]"
+    )
+
+
+def _plot_matplotlib(frame, *, x: str, y: str):
+    _require_matplotlib("first_rest plot(backend='matplotlib')")
     import matplotlib.pyplot as plt
 
     fig, ax = plt.subplots()

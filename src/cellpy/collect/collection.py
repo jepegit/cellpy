@@ -111,7 +111,7 @@ class Collection:
         ``backend="plotly"`` needs the ``batch`` extra.
         """
         if (family_kind or self.kind) == "first_rest":
-            from cellpy.plotting.first_rest import plot_first_rest
+            from cellpy.collect.rest_plot import plot_first_rest
 
             x = kwargs.pop("x", None)
             if x is None:

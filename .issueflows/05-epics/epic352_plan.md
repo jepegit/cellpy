@@ -39,12 +39,17 @@ Done when:
 ### Slice 1: first rest trace for a batch
 
 - Spec: `get_first_rest` plus `collect_first_rest` / `first_rest_collector`.
-  Earliest `rest` by `datapoint_num_first`. One curve per cell even when the
-  cell holds several tests. Plot `step_time` (default) or another column on
-  the frame against `potential`. Skip a cell with no rest and name it.
-  `backend="matplotlib"` uses matplotlib itself.
+  Earliest `rest` by `datapoint_num_first` (legacy `point_first`). One curve
+  per cell even when the cell holds several tests. Raw rows stay inside that
+  step's datapoint window, so a later ustep that reuses the step number stays
+  out. Plot `step_time` (default) or another column on the frame against
+  `potential`. Skip a cell with no rest and name it.
+  `backend="matplotlib"` uses matplotlib itself. The plot function lives in
+  `cellpy.collect.rest_plot` so the plotly path does not import
+  `cellpy.plotting` (that package imports matplotlib).
 - Depends on: none
-- Published: this branch (`cursor/issue-352-first-rest-3a70`)
+- Published: https://github.com/jepegit/cellpy/pull/1281
+  (`cursor/issue-352-first-rest-3a70`). Not merged.
 
 ## Stage 2 — choose the step type
 
