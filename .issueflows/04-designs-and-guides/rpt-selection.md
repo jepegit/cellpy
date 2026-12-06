@@ -189,8 +189,8 @@ catalog from code. There is no `[rpt]` key in that parser.
 
 ## Resolving cycles
 
-Not in the model slice. The rules below are the contract for the next
-slice (`find_slow_cycles`, `find_rpt_blocks`).
+`find_slow_cycles` and `find_rpt_blocks` implement the rules below.
+`get_cap(rpt=)` and `rpt_values` are a later slice.
 
 Per recipe, per `test_id` (a cell with no `test_id` column is one group; a
 block never crosses tests):
