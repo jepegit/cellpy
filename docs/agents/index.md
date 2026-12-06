@@ -199,7 +199,13 @@ Useful methods on `CellpyCell` (non-exhaustive):
   A numeric `anchor=` is the starting Ah of that window — the manual
   override, including the previous cell's last `ah_balance_end`.
   Continuation of one test is already a single `test_id`. Raw capacity
-  is unchanged. See `cellpy.utils.soc` and
+  is unchanged. Opt-in `reanchor=` resets the balance at more points
+  against drift: `"deep_discharge"`, `"full_charge"`,
+  `[(test_id, cycle), ...]` (never bare cycles), or an RPT recipe
+  (`ReferencePerformanceTest`, `"rpt"`, `"rpt:<name>"`); knobs
+  `reanchor_fraction` / `_reference` (`nominal` / `previous` / `rolling`)
+  / `_window` / `_min_gap` / `_state` / `_rpt_role`. The correction per
+  anchor is `ah_balance_reanchor_offset`. See `cellpy.utils.soc` and
   [summary columns](../reference/summary_columns.md#soc-and-ah-balance-opt-in).
 - `add_step_ir()` — opt-in internal resistance from the potential jump
   between a charge or discharge and the neighbouring rest (Ohm's law).

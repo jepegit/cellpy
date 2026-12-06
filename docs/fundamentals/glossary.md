@@ -129,7 +129,7 @@ column is in [Summary columns](../reference/summary_columns.md).
 
 | You say | What to do |
 |---|---|
-| SOC / state of charge | Opt-in summary columns via `c.add_soc()` (`soc_start` / `soc_end`, plus `ah_balance_*`). Coulomb count from per-cycle charge−discharge vs nominal; not filled by default `make_summary`. Resets per `test_id` unless `carry_across_tests=True`. |
+| SOC / state of charge | Opt-in summary columns via `c.add_soc()` (`soc_start` / `soc_end`, plus `ah_balance_*`). Coulomb count from per-cycle charge−discharge vs nominal; not filled by default `make_summary`. Resets per `test_id` unless `carry_across_tests=True`; `reanchor=` resets it at more points (deep discharges, full charges, `(test_id, cycle)` pairs, RPT blocks). |
 | DOD / depth of discharge | Same — not a column. |
 | CE | Use `coulombic_efficiency`. |
 | voltage vs Li | Still `potential`. The reference is in your experiment, not in the column name. |
