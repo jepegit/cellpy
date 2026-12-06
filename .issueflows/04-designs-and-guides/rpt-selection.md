@@ -192,9 +192,14 @@ catalog from code. There is no `[rpt]` key in that parser.
 `find_slow_cycles` and `find_rpt_blocks` implement the rules below.
 `get_cap(rpt=)` and `rpt_values` are a later slice.
 
-Per recipe, per `test_id` (a cell with no `test_id` column is one group; a
-block never crosses tests). The same cycle number in two tests is matched
-on each test's own rows, so one test's peak does not reject the other:
+Per recipe, per `test_id` (a cell with no `test_id` column on either frame
+is one group; a block never crosses tests). The same cycle number in two
+tests is matched on each test's own rows, so one test's peak does not
+reject the other. The same id on the step table and the summary is one
+test. Different ids are still one test when each cycle has a single id per
+frame and those ids pair one-to-one. A cycle number that sits in two tests
+is not taken from a frame that has no `test_id`. Each role that asks for a
+rate warns on its own when that direction has no finite step `c_rate`:
 
 1. Resolve each role to cycle indexes. Temperature and bands go through
    `filter_summary` with an inclusive setpoint. Rates go through
