@@ -12,13 +12,19 @@ from cellpy.readers.cellpy_file.format import (
     CellpyFileFormat,
     get_format,
 )
-from cellpy.readers.cellpy_file.selectors import LoadLimits, LoadResult, LoadSelector
+from cellpy.readers.cellpy_file.selectors import (
+    CellpyManifest,
+    LoadLimits,
+    LoadResult,
+    LoadSelector,
+)
 
 __all__ = [
     "CELLPY_FILE_VERSION",
     "HDF5_FILE_VERSION",
     "MINIMUM_CELLPY_FILE_VERSION",
     "CellpyFileFormat",
+    "CellpyManifest",
     "FORMAT_V4",
     "FORMAT_V5",
     "FORMAT_V6",
@@ -30,7 +36,9 @@ __all__ = [
     "get_format",
     "load",
     "load_meta_archive",
+    "peek",
     "read_fid_table",
+    "read_frames",
     "read_meta",
     "read_table",
     "save",
@@ -67,4 +75,12 @@ def __getattr__(name: str):
         from cellpy.readers.cellpy_file.meta_archive import read_meta
 
         return read_meta
+    if name == "peek":
+        from cellpy.readers.cellpy_file.v9 import peek
+
+        return peek
+    if name == "read_frames":
+        from cellpy.readers.cellpy_file.read import read_frames
+
+        return read_frames
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
