@@ -1,8 +1,8 @@
-"""Load selector and limits for cellpy-file (HDF5) reads."""
+"""Load selector, limits, and cheap v9 peek manifest for cellpy-file reads."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -52,3 +52,31 @@ class LoadResult:
             limit_loaded_cycles=limits.limit_loaded_cycles,
             cellpy_units=cellpy_units,
         )
+
+
+@dataclass(frozen=True)
+class CellpyManifest:
+    """Cheap v9 peek: meta + parquet footers, no table bodies.
+
+    ``cycle_count`` is ``summary.parquet`` row count when that member exists
+    (one summary row per cycle in normal files), else ``None``.
+    """
+
+    path: str
+    cellpy_file_version: int
+    cell: dict[str, Any]
+    tests: dict[str, Any]
+    frames: tuple[str, ...]
+    columns: dict[str, tuple[str, ...]]
+    num_rows: dict[str, int]
+    member_sizes: dict[str, int]
+    cycle_count: int | None = None
+    raw_data_files: int = 0
+    meta: dict[str, Any] = field(default_factory=dict)
+
+    def as_dict(self) -> dict[str, Any]:
+        """JSON-friendly copy of the manifest."""
+        payload = asdict(self)
+        payload["frames"] = list(self.frames)
+        payload["columns"] = {name: list(cols) for name, cols in self.columns.items()}
+        return payload

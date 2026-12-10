@@ -106,6 +106,11 @@ Quick facts:
   MCP: `find_cells` (empty cellpy → `offer_raw`, no silent raw crawl;
   `kind=raw` lists raw and sets `needs_metadata`).
 - Metadata peek (no frames): `cellpy.read_meta(path)` → dict with `cell` / `tests`.
+- Cheap v9 manifest: `cellpy.peek(path)` → frame column lists, row counts,
+  member sizes, summary `cycle_count` (parquet footers only).
+- Partial v9 load: `cellpy.read_frames(path, frames=("summary",), columns=,
+  cycles=)` loads only those frames (summary-only does not open steps/raw);
+  pyarrow column projection and `cycle_num` row filter.
 - Ingestion form fields: `cellpy.instrument_meta_schema(instrument)` → `fields` / `units`.
 - Live/running test: `c.update()` re-reads only the new raw rows (incremental
   loaders) or reloads fully, returns `True` when frames changed; `False` if

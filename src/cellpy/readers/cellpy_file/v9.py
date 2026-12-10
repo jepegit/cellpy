@@ -36,7 +36,7 @@ from cellpy.readers.cellpy_file.format import (
     V9_SUMMARY_PARQUET,
     ZIP_LOCAL_HEADER_MAGIC,
 )
-from cellpy.readers.cellpy_file.selectors import LoadLimits, LoadResult
+from cellpy.readers.cellpy_file.selectors import CellpyManifest, LoadLimits, LoadResult
 
 if TYPE_CHECKING:
     from cellpy.readers.data_structures import Data
@@ -45,6 +45,16 @@ _module_logger = logging.getLogger(__name__)
 
 PathLike = Union[str, Path]
 _TEST_ID = "test_id"
+_CYCLE_NUM = "cycle_num"
+_FRAME_MEMBERS = {
+    "raw": V9_RAW_PARQUET,
+    "steps": V9_STEPS_PARQUET,
+    "summary": V9_SUMMARY_PARQUET,
+    "fid": V9_FID_PARQUET,
+}
+# Accept common aliases when projecting / filtering cycles.
+_CYCLE_ALIASES = frozenset({"cycle", "cycle_index", "cycle_num"})
+_VALID_FRAMES = frozenset(_FRAME_MEMBERS)
 
 
 def is_zip_cellpy(path: PathLike) -> bool:
@@ -132,12 +142,62 @@ def _verify_members(path: Path, required: list[str]) -> None:
         )
 
 
-def _read_parquet_member(zf: zipfile.ZipFile, name: str):
+def _read_parquet_member(
+    zf: zipfile.ZipFile,
+    name: str,
+    *,
+    columns: list[str] | None = None,
+    cycles: list[int] | None = None,
+):
+    """Read one parquet zip member into a pandas frame.
+
+    ``columns`` is an on-disk (native) name list for pyarrow projection.
+    ``cycles`` filters rows where ``cycle_num`` is in the list (v9 native).
+    """
+    import pyarrow.parquet as pq
+
     try:
         raw = zf.read(name)
     except KeyError as e:
         raise CorruptCellpyFile(f"missing zip member {name!r}") from e
-    frame = externals.pandas.read_parquet(io.BytesIO(raw), engine="pyarrow")
+    buffer = io.BytesIO(raw)
+    if columns is None and cycles is None:
+        frame = externals.pandas.read_parquet(buffer, engine="pyarrow")
+        return _normalize_frame_nulls(frame)
+
+    parquet = pq.ParquetFile(buffer)
+    schema_names = list(parquet.schema_arrow.names)
+    read_columns = columns
+    if read_columns is not None:
+        missing = [col for col in read_columns if col not in schema_names]
+        if missing:
+            raise ValueError(
+                f"{name} has no column(s) {missing}; available: {schema_names}"
+            )
+        if cycles is not None and _CYCLE_NUM in schema_names and _CYCLE_NUM not in read_columns:
+            read_columns = [*read_columns, _CYCLE_NUM]
+
+    filters = None
+    if cycles is not None:
+        if _CYCLE_NUM not in schema_names:
+            raise ValueError(
+                f"cycles= requires a {_CYCLE_NUM!r} column on {name}; "
+                f"columns are {schema_names}"
+            )
+        filters = [(_CYCLE_NUM, "in", list(cycles))]
+
+    # ``pq.read_table`` supports filters across pyarrow versions; ParquetFile.read
+    # does not always accept the keyword.
+    buffer.seek(0)
+    table = pq.read_table(buffer, columns=read_columns, filters=filters)
+    if (
+        columns is not None
+        and cycles is not None
+        and _CYCLE_NUM in table.column_names
+        and _CYCLE_NUM not in columns
+    ):
+        table = table.drop([_CYCLE_NUM])
+    frame = table.to_pandas()
     return _normalize_frame_nulls(frame)
 
 
@@ -353,6 +413,252 @@ def read_meta(path: PathLike) -> dict:
             f"Unsupported zip cellpy version {version} in {path}"
         )
     return meta_doc
+
+
+def _open_v9_zip(path: Path) -> tuple[zipfile.ZipFile, dict]:
+    """Open a v9 zip and return ``(ZipFile, meta_doc)``. Caller closes the zip."""
+    if not path.is_file():
+        raise IOError(f"File does not exist: {path}")
+    zf = zipfile.ZipFile(path, mode="r")
+    try:
+        meta_raw = zf.read(META_JSON_NAME)
+    except KeyError:
+        zf.close()
+        raise CorruptCellpyFile(f"{path} is a zip but missing {META_JSON_NAME}") from None
+    meta_doc = json.loads(meta_raw.decode("utf-8"))
+    version = int(meta_doc.get("cellpy_file_version", 0))
+    if version != CELLPY_FILE_VERSION:
+        zf.close()
+        raise WrongFileVersion(
+            f"Unsupported zip cellpy version {version} in {path}"
+        )
+    return zf, meta_doc
+
+
+def _parquet_footer(zf: zipfile.ZipFile, member: str) -> tuple[tuple[str, ...], int]:
+    """Schema names and row count from a parquet member footer only."""
+    import pyarrow.parquet as pq
+
+    try:
+        with zf.open(member) as handle:
+            parquet = pq.ParquetFile(handle)
+            names = tuple(parquet.schema_arrow.names)
+            rows = int(parquet.metadata.num_rows)
+    except KeyError as e:
+        raise CorruptCellpyFile(f"missing zip member {member!r}") from e
+    return names, rows
+
+
+def peek(path: PathLike) -> CellpyManifest:
+    """Cheap v9 manifest: ``meta.json`` + parquet footers, no table bodies.
+
+    Does not decompress or materialise raw/steps/summary row data. ``cycle_count``
+    is the summary member's row count when present.
+    """
+    path = Path(path)
+    zf, meta_doc = _open_v9_zip(path)
+    try:
+        infos = {info.filename: info for info in zf.infolist()}
+        frames: list[str] = []
+        columns: dict[str, tuple[str, ...]] = {}
+        num_rows: dict[str, int] = {}
+        member_sizes: dict[str, int] = {META_JSON_NAME: infos[META_JSON_NAME].file_size}
+        for frame, member in _FRAME_MEMBERS.items():
+            if member not in infos:
+                continue
+            names, rows = _parquet_footer(zf, member)
+            frames.append(frame)
+            columns[frame] = names
+            num_rows[frame] = rows
+            member_sizes[member] = infos[member].file_size
+        cycle_count = num_rows.get("summary")
+        cell = dict(meta_doc.get("cell") or {})
+        tests = dict(meta_doc.get("tests") or {})
+        raw_files = num_rows.get("fid", 0)
+        return CellpyManifest(
+            path=str(path),
+            cellpy_file_version=int(meta_doc.get("cellpy_file_version", 0)),
+            cell=cell,
+            tests=tests,
+            frames=tuple(frames),
+            columns=columns,
+            num_rows=num_rows,
+            member_sizes=member_sizes,
+            cycle_count=cycle_count,
+            raw_data_files=raw_files,
+            meta=meta_doc,
+        )
+    finally:
+        zf.close()
+
+
+def _normalize_cycles(cycles: Any) -> list[int] | None:
+    if cycles is None:
+        return None
+    if isinstance(cycles, range):
+        return list(cycles)
+    values = [int(value) for value in cycles]
+    if not values:
+        return []
+    return values
+
+
+def _legacy_to_native_for_frame(frame: str) -> dict[str, str]:
+    """Legacy header → on-disk native name for one frame family."""
+    from cellpycore.legacy import mapping
+
+    if frame == "summary":
+        return {
+            legacy: native
+            for native, legacy in cellpy_file_translate._summary_native_to_legacy_rename().items()
+        }
+    if frame == "steps":
+        return {legacy: native for native, legacy in mapping.native_to_legacy_step().items()}
+    if frame == "raw":
+        return {legacy: native for native, legacy in mapping.RAW_PAIRS}
+    return {}
+
+
+def _resolve_on_disk_columns(
+    requested: Any,
+    *,
+    frame: str,
+    schema_names: list[str],
+) -> list[str] | None:
+    """Map a columns= argument to on-disk native names for one frame."""
+    if requested is None:
+        return None
+    if isinstance(requested, Mapping):
+        if frame not in requested or requested[frame] is None:
+            return None
+        names = list(requested[frame])
+    else:
+        names = list(requested)
+    resolved: list[str] = []
+    legacy_to_native = _legacy_to_native_for_frame(frame)
+    for name in names:
+        if name in schema_names:
+            resolved.append(name)
+            continue
+        if name in _CYCLE_ALIASES and _CYCLE_NUM in schema_names:
+            if _CYCLE_NUM not in resolved:
+                resolved.append(_CYCLE_NUM)
+            continue
+        native = legacy_to_native.get(name)
+        if native and native in schema_names:
+            resolved.append(native)
+            continue
+        raise ValueError(
+            f"unknown column {name!r} for frame {frame!r}; available: {schema_names}"
+        )
+    return resolved
+
+
+def _columns_for_frame(columns: Any, frame: str) -> Any:
+    if columns is None:
+        return None
+    if isinstance(columns, Mapping):
+        return columns
+    return columns
+
+
+def read_frames(
+    path: PathLike,
+    *,
+    frames: tuple[str, ...] | list[str] = ("summary",),
+    columns: Mapping[str, list[str]] | list[str] | tuple[str, ...] | None = None,
+    cycles: Any = None,
+) -> LoadResult:
+    """Load only the requested v9 frames (default: summary only).
+
+    Unrequested parquet members are not read. ``columns`` projects with
+    pyarrow (native on-disk names; ``cycle`` / ``cycle_index`` alias
+    ``cycle_num``). ``cycles`` keeps rows whose ``cycle_num`` is in the list
+    or range. Always applies ``meta.json``. Returns the same ``LoadResult``
+    shape as ``load`` (legacy-named frames, then ``CellpyCell`` may re-native).
+    """
+    wanted = tuple(frames)
+    unknown = [name for name in wanted if name not in _VALID_FRAMES]
+    if unknown:
+        raise ValueError(
+            f"unknown frame(s) {unknown}; expected one of {sorted(_VALID_FRAMES)}"
+        )
+    if not wanted:
+        raise ValueError("frames must list at least one of raw, steps, summary, fid")
+
+    path = Path(path)
+    cycle_values = _normalize_cycles(cycles)
+    zf, meta_doc = _open_v9_zip(path)
+    try:
+        data = ds.Data()
+        data.raw = externals.pandas.DataFrame()
+        data.steps = externals.pandas.DataFrame()
+        data.summary = externals.pandas.DataFrame()
+        data.raw_data_files = []
+        data.raw_data_files_length = []
+
+        for frame in wanted:
+            member = _FRAME_MEMBERS[frame]
+            if member not in zf.namelist():
+                if frame == "fid":
+                    continue
+                raise CorruptCellpyFile(f"missing zip member {member!r}")
+            import pyarrow.parquet as pq
+
+            # Resolve projection against the footer without a full decode first.
+            with zf.open(member) as handle:
+                schema_names = list(pq.ParquetFile(handle).schema_arrow.names)
+            on_disk = _resolve_on_disk_columns(
+                _columns_for_frame(columns, frame),
+                frame=frame,
+                schema_names=schema_names,
+            )
+            use_cycles = cycle_values if _CYCLE_NUM in schema_names else None
+            if cycle_values is not None and use_cycles is None and frame in {
+                "summary",
+                "steps",
+                "raw",
+            }:
+                raise ValueError(
+                    f"cycles= needs {_CYCLE_NUM!r} on {frame}; columns are {schema_names}"
+                )
+            table = _read_parquet_member(
+                zf, member, columns=on_disk, cycles=use_cycles
+            )
+            if frame == "raw":
+                data.raw = table
+            elif frame == "steps":
+                data.steps = table
+            elif frame == "summary":
+                data.summary = table
+            elif frame == "fid":
+                data.raw_data_files, data.raw_data_files_length = (
+                    cellpy_file_fids.convert2fid_list(table)
+                )
+
+        # Summary-only (and other partial) loads must not open raw/steps members
+        # that were not requested — including the schema-only raw peek that
+        # ``load_raw=False`` performs. Leave raw as an empty frame with no
+        # ``_raw_source``; callers that need a later raw-preserving save should
+        # use ``load(..., load_raw=False)`` instead.
+
+        meta_archive.apply_meta_document(data, meta_doc)
+        cellpy_file_translate.to_legacy(data, injected_test_id=False)
+        had = meta_doc.get("frames_had_test_id") or {
+            "raw": True,
+            "steps": False,
+            "summary": False,
+        }
+        _strip_injected_test_id(data, had)
+        data.loaded_from = str(path)
+
+        units_payload = meta_doc.get("cellpy_units")
+        stored_units = dict(units_payload) if isinstance(units_payload, Mapping) else None
+        return LoadResult.from_limits(
+            data, CELLPY_FILE_VERSION, LoadLimits(), cellpy_units=stored_units
+        )
+    finally:
+        zf.close()
 
 
 def get_version_from_zip(path: PathLike) -> int:

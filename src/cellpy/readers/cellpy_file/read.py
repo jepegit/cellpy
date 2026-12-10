@@ -461,3 +461,28 @@ def load(
             data, limits = load_current_version(filename, selector=selector)
 
     return LoadResult.from_limits(data, cellpy_file_version, limits)
+
+
+def read_frames(
+    filename,
+    *,
+    frames=("summary",),
+    columns=None,
+    cycles=None,
+) -> LoadResult:
+    """Partial v9 load: only the requested parquet frames.
+
+    See ``cellpy.readers.cellpy_file.v9.read_frames``. HDF5 files raise
+    ``ValueError`` — use ``load`` for those.
+    """
+    from cellpy.readers.cellpy_file import v9 as cellpy_file_v9
+
+    if not os.path.isfile(filename):
+        raise IOError(f"File does not exist: {filename}")
+    if not cellpy_file_v9.is_zip_cellpy(filename):
+        raise ValueError(
+            f"read_frames needs a v9 .cellpy zip; {filename} is not a zip cellpy file"
+        )
+    return cellpy_file_v9.read_frames(
+        filename, frames=frames, columns=columns, cycles=cycles
+    )

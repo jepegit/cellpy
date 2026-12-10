@@ -34,8 +34,10 @@ logging.getLogger(__name__).addHandler(logging.NullHandler())
 # Sanctioned top-level API (v2, issue #509): ``cellpy.get`` is the primary
 # entry point; ``cellpy.merge_cells`` and ``cellpy.print_instruments`` are the
 # supporting conveniences. ``cellpy.read_meta`` peeks cellpy-file metadata
-# without loading frames (issue #799). Everything else is reached via explicit
-# module paths (``cellpy.cellreader``, ``cellpy.config`` / ``cellpy.config.session``).
+# without loading frames (issue #799). ``cellpy.peek`` / ``cellpy.read_frames``
+# are the cheap v9 partial-read helpers. Everything else is reached via
+# explicit module paths (``cellpy.cellreader``, ``cellpy.config`` /
+# ``cellpy.config.session``).
 
 __all__ = [
     "cellreader",
@@ -45,9 +47,11 @@ __all__ = [
     "filefinder",
     "get",
     "merge_cells",
+    "peek",
     "print_instruments",
     "list_instruments",
     "instrument_meta_schema",
+    "read_frames",
     "read_meta",
     "do",
 ]
@@ -84,6 +88,43 @@ def read_meta(path):
     from cellpy.readers.cellpy_file import read_meta as _read_meta
 
     return _read_meta(path)
+
+
+def peek(path):
+    """Cheap v9 manifest: meta, frame column lists, row counts, member sizes.
+
+    Reads ``meta.json`` and parquet footers only — no table bodies. See
+    ``cellpy.readers.cellpy_file.v9.peek``.
+    """
+    from cellpy.readers.cellpy_file import peek as _peek
+
+    return _peek(path)
+
+
+def read_frames(path, *, frames=("summary",), columns=None, cycles=None):
+    """Load only selected frames from a v9 ``.cellpy`` file into a ``CellpyCell``.
+
+    Default ``frames=("summary",)`` does not open steps or raw. ``columns``
+    projects with pyarrow (native names; ``cycle`` / ``cycle_index`` alias
+    ``cycle_num``). ``cycles`` keeps matching ``cycle_num`` rows. See
+    ``cellpy.readers.cellpy_file.v9.read_frames``.
+    """
+    from cellpy.readers.cellpy_file import read_frames as _read_frames
+    from cellpy.readers.cellreader import CellpyCell
+
+    result = _read_frames(path, frames=frames, columns=columns, cycles=cycles)
+    cell = CellpyCell()
+    cell.data = result.data
+    if cell.native_schema:
+        from cellpy.readers.cellpy_file import translate as cellpy_file_translate
+
+        cellpy_file_translate.to_native(cell.data)
+    if result.cellpy_units:
+        cell.cellpy_units.update(result.cellpy_units)
+    cell._invent_a_cell_name(path)
+    cell.last_uploaded_from = path
+    cell.cellpy_file_name = path
+    return cell
 
 
 def __getattr__(name: str) -> Any:

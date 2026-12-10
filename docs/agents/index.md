@@ -129,6 +129,30 @@ meta = cellpy.read_meta("out/my_cell.cellpy")
 mass = meta["cell"]["mass"]  # also under tests["0"]["cell"] on v9 archives
 ```
 
+Cheap v9 manifest (meta + parquet footers: column lists, row counts, member
+sizes, summary cycle count — still no table bodies):
+
+```python
+info = cellpy.peek("out/my_cell.cellpy")
+info.cycle_count          # summary.parquet row count
+info.columns["summary"]   # on-disk native names
+info.member_sizes         # zip member byte sizes
+```
+
+Load only the summary frame from a v9 file (does not open steps or raw).
+Optional `columns=` (pyarrow projection; `cycle` / `cycle_index` alias
+`cycle_num`) and `cycles=` (keep matching `cycle_num` rows):
+
+```python
+c = cellpy.read_frames(
+    "out/my_cell.cellpy",
+    frames=("summary",),
+    columns=["cycle_num", "discharge_capacity"],
+    cycles=range(1, 51),
+)
+c.data.summary  # only those cycles / columns (+ test_id when injected)
+```
+
 Build an ingestion form for a picked instrument (shared `cellpy.get` meta knobs today):
 
 ```python
@@ -301,6 +325,9 @@ Useful methods on `CellpyCell` (non-exhaustive):
   rows with no cycle number, cycle numbers that go back, or a text
   column that is empty in the first chunks (or leave that column out
   with `passthrough_columns`). Not a `batch.load` argument.
+- `cellpy.peek("cell.cellpy")` is the cheap v9 manifest (footers only).
+  `cellpy.read_frames("cell.cellpy", frames=("summary",))` loads summary
+  without opening steps or raw; pass `columns=` / `cycles=` to project.
 - `cellpy.get("cell.cellpy", load_raw=False)` opens a v9 file with steps,
   summary and metadata only (`c.data.raw` has the columns but no rows), for
   plotting or reading summaries of a big cell. Methods that need raw rows
