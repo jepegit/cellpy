@@ -1,6 +1,6 @@
 # History
 
-## Unreleased
+## [2.2.2] - 2026-12-10
 
 - `cellpy.peek(path)` returns a cheap v9 manifest (meta, frame column lists,
   row counts, zip member sizes, summary `cycle_count`) from parquet footers
@@ -8,6 +8,7 @@
   columns=None, cycles=None)` loads only the requested v9 frames with pyarrow
   column projection and optional `cycle_num` filtering. Summary-only does not
   open steps or raw. Existing `get` / `load_raw=False` behaviour is unchanged.
+  (#1294)
 
 ## [2.2.1] - 2026-12-06
 
