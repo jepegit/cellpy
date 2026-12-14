@@ -11,6 +11,14 @@ import cellpy.config as config
 from cellpy import cli_api
 
 
+@pytest.fixture(autouse=True)
+def keep_cwd(monkeypatch):
+    """start_jupyter changes directory; put it back for the tests that follow."""
+    import os
+
+    monkeypatch.chdir(os.getcwd())
+
+
 @pytest.fixture
 def no_jupyter_on_path(monkeypatch):
     import importlib.util
