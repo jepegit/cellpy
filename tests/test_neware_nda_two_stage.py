@@ -163,3 +163,63 @@ def test_bts85_ndax_keeps_cell_temperature(parameters, caplog):
     dropped_warnings = [r.getMessage() for r in caplog.records if "does not recognise" in r.getMessage()]
     assert not any(column in message for column in _BTS85_AUX_COLUMNS for message in dropped_warnings)
     assert raw_plot(cell, y="aux_temperature_cell", backend="matplotlib") is not None
+
+
+def _split_frame():
+    """Two charge steps and a rest in one cycle, counters reset per step."""
+    import pandas as pd
+
+    return pd.DataFrame(
+        {
+            "cycle_count": [1] * 7,
+            "step_count": [1, 1, 2, 2, 3, 3, 3],
+            "step_type": ["CC_Chg", "CC_Chg", "Rest", "Rest", "CC_Chg", "CC_Chg", "CC_Chg"],
+            "capacity_mAh": [0.0, 860.0, 0.0, 0.0, 0.0, 7.0, 14.3],
+        }
+    )
+
+
+def test_split_cumulates_per_step_counters_within_the_cycle():
+    """#1293: a SOC-setting charge plus a pulse sums to 874.3, not 14.3."""
+    out = neware_nda.split_to_charge_discharge(_split_frame(), fillna_zero=True, cumulate=True)
+    charge = out[neware_nda.CHARGE_DISCHARGE_CAP_COLUMNS["charge"]].to_list()
+    assert charge == pytest.approx([0.0, 860.0, 860.0, 860.0, 860.0, 867.0, 874.3])
+    assert out[neware_nda.CHARGE_DISCHARGE_CAP_COLUMNS["discharge"]].to_list() == [0.0] * 7
+
+
+def test_split_without_cumulate_keeps_the_raw_counter():
+    out = neware_nda.split_to_charge_discharge(_split_frame(), fillna_zero=True)
+    assert out[neware_nda.CHARGE_DISCHARGE_CAP_COLUMNS["charge"]].iloc[-1] == pytest.approx(14.3)
+
+
+@pytest.mark.essential
+@pytest.mark.parametrize("harmonized", [True, False], ids=["harmonized", "legacy"])
+def test_ndax_cycle_totals_are_the_sum_of_their_steps(parameters, monkeypatch, harmonized):
+    """#1293: cycle 1 of the test .ndax has four charge steps (1418.76 mAh).
+
+    Pins the counter behaviour on both load paths so a later loader change
+    cannot revert it silently.
+    """
+    import warnings
+
+    import cellpy
+    import cellpy.config as config
+    from cellpy.readers.instruments.harmonize import ResetGranularityWarning
+
+    monkeypatch.setattr(config.reader, "use_harmonized_raw", harmonized)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", ResetGranularityWarning)
+        c = cellpy.get(parameters.nw_nda_file_path, instrument="neware_nda")
+    steps = c.data.steps
+    first = steps[steps["cycle_num"] == 1]
+    charge_steps = first[first["step_type"] == "charge"]
+    summary = c.data.summary.reset_index(drop=True)
+
+    # The steps' own deltas (last - first) add up to the cycle total.
+    deltas = (charge_steps["charge_capacity_last"] - charge_steps["charge_capacity_first"]).sum()
+    assert deltas == pytest.approx(1418.757, abs=0.01)
+    assert summary["charge_capacity"].iloc[0] == pytest.approx(1418.757, abs=0.01)
+    raw = c.data.raw
+    cycle_one = raw["cycle_num"] == 1
+    for column in ("cumulative_charge_capacity", "cumulative_charge_energy"):
+        assert raw.loc[cycle_one, column].is_monotonic_increasing, column

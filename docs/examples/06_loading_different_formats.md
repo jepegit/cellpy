@@ -336,6 +336,19 @@ Neware shows up in two ways:
 c = cellpy.get("my_cell.nda", instrument="neware_nda")
 ```
 
+Notes on the binary reader:
+
+- The tester restarts its capacity and energy counters at every step. cellpy
+  adds the steps of each cycle together, so a cycle with several charge or
+  discharge steps (a pulse, a DCIR block, a SOC-setting charge) gets its full
+  total on the summary (#1293). The text exports are handled the same way.
+- Current is in mA (`c.data.raw_units`). Step-jump resistance (`add_step_ir`)
+  converts to ohms for you (#1289).
+- The first record of a step can repeat the voltage and current of the
+  second (the test file logs the same reading at t = 0 s and t = 1 s, and the
+  first one is already under current). Anything that reads "the first point
+  of a step", such as `ir_start`, sees the reading one logging interval in.
+
 For exported Neware files, the default text `model` is `"ONE"` (`"UIO"` is a nickname for the same layout). Using the method above for instrument info, you will also see those model names listed under `neware_txt`:
 
 

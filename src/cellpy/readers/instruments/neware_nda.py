@@ -38,6 +38,7 @@ FASTNDA_CHARGE_COLUMN = "capacity_mAh"
 FASTNDA_ENERGY_COLUMN = "energy_mWh"
 FASTNDA_POWER_COLUMN = "power_mW"
 FASTNDA_CYCLE_COLUMN = "cycle_count"
+FASTNDA_STEP_COUNT_COLUMN = "step_count"
 
 FASTNDA_CHARGE_ID = "_Chg"
 FASTNDA_DISCHARGE_ID = "_DChg"
@@ -177,19 +178,29 @@ def units_from_fastnda_columns(renaming: dict[str, str]) -> dict[str, str]:
 
 
 def split_to_charge_discharge(
-    df, 
-    original_col=FASTNDA_CHARGE_COLUMN, 
+    df,
+    original_col=FASTNDA_CHARGE_COLUMN,
     new_cols=CHARGE_DISCHARGE_CAP_COLUMNS,
-    cycle_col=FASTNDA_CYCLE_COLUMN, fillna_zero=False
+    cycle_col=FASTNDA_CYCLE_COLUMN,
+    fillna_zero=False,
+    cumulate=False,
 ):
     """Create charge and discharge columns from the original capacity column.
-    
+
+    fastnda's capacity and energy counters restart at 0 at every step. With
+    ``cumulate=True`` the two new columns are made cumulative within each
+    cycle with the shared `cumulate_per_step` helper (#1290, #1293), so a
+    cycle with several charge or discharge steps (pulses, DCIR, a
+    SOC-setting charge) gets its full total on the summary.
+
     Args:
         df: DataFrame containing the original data (with original column names).
         original_col: The original column name containing the capacity data.
         new_cols: A dictionary containing the new column names for charge and discharge.
         cycle_col: The column name containing the cycle number.
         fillna_zero: If True, fill NaN values with 0.0.
+        cumulate: If True, sum the per-step counter into cycle totals. Use it
+            for capacity and energy, not for power.
     """
     if original_col not in df.columns:
         logging.debug(f"Original column {original_col} not found in dataframe")
@@ -205,6 +216,17 @@ def split_to_charge_discharge(
     df[cols] = df.groupby(cycle_col, sort=False)[cols].ffill()
     if fillna_zero:
         df[cols] = df[cols].fillna(0.0)
+    if cumulate:
+        from cellpy.readers.instruments.step_counters import cumulate_per_step
+
+        # step_count is fastnda's running step counter; step_index can repeat
+        # inside a loop. Rests now hold the previous value (forward fill),
+        # which the helper counts as nothing.
+        step_col = FASTNDA_STEP_COUNT_COLUMN if FASTNDA_STEP_COUNT_COLUMN in df.columns else "step_index"
+        cycles = df[cycle_col].to_numpy()
+        steps = df[step_col].to_numpy()
+        for col in cols:
+            df[col] = cumulate_per_step(df[col].to_numpy(), cycles, steps)
     return df
 
 def unix_time_s_to_datetime(unix_time_s: float | pd.Series, utc: bool = True) -> datetime | pd.Series:
@@ -454,8 +476,22 @@ class DataLoader(BaseLoader):
 
         raw_data = fnda.read(file_name, **kwargs)
         raw_data = raw_data.to_pandas()
-        raw_data = split_to_charge_discharge(raw_data, original_col=FASTNDA_CHARGE_COLUMN, new_cols=CHARGE_DISCHARGE_CAP_COLUMNS, cycle_col=FASTNDA_CYCLE_COLUMN, fillna_zero=True)
-        raw_data = split_to_charge_discharge(raw_data, original_col=FASTNDA_ENERGY_COLUMN, new_cols=CHARGE_DISCHARGE_ENERGY_COLUMNS, cycle_col=FASTNDA_CYCLE_COLUMN, fillna_zero=True)
+        raw_data = split_to_charge_discharge(
+            raw_data,
+            original_col=FASTNDA_CHARGE_COLUMN,
+            new_cols=CHARGE_DISCHARGE_CAP_COLUMNS,
+            cycle_col=FASTNDA_CYCLE_COLUMN,
+            fillna_zero=True,
+            cumulate=True,
+        )
+        raw_data = split_to_charge_discharge(
+            raw_data,
+            original_col=FASTNDA_ENERGY_COLUMN,
+            new_cols=CHARGE_DISCHARGE_ENERGY_COLUMNS,
+            cycle_col=FASTNDA_CYCLE_COLUMN,
+            fillna_zero=True,
+            cumulate=True,
+        )
         raw_data = split_to_charge_discharge(raw_data, original_col=FASTNDA_POWER_COLUMN, new_cols=CHARGE_DISCHARGE_POWER_COLUMNS, cycle_col=FASTNDA_CYCLE_COLUMN, fillna_zero=True)
 
         if not USE_LOCAL_FASTNDA:
@@ -467,16 +503,3 @@ def _process_fastnda_data(raw_data):
     print("PROCESSING FASTNDA DATA FROM NON-LOCALFASTNDA LIBRARY".center(100, "="))
     print(".... not needed yet (still in sync)?")
     return raw_data
-
-
-def _check_get():
-    import cellpy
-
-    print("RUNNING _CHECK_GET".center(100, "="))
-    name = r"C:\scripting\cellpy\testdata\data\20260302_IFE_BTS85_2_9_8_1.ndax"
-    c = cellpy.get(name, instrument="neware_nda", random_keyword="test-random-keyword")
-    print(c)
-
-
-if __name__ == "__main__":
-    _check_get()
