@@ -206,6 +206,13 @@ Quick facts:
   → one row per rest-then-pulse step: `r_first`, `r_<t>s`, `censored_<t>s`
   (pulse ended or went CV before t), `r_end`, `v_rest_end`, `i_pulse`, in Ω
   from the rest-end voltage. Raw-row based; `add_step_ir` is step-table based.
+- Opt-in energy (#1291): `c.add_energy_columns()` or
+  `make_summary(calculate_energy=True)` adds `charge_energy` /
+  `discharge_energy` (raw energy unit), `potential_{charge,discharge}_mean_cw`
+  (E/Q in V), `energy_efficiency` and `voltage_efficiency` (discharge over
+  charge, %, every `cycle_mode`) and `potential_hysteresis_cw` (V). Uses the
+  raw energy counters, else integrates V dQ from raw rows. Zero direction ⇒
+  NaN. `steps.potential_mean` is a plain row mean, not E/Q.
 - Opt-in rated check-ups: `checkup_readings(c, rates=("3c4", "c4", "c20"))`
   matches peak step `c_rate` within absolute `rate_tolerance` (default `0.05`)
   and returns `capacity_c4`-style names (`cellpy.utils.rate_token` /

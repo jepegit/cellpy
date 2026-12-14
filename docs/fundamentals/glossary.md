@@ -86,7 +86,7 @@ script.
 | C-rate | `c_rate` (steps); `charge_c_rate` / `discharge_c_rate` (summary) | Meaningless until you set `nominal_capacity=` (`c.data.nom_cap`). |
 | nominal / rated / nameplate capacity | `nominal_capacity=` / `c.data.nom_cap` | Used for C-rates and equivalent full cycles, not for scaling the capacity columns. |
 | equivalent full cycles / EFC | `equivalent_full_cycles` | Throughput / (2 × nominal capacity). Also `normalized_cycle_index`. |
-| energy efficiency | `energy_efficiency` | On the summary, next to coulombic efficiency. |
+| energy efficiency | `energy_efficiency` | Opt-in summary column, 100 · E_discharge / E_charge for every `cycle_mode` (`c.add_energy_columns()` or `make_summary(calculate_energy=True)`). |
 | voltage | `potential` | cellpy says potential, not voltage, on the frames. |
 | current | `current` | Same word. |
 
