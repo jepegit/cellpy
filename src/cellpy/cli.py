@@ -579,12 +579,13 @@ def serve(
         typer.Option(
             "--executable",
             "-e",
-            help="Custom Jupyter executable (needed if Jupyter is not in the same env as cellpy)",
+            help="Custom Jupyter executable. Default: reader.jupyter_executable from the config, then jupyter on PATH, then python -m jupyter in cellpy's env.",
         ),
     ] = None,
 ):
     """Start a Jupyter server."""
-    cli_api.start_jupyter(lab=lab, directory=directory, executable=executable, echo=_echo())
+    if not cli_api.start_jupyter(lab=lab, directory=directory, executable=executable, echo=_echo()):
+        raise typer.Exit(code=1)
 
 
 # ----------------------- mcp ----------------------------------------

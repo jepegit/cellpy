@@ -1729,13 +1729,56 @@ def _get_author_name():
     return author_name
 
 
-def _serve(server, executable=None):
-    _ui().step(f"serving with jupyter {server}")
-    # TODO: search for jupyter and find the right one
+def _jupyter_command(executable=None) -> Optional[list]:
+    """The command that starts Jupyter, or ``None`` if none is found (#660).
+
+    Order: ``executable`` (the ``--executable`` option), then the
+    ``reader.jupyter_executable`` setting, then ``jupyter``. A name that is
+    not a file is looked up on ``PATH``. If that fails and Jupyter is
+    installed in cellpy's own environment, it is run with this Python
+    (``python -m jupyter``). That covers ``uv tool`` installs, where the
+    environment's scripts are not on ``PATH``.
+    """
+    import importlib.util
+    import shutil
+
     if executable is None:
-        executable = "jupyter"
-    subprocess.run([executable, server], check=True)
+        executable = getattr(config.reader, "jupyter_executable", None) or "jupyter"
+    executable = os.path.expanduser(str(executable))
+    if os.path.isfile(executable):
+        return [executable]
+    found = shutil.which(executable)
+    if found:
+        return [found]
+    if importlib.util.find_spec("jupyter_core") is not None:
+        return [sys.executable, "-m", "jupyter"]
+    return None
+
+
+def _serve(server, executable=None) -> bool:
+    """Run ``jupyter <server>`` until it stops. Returns False if it could not start."""
+    command = _jupyter_command(executable)
+    if command is None:
+        _ui().fail(
+            "jupyter",
+            f"could not find {executable or config.reader.jupyter_executable or 'jupyter'!r}",
+            hint="install Jupyter in cellpy's environment, or pass --executable / set "
+            "reader.jupyter_executable in cellpy.toml to the full path",
+        )
+        return False
+    _ui().step(f"serving with jupyter {server} ({' '.join(command)})")
+    try:
+        subprocess.run([*command, server], check=True)
+    except FileNotFoundError as exc:
+        _ui().fail("jupyter", f"could not start {command[0]!r} ({exc})")
+        return False
+    except subprocess.CalledProcessError as exc:
+        _ui().fail("jupyter", f"jupyter {server} exited with code {exc.returncode}")
+        return False
+    except KeyboardInterrupt:
+        pass
     _ui().step("stopped serving")
+    return True
 
 
 
@@ -1917,8 +1960,8 @@ def start_jupyter(
     directory=None,
     executable=None,
     echo: Optional[Echo] = None,
-) -> None:
-    """Library form of ``cellpy serve``."""
+) -> bool:
+    """Library form of ``cellpy serve``. Returns False if Jupyter could not run."""
     with _using_echo(echo):
         if directory is None:
             directory = config.paths.notebookdir
@@ -1933,11 +1976,11 @@ def start_jupyter(
                 f"{directory} does not exist",
                 hint="cellpy setup, or pass --directory",
             )
-            return
+            return False
 
         server = "lab" if lab else "notebook"
         os.chdir(directory)
-        _serve(server, executable=executable)
+        return _serve(server, executable=executable)
 
 
 def edit_file(
