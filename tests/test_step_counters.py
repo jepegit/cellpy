@@ -174,9 +174,20 @@ def test_neware_txt_gives_the_same_totals_on_both_load_paths(parameters, monkeyp
 
 
 @pytest.mark.essential
-def test_cellpy_get_shows_the_reset_warning(parameters):
-    """neware_nda counters restart per step but are declared per cycle (#1293)."""
-    import cellpy
+def test_cellpy_get_shows_the_reset_warning(parameters, monkeypatch):
+    """A per-step counter declared per cycle is reported, not silenced.
 
+    neware_nda is fixed (#1293), so undo its fix here to get such a counter.
+    """
+    import cellpy
+    from cellpy.readers.instruments import neware_nda
+
+    original = neware_nda.split_to_charge_discharge
+
+    def without_cumulate(*args, **kwargs):
+        kwargs["cumulate"] = False
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(neware_nda, "split_to_charge_discharge", without_cumulate)
     with pytest.warns(ResetGranularityWarning, match="drops back inside"):
         cellpy.get(parameters.nw_nda_file_path, instrument="neware_nda")
