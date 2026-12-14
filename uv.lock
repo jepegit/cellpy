@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.13"
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'win32'",
@@ -445,7 +445,7 @@ requires-dist = [
     { name = "cellpy-figure", marker = "extra == 'all'", specifier = "==0.1.0" },
     { name = "cellpy-figure", marker = "extra == 'batch'", specifier = "==0.1.0" },
     { name = "cellpy-figure", marker = "extra == 'plotting-mpl'", specifier = "==0.1.0" },
-    { name = "cellpycore", specifier = "==0.2.7" },
+    { name = "cellpycore", specifier = "==0.2.8" },
     { name = "charset-normalizer" },
     { name = "cookiecutter" },
     { name = "dateparser" },
@@ -546,16 +546,16 @@ wheels = [
 
 [[package]]
 name = "cellpycore"
-version = "0.2.7"
+version = "0.2.8"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pandas" },
     { name = "polars" },
     { name = "pyarrow" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/aa/27/5b0774ec7606f1db14863689c42bd700234fe3f22f07beb9a9caa01d473f/cellpycore-0.2.7.tar.gz", hash = "sha256:42e2a8ab070bdad75568a42e979ed830576c8508f84fc151e25b03ec2e26714a", size = 924732, upload-time = "2026-12-03T16:38:13.508Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/e5/88/a8979cecc69fed6fe02cf2727142c0f37b7259c87e4e591fa858f9ca7e85/cellpycore-0.2.8.tar.gz", hash = "sha256:01d068274e3bf6e7b72f9debd02a69b05a39d6fa1768334e7d0a8ee186855d88", size = 926024, upload-time = "2026-12-14T21:24:50.616Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/70/03/adbb89427e6260aa5b263977b59723f15d47801e83b177e4a70b2150be3e/cellpycore-0.2.7-py3-none-any.whl", hash = "sha256:f39128b8ee9ac655b115fe4bf435eb8be359762822cc98fd3ca80bd08f7569dc", size = 96024, upload-time = "2026-12-03T16:38:12.093Z" },
+    { url = "https://files.pythonhosted.org/packages/7a/71/ff643543875105fe8dcf25df2d63907c16d69404962491e5c2a29c68cc4c/cellpycore-0.2.8-py3-none-any.whl", hash = "sha256:41ca2574ec5e3e7fdebc554c10ec119594d400749a6b635a67936ef62a7f36f1", size = 96258, upload-time = "2026-12-14T21:24:49.092Z" },
 ]
 
 [[package]]
@@ -2626,7 +2626,7 @@ name = "pexpect"
 version = "4.9.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "ptyprocess" },
+    { name = "ptyprocess", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/42/92/cc564bf6381ff43ce1f4d06852fc19a2f11d180f23dc32d9588bee2f149d/pexpect-4.9.0.tar.gz", hash = "sha256:ee7d41123f3c9911050ea2c2dac107568dc43b2d3b0c7557a33212c398ead30f", size = 166450, upload-time = "2023-11-25T09:07:26.339Z" }
 wheels = [
@@ -3893,9 +3893,9 @@ name = "sqlalchemy-access"
 version = "2.0.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "pyodbc" },
-    { name = "pywin32" },
-    { name = "sqlalchemy" },
+    { name = "pyodbc", marker = "sys_platform == 'win32'" },
+    { name = "pywin32", marker = "sys_platform == 'win32'" },
+    { name = "sqlalchemy", marker = "sys_platform == 'win32'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/3f/e3/02801e7b150342be8b7146227beb7943723511eb2f074bb836eae05e7578/sqlalchemy_access-2.0.3.tar.gz", hash = "sha256:89174a94e0ebd6c32470282d143aef0c0fbe3aafdee2c40956cd417648cb317e", size = 18011, upload-time = "2024-09-08T14:16:16.866Z" }
 wheels = [
