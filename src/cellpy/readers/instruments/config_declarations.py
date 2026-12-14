@@ -53,12 +53,9 @@ _CUMULATIVE_DEFAULTS = (
     "cumulative_discharge_energy",
 )
 
-#: Capacity columns the legacy ``cumulate_capacity_within_cycle`` post-processor
-#: acts on. It touches only the capacities, never the energies.
-_CUMULATED_CAPACITIES = (
-    "cumulative_charge_capacity",
-    "cumulative_discharge_capacity",
-)
+#: Columns the legacy ``cumulate_capacity_within_cycle`` post-processor acts
+#: on: the capacities and, since #1290, the energies too.
+_CUMULATED_COUNTERS = _CUMULATIVE_DEFAULTS
 
 #: Legacy post-processor → the native column it parses from a duration string.
 _DURATION_POST_PROCESSORS = {
@@ -491,7 +488,7 @@ def declarations_from_configuration(
     }
 
     # A configuration that runs ``cumulate_capacity_within_cycle`` is *stating*
-    # that its vendor capacities reset every step: the post-processor offsets
+    # that its vendor capacities and energies reset every step: the post-processor offsets
     # each step by the running total of the cycle's completed steps, which is
     # exactly what ``ResetGranularity.PER_STEP`` means. Reading it here is the
     # difference between deriving the granularity and guessing it — and a wrong
@@ -500,7 +497,7 @@ def declarations_from_configuration(
         granularity.update(
             {
                 column: ResetGranularity.PER_STEP
-                for column in _CUMULATED_CAPACITIES
+                for column in _CUMULATED_COUNTERS
                 if column in targets
             }
         )

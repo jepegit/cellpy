@@ -1823,10 +1823,10 @@ class CellpyCell:
             return None
 
         try:
-            from cellpy.readers.instruments.harmonize import harmonize
+            from cellpy.readers.instruments.harmonize import ResetGranularityWarning, harmonize
 
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
                 if refuse_copying:
                     loader.refuse_copying = True
                 vendor = loader.parse(source, **parse_kwargs)
@@ -1840,6 +1840,11 @@ class CellpyCell:
             )
             return None
 
+        # Other warnings from the vendor parse stay silent, but a rebase or a
+        # suspicious reset declaration must reach the user (#989, #1290).
+        for item in caught:
+            if issubclass(item.category, ResetGranularityWarning):
+                warnings.warn(item.message, stacklevel=2)
         return native.to_pandas()
 
     def _maybe_use_harmonized_raw(self, **parse_kwargs):

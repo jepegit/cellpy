@@ -169,7 +169,8 @@ def test_per_step_accumulates_completed_steps_within_the_cycle():
         steps=[1, 1, 1, 2, 2, 1, 1, 2, 2],
         values=[0.0, 1.0, 2.0, 0.0, 3.0, 0.0, 4.0, 0.0, 1.0],
     )
-    with pytest.warns(UserWarning, match="rebased vendor capacity"):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
         out = normalize_reset_granularity(frame, _declarations(ResetGranularity.PER_STEP))
     assert out[SCHEMA.cumulative_charge_capacity].to_list() == [
         0.0,
