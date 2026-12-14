@@ -264,7 +264,8 @@ in `c.schema.summary` but are **not** in a default summary frame:
 - `cv_share`, `cv_charge_capacity`, `cc_charge_capacity` and the CV/CC split
 - `voltage_efficiency`
 - `ir_charge` / `ir_discharge` unless `find_ir=True` (the tester's own resistance)
-- `ir_start_charge` / `ir_end_charge` / `ir_start_discharge` / `ir_end_discharge`,
+- `ir_start_charge` / `ir_end_charge` / `ir_start_discharge` / `ir_end_discharge`
+  (ohms, whatever the loader's raw units),
   and `relaxation_potential_*` / `open_circuit_potential_*`, unless you opt in
   with `c.add_step_ir()` or `make_summary(calculate_ir=True)` (#313)
 - cell-temperature statistics

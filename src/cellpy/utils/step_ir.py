@@ -14,8 +14,18 @@ constant-current step and the end jump on the step that actually meets the
 rest.
 
 ``R = (V_after - V_before) / (I_after - I_before)`` with the step table's
-potential and current (volts and amperes under cellpy units, so ohms).
+potential and current. The step table holds the tester's raw units (for
+example mA for Neware and Bio-Logic, mV and mA for Maccor), so the frame
+helper takes ``voltage_scale`` and ``current_scale``: the factors that turn
+the raw potential into volts and the raw current into amperes.
+``CellpyCell.add_step_ir`` and ``make_summary(calculate_ir=True)`` pass them
+from ``raw_units``, so ``ir_start`` / ``ir_end`` and the summary
+``ir_start_*`` / ``ir_end_*`` columns are always in ohms (#1289). Called
+directly with the defaults (``1.0``), the helper expects volts and amperes.
 A zero or non-finite current change is missing, not zero.
+
+``relaxation_potential`` and ``open_circuit_potential`` are copied from the
+step table and stay in its raw voltage unit, like the other potentials there.
 
 On the summary, per cycle: ``ir_start_*`` is the first finite jump of that
 family, and ``ir_end_*`` plus the two potentials come from the last finite
@@ -75,12 +85,16 @@ _POLAR = _CHARGE | _DISCHARGE
 _EMPTY_STEPS = "add_step_ir: step table is empty; run make_step_table() first"
 
 
-def add_step_ir_frames(steps, summary=None):
+def add_step_ir_frames(steps, summary=None, voltage_scale=1.0, current_scale=1.0):
     """Add the step-jump IR columns and, when a summary is present, project them.
 
     Args:
         steps: Step table (native or legacy column names). Not empty.
         summary: Per-cycle summary, or ``None`` / empty to only fill ``steps``.
+        voltage_scale: Factor from the step table's potential unit to volts
+            (``0.001`` for mV). Default ``1.0`` means the table is in volts.
+        current_scale: Factor from the step table's current unit to amperes
+            (``0.001`` for mA). Default ``1.0`` means the table is in amperes.
 
     Returns:
         ``(steps, summary)`` with the new columns. ``steps`` is a copy when
@@ -95,7 +109,7 @@ def add_step_ir_frames(steps, summary=None):
         raise ValueError(_EMPTY_STEPS)
 
     cols = _resolve_step_columns(steps)
-    annotated = _annotate_steps(steps, cols)
+    annotated = _annotate_steps(steps, cols, ohm_scale=voltage_scale / current_scale)
     if summary is None or getattr(summary, "empty", True):
         return annotated, summary
     return annotated, _project_summary(summary, annotated, cols)
@@ -132,7 +146,7 @@ def _ohm(v_after, v_before, i_after, i_before) -> float:
     return float(dv / di)
 
 
-def _annotate_steps(steps: pd.DataFrame, cols: dict) -> pd.DataFrame:
+def _annotate_steps(steps: pd.DataFrame, cols: dict, ohm_scale: float = 1.0) -> pd.DataFrame:
     frame = steps.reset_index(drop=True)
     n = len(frame)
     types = frame[cols["step_type"]].astype("string").fillna("").to_numpy()
@@ -172,8 +186,8 @@ def _annotate_steps(steps: pd.DataFrame, cols: dict) -> pd.DataFrame:
                     ocv[i] = v_last[j]
 
     out = steps.copy()
-    out[STEP_IR_START] = ir_start
-    out[STEP_IR_END] = ir_end
+    out[STEP_IR_START] = ir_start * ohm_scale
+    out[STEP_IR_END] = ir_end * ohm_scale
     out[STEP_RELAXATION] = relax
     out[STEP_OCV] = ocv
     _logger.debug(

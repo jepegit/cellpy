@@ -283,8 +283,14 @@ c.add_step_ir()
 c.make_summary(calculate_ir=True)
 ```
 
-`ir_start` and `ir_end` are ohms, `(V_after - V_before) / (I_after - I_before)`,
-in the units already on the step table. The neighbour has to be the
+`ir_start` and `ir_end` are ohms, `(V_after - V_before) / (I_after - I_before)`.
+The step table keeps the tester's raw units (mA for Neware and Bio-Logic, mV
+and mA for Maccor), so cellpy converts the potential change to volts and the
+current change to amperes with `c.data.raw_units` first. The result is ohms for
+every loader. Up to 2.2.2 the division used the raw units directly, so loaders
+that record current in mA gave values 1000 times too small (#1289).
+`relaxation_potential_*` and `open_circuit_potential_*` stay in the step
+table's raw voltage unit. The neighbour has to be the
 immediately previous or next step and one of `rest`, `ocvrlx_up`, or
 `ocvrlx_down`. An `ir` pulse between them leaves that side empty. CV and
 taper steps count with the charge or discharge they belong to, so the start
