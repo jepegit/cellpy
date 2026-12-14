@@ -231,6 +231,11 @@ Useful methods on `CellpyCell` (non-exhaustive):
   / `_window` / `_min_gap` / `_state` / `_rpt_role`. The correction per
   anchor is `ah_balance_reanchor_offset`. See `cellpy.utils.soc` and
   [summary columns](../reference/summary_columns.md#soc-and-ah-balance-opt-in).
+- Opt-in pulse DCIR (#1292): `from cellpy.utils.dcir import pulse_resistance`
+  then `pulse_resistance(c, times=(10.0, 30.0), min_rest=60, max_pulse=60)`
+  → one row per rest-then-pulse step: `r_first`, `r_<t>s`, `censored_<t>s`
+  (pulse ended or went CV before t), `r_end`, `v_rest_end`, `i_pulse`, in Ω
+  from the rest-end voltage. Raw-row based; `add_step_ir` is step-table based.
 - `add_step_ir()` — opt-in internal resistance from the potential jump
   between a charge or discharge and the neighbouring rest (Ohm's law).
   Step columns `ir_start` / `ir_end` (plus the following rest's first and

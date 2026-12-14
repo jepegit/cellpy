@@ -201,6 +201,11 @@ Quick facts:
   the summary gets `ir_{start,end}_{charge,discharge}` plus relaxation and
   open-circuit potentials. Default `make_summary` is unchanged, and so are
   `ir_charge` / `ir_discharge` from `find_ir`.
+- Opt-in pulse DCIR (#1292): `from cellpy.utils.dcir import pulse_resistance`
+  then `pulse_resistance(c, times=(10.0, 30.0), min_rest=60, max_pulse=60)`
+  → one row per rest-then-pulse step: `r_first`, `r_<t>s`, `censored_<t>s`
+  (pulse ended or went CV before t), `r_end`, `v_rest_end`, `i_pulse`, in Ω
+  from the rest-end voltage. Raw-row based; `add_step_ir` is step-table based.
 - Opt-in rated check-ups: `checkup_readings(c, rates=("3c4", "c4", "c20"))`
   matches peak step `c_rate` within absolute `rate_tolerance` (default `0.05`)
   and returns `capacity_c4`-style names (`cellpy.utils.rate_token` /

@@ -303,6 +303,39 @@ is used only when it matches the step table's grouping key. A normal
 `make_summary()` does not add any of these. Rebuilding the step table drops
 them; call `add_step_ir()` again.
 
+## Pulse resistance (DCIR) at fixed times
+
+`add_step_ir` only sees each step's first and last point. For a rest-then-pulse
+check-up, `pulse_resistance` reads the raw rows and gives one row per pulse
+(#1292):
+
+```python
+from cellpy.utils.dcir import pulse_resistance
+
+table = pulse_resistance(c, times=(10.0, 30.0), min_rest=60.0, max_pulse=60.0)
+table[["cycle_num", "step_num", "r_first", "r_10s", "r_30s", "censored_30s", "r_end"]]
+```
+
+A pulse is a charge or discharge step (CV and taper labels included) at most
+`max_pulse` seconds long, right after rest steps (`rest`, `ocvrlx_*`, or `ir`
+with zero current) that add up to at least `min_rest` seconds. Adjacent rests
+are merged. `max_pulse=None` accepts any length, so an ordinary discharge after
+a long rest counts too.
+
+Every resistance is `(V - v_rest_end) / i_pulse` in ohms, from the last rest
+voltage, with both signed, so normal charge and discharge pulses are positive.
+`i_pulse` is the median current of the constant-current part. `r_first` is the
+first record of the step, `r_<t>s` the record nearest to t seconds in (within
+half a logging interval), and `r_end` the last record. `censored_<t>s` is True,
+and `r_<t>s` is NaN, when the pulse ended before t or its current fell below
+`cv_fraction` (0.9) of its peak before t. A pulse cut by a voltage limit is
+flagged, not reported from its last point.
+
+Some testers log the first record already under current, or repeat it (Neware
+does both), so `r_first` can be the value one logging interval in. Step
+durations come from `step_time_last - step_time_first`; `step_time_delta` is a
+percentage.
+
 ## See also
 
 - [Summary columns](../reference/summary_columns.md) — what the step table
