@@ -5201,6 +5201,7 @@ class CellpyCell:
         self,
         find_ir=False,
         calculate_ir=False,
+        calculate_energy=False,
         find_end_voltage=True,
         use_cellpy_stat_file=None,
         ensure_step_table=True,
@@ -5234,6 +5235,11 @@ class CellpyCell:
                 potentials) on the summary. Default False, so a normal summary
                 is unchanged. Independent of ``find_ir``. See
                 ``CellpyCell.add_step_ir``.
+            calculate_energy (bool): if True, add per-cycle energy,
+                capacity-weighted mean voltages (E/Q), energy and voltage
+                efficiency and the voltage hysteresis to the summary. Default
+                False, so a normal summary is unchanged. See
+                ``CellpyCell.add_energy_columns``.
             find_end_voltage (bool): if True, the end voltage will be calculated.
             use_cellpy_stat_file (bool): if True, the summary will be made from
                 the cellpy_stat file (soon to be deprecated).
@@ -5314,6 +5320,7 @@ class CellpyCell:
         data = self._make_summary(
             find_ir=find_ir,
             calculate_ir=calculate_ir,
+            calculate_energy=calculate_energy,
             find_end_voltage=find_end_voltage,
             use_cellpy_stat_file=use_cellpy_stat_file,
             ensure_step_table=ensure_step_table,
@@ -5342,6 +5349,7 @@ class CellpyCell:
         select_columns=True,
         find_ir=True,
         calculate_ir=False,
+        calculate_energy=False,
         find_end_voltage=False,
         ensure_step_table=True,
         remove_duplicates=True,
@@ -5503,6 +5511,8 @@ class CellpyCell:
             from cellpy.utils.step_ir import add_step_ir_frames
 
             data.steps, data.summary = add_step_ir_frames(data.steps, data.summary, **self._step_ir_scales())
+        if calculate_energy:
+            data.summary, _ = self._energy_frames(data, exclude_step_types=exclude_step_types)
 
         if sort_my_columns:
             if self.native_schema:
@@ -5579,6 +5589,56 @@ class CellpyCell:
             "voltage_scale": self.unit_scaler_from_raw("V", "voltage"),
             "current_scale": self.unit_scaler_from_raw("A", "current"),
         }
+
+    def add_energy_columns(self, exclude_step_types=None, max_dt=None) -> "CellpyCell":
+        """Add per-cycle energy and capacity-weighted mean voltages to the summary.
+
+        Adds ``charge_energy`` / ``discharge_energy`` (raw energy unit),
+        ``potential_charge_mean_cw`` / ``potential_discharge_mean_cw`` (E/Q,
+        V), ``energy_efficiency`` and ``voltage_efficiency`` (discharge over
+        charge, %, for every ``cycle_mode``), and ``potential_hysteresis_cw``
+        (V). Uses the raw energy counters when there are any, otherwise
+        integrates V dQ from the raw rows. See `cellpy.utils.energy` for the
+        definitions.
+
+        A normal ``make_summary()`` does not do this. Pass
+        ``calculate_energy=True`` (or ``summary_kwargs={"calculate_energy":
+        True}`` to ``cellpy.get``) to run it as part of a summary rebuild.
+
+        Args:
+            exclude_step_types: Step-type prefixes to leave out. Use the same
+                value you gave ``make_summary``.
+            max_dt: Longest interval (s) under current allowed in the
+                integral fallback before the cycle becomes NaN (default 300).
+
+        Returns:
+            self (chainable).
+        """
+        try:
+            data = self.data
+        except NoDataFound:
+            logging.info("add_energy_columns: empty test (no data found)")
+            return self
+        data.summary, _ = self._energy_frames(data, exclude_step_types=exclude_step_types, max_dt=max_dt)
+        return self
+
+    def _energy_frames(self, data, exclude_step_types=None, max_dt=None):
+        from cellpy.utils.energy import DEFAULT_MAX_DT, add_energy_frames
+
+        summary, source = add_energy_frames(
+            data.raw,
+            getattr(data, "steps", None),
+            data.summary,
+            charge_to_ah=self.unit_scaler_from_raw("Ah", "charge"),
+            energy_to_wh=self.unit_scaler_from_raw("Wh", "energy"),
+            voltage_to_v=self.unit_scaler_from_raw("V", "voltage"),
+            current_to_a=self.unit_scaler_from_raw("A", "current"),
+            time_to_s=self.unit_scaler_from_raw("s", "time"),
+            exclude_step_types=exclude_step_types,
+            max_dt=DEFAULT_MAX_DT if max_dt is None else max_dt,
+        )
+        logging.info(f"energy columns: computed from the raw {source}")
+        return summary, source
 
     def add_soc(
         self,
@@ -6182,6 +6242,8 @@ def get(
             Pass ``summary_kwargs={"find_ir": False}`` to skip.
             ``calculate_ir=True`` adds the opt-in rest-jump estimate
             (``ir_start_*`` / ``ir_end_*``); the default leaves it off.
+            ``calculate_energy=True`` adds per-cycle energy, E/Q mean
+            voltages and energy efficiency; the default leaves it off.
         selector (dict): passed to load (when loading cellpy-files).
         testing (bool): set to True if testing (will for example prevent making .log files)
         refuse_copying (bool): set to True if you do not want to copy the raw-file before loading.

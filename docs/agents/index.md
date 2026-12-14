@@ -236,6 +236,13 @@ Useful methods on `CellpyCell` (non-exhaustive):
   → one row per rest-then-pulse step: `r_first`, `r_<t>s`, `censored_<t>s`
   (pulse ended or went CV before t), `r_end`, `v_rest_end`, `i_pulse`, in Ω
   from the rest-end voltage. Raw-row based; `add_step_ir` is step-table based.
+- Opt-in energy (#1291): `c.add_energy_columns()` or
+  `make_summary(calculate_energy=True)` adds `charge_energy` /
+  `discharge_energy` (raw energy unit), `potential_{charge,discharge}_mean_cw`
+  (E/Q in V), `energy_efficiency` and `voltage_efficiency` (discharge over
+  charge, %, every `cycle_mode`) and `potential_hysteresis_cw` (V). Uses the
+  raw energy counters, else integrates V dQ from raw rows. Zero direction ⇒
+  NaN. `steps.potential_mean` is a plain row mean, not E/Q.
 - `add_step_ir()` — opt-in internal resistance from the potential jump
   between a charge or discharge and the neighbouring rest (Ohm's law).
   Step columns `ir_start` / `ir_end` (plus the following rest's first and

@@ -254,6 +254,34 @@ cycle, which is why the denominator has the factor 2.
 Useful as a cheap health check: a drifting end-of-discharge potential often
 shows up before capacity fade does.
 
+## Energy and mean voltages (opt-in)
+
+`c.add_energy_columns()`, or `make_summary(calculate_energy=True)` /
+`cellpy.get(..., summary_kwargs={"calculate_energy": True})`, adds (#1291):
+
+| Column | Meaning | Unit |
+| --- | --- | --- |
+| `charge_energy` / `discharge_energy` | energy of the cycle in that direction, at the same row as `charge_capacity` and with the same `exclude_step_types` correction | raw energy unit (`c.data.raw_units["energy"]`) |
+| `potential_charge_mean_cw` / `potential_discharge_mean_cw` | capacity-weighted mean voltage E / Q = ∫V dQ / ∫dQ of that direction; CC and CV both count | V |
+| `energy_efficiency` | 100 · E_discharge / E_charge | % |
+| `voltage_efficiency` | 100 · V_discharge,cw / V_charge,cw | % |
+| `potential_hysteresis_cw` | V_charge,cw − V_discharge,cw | V |
+
+The efficiencies are discharge over charge for every `cycle_mode`, so they stay
+below 100 % for an ordinary full cell. `coulombic_efficiency` flips with
+`cycle_mode`, so `energy_efficiency = coulombic_efficiency · voltage_efficiency /
+100` holds only where `coulombic_efficiency` is discharge over charge too. A
+direction with no charge or energy gives `NaN` (not `inf`).
+
+The energies come from the tester's cumulative energy counters when the raw
+frame has both. Otherwise cellpy integrates Q and E from the raw rows
+(trapezoid rule, positive current is charge), and a cycle with a logging gap
+longer than 300 s under current is `NaN`, with a warning. The log says which
+source was used.
+
+`steps.potential_mean` is a plain mean of the logged rows, not E / Q. It
+differs whenever the current or the logging interval changes inside a step.
+
 ## Columns you may not see
 
 The schema declares more than the summary engine currently fills in. These are
@@ -262,7 +290,9 @@ in `c.schema.summary` but are **not** in a default summary frame:
 - per-direction current / potential / power statistics
   (`current_charge_mean`, `potential_discharge_max`, …)
 - `cv_share`, `cv_charge_capacity`, `cc_charge_capacity` and the CV/CC split
-- `voltage_efficiency`
+- `charge_energy`, `discharge_energy`, `energy_efficiency`, `voltage_efficiency`,
+  `potential_*_mean_cw` and `potential_hysteresis_cw`, unless you opt in with
+  `c.add_energy_columns()` or `make_summary(calculate_energy=True)` (#1291)
 - `ir_charge` / `ir_discharge` unless `find_ir=True` (the tester's own resistance)
 - `ir_start_charge` / `ir_end_charge` / `ir_start_discharge` / `ir_end_discharge`
   (ohms, whatever the loader's raw units),
