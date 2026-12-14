@@ -333,14 +333,14 @@ def test_cumulate_capacity_within_cycle_derives_per_step():
 
 
 @pytest.mark.essential
-def test_energies_keep_the_per_cycle_default_when_capacities_are_per_step():
-    """``cumulate_capacity_within_cycle`` touches capacities only."""
+def test_energies_are_per_step_with_the_capacities():
+    """``cumulate_capacity_within_cycle`` handles energies too since #1290."""
     from cellpy.readers.instruments.declarations import ResetGranularity
 
     declarations = declarations_from_configuration(_config("neware_txt_one"))
 
     for column in ("cumulative_charge_energy", "cumulative_discharge_energy"):
-        assert declarations.reset_granularity[column] is ResetGranularity.PER_CYCLE
+        assert declarations.reset_granularity[column] is ResetGranularity.PER_STEP
 
 
 @pytest.mark.essential

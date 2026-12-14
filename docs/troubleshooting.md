@@ -294,6 +294,22 @@ reset then looks like doubled capacity).
 
 The cellpy 2 numbers are the correct ones.
 
+### A cycle with several charge or discharge steps has too small a capacity
+
+Some testers restart their capacity and energy counters at every step. For
+those columns cellpy adds the final value of each step that counts to the
+cycle total, and a step that only holds the previous value (a rest, or a step
+in the other direction) adds nothing (`cumulate_per_step`, #1290). If a loader
+declares such a counter as per cycle, the summary keeps only the last step's
+share. cellpy then warns:
+
+```text
+ResetGranularityWarning: charge_capacity drops back inside 1 of 1 cycles.
+The tester seems to restart this counter inside a cycle (per step?), ...
+```
+
+Report it with the loader name: the loader's declaration needs fixing.
+
 ---
 
 ## Column names

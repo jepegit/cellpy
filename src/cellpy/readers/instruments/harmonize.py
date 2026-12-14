@@ -38,6 +38,7 @@ from cellpycore.config import default_schema
 
 from cellpy.exceptions import LoaderError
 from cellpy.readers.instruments.declarations import LoaderDeclarations, ResetGranularity
+from cellpy.readers.instruments.step_counters import cumulate_per_step
 
 _NS_PER_SECOND = 1_000_000_000
 
@@ -47,6 +48,14 @@ _NS_PER_SECOND = 1_000_000_000
 #: realistic sampling rate; a carried-over cycle is about the whole previous
 #: cycle (#989).
 CYCLE_START_RTOL = 1e-2
+
+
+class ResetGranularityWarning(UserWarning):
+    """A cumulative column was rebased, or looks declared with the wrong reset.
+
+    ``cellpy.get`` silences other warnings from the harmonized read but lets
+    this one through, so a wrong declaration is visible (#989, #1290).
+    """
 
 
 @dataclass(frozen=True, eq=False)
@@ -102,11 +111,15 @@ def normalize_reset_granularity(
         Never resets, so the whole history is baked in. Subtract the value the
         column held entering each cycle.
     ``PER_STEP``
-        Resets each step, so within a cycle we must re-accumulate: add the
-        running total of the *completed* steps of that cycle.
+        Resets each step, so within a cycle we must re-accumulate with
+        `cumulate_per_step`: each step that counts adds its final value; a
+        step that only holds the previous value adds nothing (#1290). Silent.
 
-    When a rebase actually changes values, one ``UserWarning`` names the
-    columns (and, for the forgotten-reset guard, how many cycles carried over).
+    A ``PER_CYCLE`` column that drops back inside a cycle looks per-step; a `ResetGranularityWarning` says so, and the
+    values are left alone.
+
+    When a ``PER_CYCLE`` or ``PER_TEST`` rebase actually changes values, one
+    `ResetGranularityWarning` (a ``UserWarning``) names the columns (and, for the forgotten-reset guard, how many cycles carried over).
     A no-op (already cycle-cumulative) is silent. 1.x kept the tester column
     as-is, so a forgotten reset looked like doubled capacity; 2.x resets each
     cycle to start at 0 (#989).
@@ -152,6 +165,7 @@ def normalize_reset_granularity(
             if scale is None or scale <= 0:
                 continue
             threshold = CYCLE_START_RTOL * scale
+            _warn_if_resets_inside_cycles(out, column, cycle_column, threshold)
             starts = out.group_by(cycle_column, maintain_order=True).agg(
                 pl.col(column).first().alias("_start")
             )
@@ -187,29 +201,24 @@ def normalize_reset_granularity(
                     f"per-step reset granularity for {column!r} needs "
                     f"{step_column!r}; declare it in column_map."
                 )
-            # Within a cycle: each step contributes its own final value to the
-            # steps that follow it. Take each step's last value, shift it down
-            # the step sequence, and accumulate.
-            step_totals = (
-                out.group_by([cycle_column, step_column], maintain_order=True)
-                .agg(pl.col(column).last().alias("_step_total"))
-                .with_columns(
-                    pl.col("_step_total")
-                    .shift(1, fill_value=0.0)
-                    .cum_sum()
-                    .over(cycle_column)
-                    .alias("_offset")
+            # The shared helper (#1290): a step adds its final value to the
+            # cycle total only when it actually counts; a step that holds the
+            # previous value (rest, other direction) adds nothing.
+            out = out.with_columns(
+                pl.Series(
+                    column,
+                    cumulate_per_step(
+                        out.get_column(column).to_numpy(),
+                        out.get_column(cycle_column).to_numpy(),
+                        out.get_column(step_column).to_numpy(),
+                    ),
                 )
-                .drop("_step_total")
-            )
-            out = (
-                out.join(step_totals, on=[cycle_column, step_column], how="left")
-                .with_columns((pl.col(column) + pl.col("_offset")).alias(column))
-                .drop("_offset")
             )
         else:
             raise LoaderError(f"unknown reset granularity {granularity!r} for {column!r}")
-        if not out.get_column(column).equals(before):
+        # PER_STEP is the declared, expected conversion and stays silent;
+        # it now reaches cellpy.get users, where it would only be noise.
+        if granularity is ResetGranularity.PER_TEST and not out.get_column(column).equals(before):
             rebased.append(f"{column} ({granularity})")
 
     if rebased:
@@ -218,10 +227,36 @@ def normalize_reset_granularity(
             + ", ".join(rebased)
             + ". The tester did not reset at those cycle boundaries; 1.x kept "
             "the column as-is, so this looked like doubled capacity (#989).",
-            UserWarning,
+            ResetGranularityWarning,
             stacklevel=2,
         )
     return out
+
+
+def _warn_if_resets_inside_cycles(frame: pl.DataFrame, column: str, cycle_column: str, threshold: float) -> None:
+    """Warn when a ``PER_CYCLE`` column drops back inside a cycle.
+
+    A cycle-cumulative counter never falls inside a cycle. When it falls by
+    more than ``threshold``, the counter restarted inside the cycle (most
+    likely per step), and the summary, which reads the cycle's last value,
+    keeps only the last step's share. The values are left alone: the
+    loader's declaration is what needs fixing (#1290).
+    """
+    drops = frame.select(
+        pl.col(cycle_column),
+        pl.col(column).forward_fill().diff().over(cycle_column).alias("_step"),
+    )
+    flagged = drops.filter(pl.col("_step") < -threshold).get_column(cycle_column).n_unique()
+    if flagged:
+        total = frame.get_column(cycle_column).n_unique()
+        warnings.warn(
+            f"{column} drops back inside {flagged} of {total} cycles. The tester "
+            f"seems to restart this counter inside a cycle (per step?), but the "
+            f"loader declares it per cycle, so those cycles' summary totals keep "
+            f"only the last step (#1290).",
+            ResetGranularityWarning,
+            stacklevel=3,
+        )
 
 
 #: Excel serials count days from 1899-12-30 (the Lotus-1900 epoch Excel uses).

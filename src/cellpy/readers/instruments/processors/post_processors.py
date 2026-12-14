@@ -226,27 +226,27 @@ def set_index(data: Data, config_params: ModelParameters) -> Data:
 
 
 def cumulate_capacity_within_cycle(data: Data, config_params: ModelParameters) -> Data:
-    """Cumulates the capacity within each cycle"""
-    # state_column = config_params.states["column_name"]
-    # is_charge = config_params.states["charge_keys"]
-    # is_discharge = config_params.states["discharge_keys"]
+    """Make per-step capacity and energy counters cumulative within each cycle.
 
-    cycles = data.raw.groupby(headers_normal.cycle_index_txt)
-    cumulated = []
-    charge_hdr = headers_normal.charge_capacity_txt
-    discharge_hdr = headers_normal.discharge_capacity_txt
+    Uses the shared helper `cumulate_per_step` (#1290), the same one the
+    harmonized path runs for ``PER_STEP`` columns. A step that only holds the
+    previous value (a rest, or a step in the other direction) adds nothing.
+    Applies to the charge and discharge capacity and energy columns present.
+    """
+    from cellpy.readers.instruments.step_counters import cumulate_per_step
 
-    for i, (cycle_number, cycle) in enumerate(cycles):
-        steps = cycle.groupby(headers_normal.step_index_txt)
-        last_charge = 0.0
-        last_discharge = 0.0
-        for step_number, step in steps:
-            step[charge_hdr] = step[charge_hdr] + last_charge
-            step[discharge_hdr] = step[discharge_hdr] + last_discharge
-            last_charge = step.at[step.index[-1], charge_hdr]
-            last_discharge = step.at[step.index[-1], discharge_hdr]
-            cumulated.append(step)
-    data.raw = pd.concat(cumulated)
+    raw = data.raw
+    cycles = raw[headers_normal.cycle_index_txt].to_numpy()
+    steps = raw[headers_normal.step_index_txt].to_numpy()
+    for column in (
+        headers_normal.charge_capacity_txt,
+        headers_normal.discharge_capacity_txt,
+        headers_normal.charge_energy_txt,
+        headers_normal.discharge_energy_txt,
+    ):
+        if column in raw.columns:
+            raw[column] = cumulate_per_step(raw[column].to_numpy(), cycles, steps)
+    data.raw = raw
     return data
 
 
