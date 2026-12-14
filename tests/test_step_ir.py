@@ -335,3 +335,80 @@ def test_make_summary_calculate_ir_is_opt_in(rate_dataset):
         assert column in cell.data.steps.columns
     pd.testing.assert_frame_equal(before, cell.data.summary[before.columns])
     assert cell.data.summary[ir.IR_START_CHARGE].notna().any()
+
+
+def _unit_cell(voltage_unit, current_unit, v_factor, i_factor):
+    """One rest-charge-rest cycle: 50 mV jump at 1 A, stored in the given raw units."""
+    cell = CellpyCell(initialize=True)
+    cell.data.raw_units["voltage"] = voltage_unit
+    cell.data.raw_units["current"] = current_unit
+    cell.data.steps = _steps(
+        _step(step_type="rest", datapoint_num_first=1, potential_last=3.0 * v_factor),
+        _step(
+            step_num=2,
+            step_type="charge",
+            datapoint_num_first=2,
+            potential_first=3.05 * v_factor,
+            potential_last=4.0 * v_factor,
+            current_first=1.0 * i_factor,
+            current_last=1.0 * i_factor,
+        ),
+        _step(
+            step_num=3,
+            step_type="rest",
+            datapoint_num_first=3,
+            potential_first=3.98 * v_factor,
+            potential_last=3.9 * v_factor,
+        ),
+    )
+    cell.data.summary = _summary([1])
+    return cell
+
+
+@pytest.mark.parametrize(
+    "voltage_unit, current_unit, v_factor, i_factor",
+    [("V", "A", 1.0, 1.0), ("V", "mA", 1.0, 1000.0), ("mV", "mA", 1000.0, 1000.0)],
+)
+def test_ir_is_ohms_whatever_the_raw_units(voltage_unit, current_unit, v_factor, i_factor):
+    """#1289: 50 mV / 1 A is 0.05 ohm for A/V, mA/V (Neware), and mA/mV (Maccor)."""
+    cell = _unit_cell(voltage_unit, current_unit, v_factor, i_factor).add_step_ir()
+    steps = cell.data.steps
+    assert steps[ir.STEP_IR_START].iloc[1] == pytest.approx(0.05)
+    assert steps[ir.STEP_IR_END].iloc[1] == pytest.approx(0.02)
+    assert cell.data.summary[ir.IR_START_CHARGE].iloc[0] == pytest.approx(0.05)
+    assert cell.data.summary[ir.IR_END_CHARGE].iloc[0] == pytest.approx(0.02)
+    # The potentials stay in the step table's raw unit.
+    assert cell.data.summary[ir.OCV_CHARGE].iloc[0] == pytest.approx(3.9 * v_factor)
+
+
+def test_frame_helper_scales_default_to_volts_and_amperes():
+    steps = _unit_cell("V", "mA", 1.0, 1000.0).data.steps
+    raw, _ = ir.add_step_ir_frames(steps)
+    scaled, _ = ir.add_step_ir_frames(steps, current_scale=0.001)
+    assert raw[ir.STEP_IR_START].iloc[1] == pytest.approx(0.00005)
+    assert scaled[ir.STEP_IR_START].iloc[1] == pytest.approx(0.05)
+
+
+@pytest.mark.essential
+def test_ndax_ir_is_ohms_on_every_path(parameters):
+    """#1289: the Neware test file (mA) gives ohms from all three call sites."""
+    import cellpy
+
+    path = parameters.nw_nda_file_path
+    cell = cellpy.get(path, instrument="neware_nda")
+    assert cell.data.raw_units["current"] == "mA"
+    cell.add_step_ir()
+    steps = cell.data.steps.set_index("step_num")
+    # rest ends at 0.200798 V, charge starts at 0.391861 V and 59.855747 mA.
+    expected = (0.391861 - 0.200798) / 0.059855747
+    assert steps.loc[2, ir.STEP_IR_START] == pytest.approx(expected, rel=1e-4)
+    from_method = cell.data.summary[ir.IR_START_CHARGE].to_numpy()
+
+    cell.make_summary(calculate_ir=True)
+    np.testing.assert_allclose(cell.data.summary[ir.IR_START_CHARGE].to_numpy(), from_method)
+
+    cell.refresh_after()
+    np.testing.assert_allclose(cell.data.summary[ir.IR_START_CHARGE].to_numpy(), from_method)
+
+    via_get = cellpy.get(path, instrument="neware_nda", summary_kwargs={"calculate_ir": True})
+    np.testing.assert_allclose(via_get.data.summary[ir.IR_START_CHARGE].to_numpy(), from_method)

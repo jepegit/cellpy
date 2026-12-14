@@ -5497,7 +5497,7 @@ class CellpyCell:
         if calculate_ir:
             from cellpy.utils.step_ir import add_step_ir_frames
 
-            data.steps, data.summary = add_step_ir_frames(data.steps, data.summary)
+            data.steps, data.summary = add_step_ir_frames(data.steps, data.summary, **self._step_ir_scales())
 
         if sort_my_columns:
             if self.native_schema:
@@ -5529,7 +5529,9 @@ class CellpyCell:
 
         Writes ``ir_start`` and ``ir_end`` on charge and discharge rows of the
         step table (including CV and taper labels), plus the first and last
-        potential of the following rest. Projects those onto the summary as
+        potential of the following rest. ``ir_start`` / ``ir_end`` are in
+        ohms whatever the loader's raw units; the potentials stay in the step
+        table's raw voltage unit. Projects those onto the summary as
         ``ir_start_charge``, ``ir_end_charge``, ``ir_start_discharge``,
         ``ir_end_discharge``, and the matching relaxation and open-circuit
         potentials. Does not change ``ir_charge`` / ``ir_discharge``.
@@ -5558,9 +5560,20 @@ class CellpyCell:
 
         steps = getattr(data, "steps", None)
         summary = getattr(data, "summary", None)
-        data.steps, data.summary = add_step_ir_frames(steps, summary)
+        data.steps, data.summary = add_step_ir_frames(steps, summary, **self._step_ir_scales())
         logging.debug("add_step_ir: wrote step-jump IR columns")
         return self
+
+    def _step_ir_scales(self) -> dict:
+        """Factors from the step table's raw potential and current to V and A.
+
+        The step table keeps the tester's raw units, so the step-jump IR
+        needs these to come out in ohms for every loader (#1289).
+        """
+        return {
+            "voltage_scale": self.unit_scaler_from_raw("V", "voltage"),
+            "current_scale": self.unit_scaler_from_raw("A", "current"),
+        }
 
     def add_soc(
         self,
