@@ -75,6 +75,7 @@ Settings for reading data.
 | `max_raw_files_to_merge` | `int` | `20` |
 | `jupyter_executable` | `str` | `jupyter` |
 | `use_harmonized_raw` | `bool` | `True` |
+| `reapply_counter_resets` | `bool` | `True` |
 
 
 ## db

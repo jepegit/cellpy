@@ -329,8 +329,11 @@ n-th visit of a step that repeats. Capacity and energy of the direction are
 cut together, the raw columns are rewritten, and the step table and summary
 are rebuilt. A `CounterResetWarning` names the cycles and the totals before
 and after. The cuts are kept in `c.data.counter_resets` and in the saved
-`.cellpy` file. Loading the raw file again does not apply them:
-`c.apply_counter_resets(stored)` does.
+`.cellpy` file. `c.update()` on a growing file re-applies them to the
+cycles it reads again; pass `reapply_counter_resets=False` (or set
+`config.reader.reapply_counter_resets = False`) to drop them instead. A new
+`cellpy.get` of the raw file does not apply them: `c.apply_counter_resets(stored)`
+does.
 
 ---
 

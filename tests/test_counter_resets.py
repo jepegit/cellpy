@@ -196,3 +196,88 @@ def test_apply_counter_resets_on_a_fresh_raw_load(pec_cell, parameters):
     raw_column = "cumulative_charge_capacity"
     np.testing.assert_array_equal(fresh.data.raw[raw_column].to_numpy(), pec_cell.data.raw[raw_column].to_numpy())
     assert fresh.data.counter_resets == pec_cell.data.counter_resets
+
+
+# ---------- update() keeps the cuts on a growing file ---------------------
+
+HEAD_ROWS = 7000  # inside cycle 3 of the neware UIO file (step 6)
+CUT = [(0, 3, 4)]  # cycle 3, step 4 (a discharge)
+
+
+@pytest.fixture
+def growing_cut_cell(tmp_path):
+    """A head of a live file, cut in its last (still open) cycle."""
+    import cellpy
+    from tests.incremental_support import NEWARE_KWARGS, NEWARE_UIO, truncate_text_file
+
+    live = truncate_text_file(NEWARE_UIO, tmp_path / "live.csv", HEAD_ROWS)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        c = cellpy.get(live, **NEWARE_KWARGS)
+        c.reset_counters_at(cuts=CUT, columns=("discharge",))
+    return c, live
+
+
+def _full_neware(cut):
+    import cellpy
+    from tests.incremental_support import NEWARE_KWARGS, NEWARE_UIO
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        c = cellpy.get(NEWARE_UIO, **NEWARE_KWARGS)
+        if cut:
+            c.reset_counters_at(cuts=CUT, columns=("discharge",))
+    return c
+
+
+def _grow(live):
+    import shutil
+
+    from tests.incremental_support import NEWARE_UIO
+
+    shutil.copyfile(NEWARE_UIO, live)
+
+
+def _assert_same_counters(cell, reference):
+    for column in ("cumulative_charge_capacity", "cumulative_discharge_capacity"):
+        np.testing.assert_allclose(cell.data.raw[column].to_numpy(), reference.data.raw[column].to_numpy())
+    np.testing.assert_allclose(
+        cell.data.summary.discharge_capacity.to_numpy(), reference.data.summary.discharge_capacity.to_numpy()
+    )
+
+
+@pytest.mark.essential
+def test_incremental_update_reapplies_cut_to_the_growing_cycle(growing_cut_cell):
+    c, live = growing_cut_cell
+    records = list(c.data.counter_resets)
+    _grow(live)
+    assert c.update() is True
+    assert c._load_marker is not None  # went through the incremental path
+    _assert_same_counters(c, _full_neware(cut=True))
+    assert c.data.counter_resets == records
+
+
+def test_full_reload_update_reapplies_cut(growing_cut_cell, monkeypatch):
+    c, live = growing_cut_cell
+    monkeypatch.setattr(c, "_update_incremental", lambda *a, **k: (_ for _ in ()).throw(ValueError("no")))
+    _grow(live)
+    assert c.update() is True
+    _assert_same_counters(c, _full_neware(cut=True))
+    assert c.data.counter_resets == [{"test_id": 0, "cycle": 3, "step": 4, "visit": None, "columns": ["discharge"]}]
+
+
+@pytest.mark.parametrize("how", ["keyword", "config"])
+def test_update_can_leave_the_cut_off(growing_cut_cell, monkeypatch, how):
+    from cellpy import config
+
+    c, live = growing_cut_cell
+    kwargs = {}
+    if how == "keyword":
+        kwargs["reapply_counter_resets"] = False
+    else:
+        monkeypatch.setattr(config.reader, "reapply_counter_resets", False)
+    _grow(live)
+    with pytest.warns(UserWarning, match="lost their counter resets"):
+        assert c.update(**kwargs) is True
+    _assert_same_counters(c, _full_neware(cut=False))
+    assert c.data.counter_resets == []

@@ -1,6 +1,6 @@
 # Capacity counters that never reset inside a cycle (#1297)
 
-Design decision. Implemented as `CellpyCell.reset_counters_at` / `apply_counter_resets` (`cellpy.utils.counter_resets`).
+Design decision. Implemented as `CellpyCell.reset_counters_at` / `apply_counter_resets` (`cellpy.utils.counter_resets`). `update()` re-applies stored cuts to the cycles it re-reads (on by default, `reapply_counter_resets` turns it off).
 
 ## Context
 

@@ -100,6 +100,7 @@ EXPECTED_PRMS_INVENTORY: list[tuple[str, str, object]] = [
     ("Reader", "jupyter_executable", "jupyter"),
     ("Reader", "limit_loaded_cycles", None),
     ("Reader", "max_raw_files_to_merge", 20),
+    ("Reader", "reapply_counter_resets", True),
     ("Reader", "select_minimal", False),
     ("Reader", "sep", ";"),
     ("Reader", "sorted_data", True),
