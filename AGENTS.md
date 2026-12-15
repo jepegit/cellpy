@@ -212,8 +212,10 @@ Quick facts:
   0 at each named step visit (all visits unless `visit`, from 1), rewrites
   raw in place, rebuilds steps/summary (`refresh=True`) and warns
   `CounterResetWarning` with totals before → after. Stored in
-  `c.data.counter_resets` and v9 `meta.json`; a raw reload does not re-apply
-  (`c.apply_counter_resets(records)`; full-reload `update()` warns).
+  `c.data.counter_resets` and v9 `meta.json`. `update()` re-applies them to
+  the cycles it reads again (`reapply_counter_resets=False` or
+  `config.reader.reapply_counter_resets = False` drops them, with a warning).
+  A new `cellpy.get` of the raw does not: `c.apply_counter_resets(records)`.
 - Opt-in energy (#1291): `c.add_energy_columns()` or
   `make_summary(calculate_energy=True)` adds `charge_energy` /
   `discharge_energy` (raw energy unit), `potential_{charge,discharge}_mean_cw`

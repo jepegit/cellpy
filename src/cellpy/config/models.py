@@ -119,6 +119,9 @@ class ReaderConfig(BaseModel):
     # Turn on per session once a loader is hardened. Single-file loads only;
     # multi-file merges and parse failures keep the legacy path regardless.
     use_harmonized_raw: bool = True
+    # update() re-applies the cell's stored counter resets (#1297) to the
+    # rows it re-reads. Off: those cuts are dropped, with a warning.
+    reapply_counter_resets: bool = True
 
 
 class DbConfig(BaseModel):

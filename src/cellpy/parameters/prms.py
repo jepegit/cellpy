@@ -153,6 +153,8 @@ class ReaderClass(CellPyConfig):
     # it is not yet safe as the default. Single-file loads only; multi-file
     # merges and parse failures keep the legacy path regardless.
     use_harmonized_raw: bool = True
+    # update() re-applies stored counter resets (#1297) to re-read rows.
+    reapply_counter_resets: bool = True
 
 
 @dataclass

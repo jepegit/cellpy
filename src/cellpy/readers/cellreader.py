@@ -2155,7 +2155,7 @@ class CellpyCell:
 
     # -------------------- incremental refresh (#164) --------------------
 
-    def update(self, force=False, **loader_kwargs):
+    def update(self, force=False, reapply_counter_resets=None, **loader_kwargs):
         """Refresh this cell from its raw source(s) if they have grown.
 
         The headline live/incremental feature (Epic L, cellpy 2.2). Works on a
@@ -2183,9 +2183,18 @@ class CellpyCell:
            set (new rows carry the tester's counter): full reload of every raw
            file, then step table and summary. Cell metadata (mass, nominal
            capacity, area, cycle mode, cycle opening, name) is kept.
+        4. Counter resets stored on the cell (`reset_counters_at`, #1297) are
+           re-applied to the cycles that were read again, so a cut cycle that
+           keeps growing stays cut. Re-reading restores the tester's values,
+           so without this the cut would be lost.
 
         Args:
             force: refresh even when the file stats did not change.
+            reapply_counter_resets: re-apply stored counter resets to the
+                re-read cycles. ``None`` (default) uses
+                ``config.reader.reapply_counter_resets`` (default True).
+                ``False`` drops the cuts of those cycles from
+                ``c.data.counter_resets`` and warns.
             **loader_kwargs: forwarded to ``set_instrument`` when the loader has
                 to be (re)created from the stored provenance, e.g.
                 ``model="UIO"`` for a neware export.
@@ -2217,6 +2226,8 @@ class CellpyCell:
 
         from cellpy.readers.instruments.contract import SupportsIncrementalLoad
 
+        if reapply_counter_resets is None:
+            reapply_counter_resets = getattr(config.reader, "reapply_counter_resets", True)
         loader = self.loader_class
         # New rows carry the tester's cycle counter, so a renumbered cell reloads.
         can_go_incremental = (
@@ -2228,10 +2239,10 @@ class CellpyCell:
         )
         if can_go_incremental:
             try:
-                return self._update_incremental(fids[0], loader)
+                return self._update_incremental(fids[0], loader, reapply_counter_resets)
             except (ValueError, LoaderError) as exc:
                 logging.info(f"update: incremental path declined ({exc}); reloading")
-        return self._update_full_reload(fids, **loader_kwargs)
+        return self._update_full_reload(fids, reapply_counter_resets, **loader_kwargs)
 
     def _raw_sources_changed(self, fids) -> bool:
         """True if any recorded raw file differs from disk in size or mtime.
@@ -2323,7 +2334,7 @@ class CellpyCell:
         datapoint = int(frame.get_column(datapoint_column)[start_row])
         return LoadMarker(last_source_datapoint_num=datapoint - 1, row_count=start_row)
 
-    def _update_incremental(self, fid, loader) -> bool:
+    def _update_incremental(self, fid, loader, reapply_counter_resets=True) -> bool:
         import polars as pl
 
         marker = getattr(self, "_load_marker", None) or self._marker_from_raw()
@@ -2340,7 +2351,10 @@ class CellpyCell:
         test_id_column = self.schema.raw.test_id
         new_raw = chunk.new_raw.with_columns(pl.lit(int(self.data.active_test_id)).alias(test_id_column))
         new_raw = _align_dtypes(new_raw, self.data.raw)
-        self._update_from_raw_rows(new_raw, find_ir=self._summary_has_ir())
+        reread = self._reread_counter_resets(new_raw)
+        find_ir = self._summary_has_ir()
+        self._update_from_raw_rows(new_raw, find_ir=find_ir)
+        self._restore_counter_resets(reread, reapply_counter_resets, find_ir=find_ir)
         self._refresh_fid(fid)
         logging.info(f"update: appended {chunk.new_raw.height} raw rows (incremental)")
         return True
@@ -2400,7 +2414,59 @@ class CellpyCell:
         if self.data.raw_data_files_length:
             self.data.raw_data_files_length[-1] = len(raw)
 
-    def _update_full_reload(self, fids, **loader_kwargs) -> bool:
+    def _reread_counter_resets(self, new_raw) -> list:
+        """Stored counter resets whose cycle the incremental chunk reads again.
+
+        The chunk starts at the first row of the last cycle, so those cycles
+        come back with the tester's values. A chunk that starts inside a cut
+        cycle would mix cut and uncut rows; that raises ``ValueError`` so
+        ``update()`` takes the full-reload path instead.
+        """
+        records = list(getattr(self.data, "counter_resets", None) or [])
+        if not records:
+            return []
+        import polars as pl
+
+        rc = self.schema.raw
+        chunk = new_raw if isinstance(new_raw, pl.DataFrame) else pl.from_pandas(new_raw)
+        first_new = chunk.group_by([rc.test_id, rc.cycle_num]).agg(pl.col(rc.datapoint_num).min())
+        first_new = {(int(t), int(c)): int(d) for t, c, d in first_new.iter_rows()}
+        raw = self.data.raw
+        reread = []
+        for record in records:
+            key = (int(record["test_id"]), int(record["cycle"]))
+            if key not in first_new:
+                continue
+            rows = raw[(raw[rc.test_id] == key[0]) & (raw[rc.cycle_num] == key[1])]
+            if len(rows) and int(rows[rc.datapoint_num].min()) < first_new[key]:
+                raise ValueError(f"incremental chunk starts inside cut cycle {key}")
+            reread.append(record)
+        return reread
+
+    def _restore_counter_resets(self, reread, reapply, find_ir=True):
+        """Re-apply (or drop, with a warning) cuts of cycles that were read again."""
+        if not reread:
+            return
+        from cellpy.utils.counter_resets import CounterCut, reset_counters_frame
+
+        data = self.data
+        data.counter_resets = [r for r in data.counter_resets if r not in reread]
+        if not reapply:
+            warnings.warn(
+                "update(): re-read cycles lost their counter resets (reapply_counter_resets=False); "
+                f"dropped {reread!r}",
+                UserWarning,
+                stacklevel=4,
+            )
+            return
+        cuts = [CounterCut.from_record(record) for record in reread]
+        data.raw, report = reset_counters_frame(data.raw, cuts)
+        data.counter_resets += [cut.to_record() for cut in cuts]
+        logging.info(f"update: re-applied {len(cuts)} counter reset(s) to re-read cycles")
+        self.make_step_table()
+        self.make_summary(find_ir=find_ir)
+
+    def _update_full_reload(self, fids, reapply_counter_resets=True, **loader_kwargs) -> bool:
         sources = [f.name if getattr(f, "is_db", False) else f.full_name for f in fids]
         old = self.data
         keep_meta = copy.deepcopy(old.meta_common)
@@ -2420,14 +2486,7 @@ class CellpyCell:
             self._cell_name = keep_name
         self.make_step_table()
         self.make_summary(find_ir=find_ir)
-        if dropped_counter_resets:
-            warnings.warn(
-                "update(): the raw was reloaded from file, so the counter resets stored on this cell "
-                "(reset_counters_at, #1297) are no longer applied. Re-apply them with "
-                f"c.apply_counter_resets({dropped_counter_resets!r})",
-                UserWarning,
-                stacklevel=3,
-            )
+        self._restore_counter_resets(dropped_counter_resets, reapply_counter_resets, find_ir=find_ir)
         self._load_marker = None
         logging.info("update: full reload")
         return True
