@@ -102,6 +102,9 @@ def build_meta_document(
     cycle_opening = getattr(data, "cycle_opening", None)
     if cycle_opening is not None:
         doc["cycle_opening"] = cycle_opening
+    counter_resets = getattr(data, "counter_resets", None)
+    if counter_resets:
+        doc["counter_resets"] = [dict(record) for record in counter_resets]
     return doc
 
 
@@ -187,6 +190,7 @@ def apply_meta_document(data: "Data", meta_doc: Mapping[str, Any]) -> None:
             if isinstance(payload, Mapping)
         }
     data.cycle_opening = meta_doc.get("cycle_opening")
+    data.counter_resets = [dict(record) for record in meta_doc.get("counter_resets") or []]
 
     tests_doc = meta_doc.get("tests") or {}
     cell_fallback = meta_doc.get("cell") or {}

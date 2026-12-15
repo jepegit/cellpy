@@ -546,6 +546,11 @@ class Data:
         # keep the tester's counter (#359). Set via CellpyCell.cycle_opening;
         # persisted in v9 meta.json.
         self.cycle_opening: Optional[str] = None
+        # Caller-named counter resets applied to the raw counters (#1297): a
+        # list of CounterCut records (cellpy.utils.counter_resets). Set via
+        # CellpyCell.reset_counters_at; persisted in v9 meta.json; not
+        # re-applied on a reload from raw.
+        self.counter_resets: List[Dict[str, Any]] = []
         # Compact per-test grouping key of the active test (0 = single,
         # unmerged; matches the engine's test_id convention). Note: the legacy
         # ``meta_test_dependent.test_ID`` is the *tester-assigned* id (e.g.

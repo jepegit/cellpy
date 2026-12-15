@@ -310,6 +310,28 @@ The tester seems to restart this counter inside a cycle (per step?), ...
 
 Report it with the loader name: the loader's declaration needs fixing.
 
+### A cycle with a pulse loop has a capacity far above nominal
+
+Some schedules loop many steps (for example HPPC pulses) inside one cycle and
+never reset the capacity counter. The cycle's last point, which the summary
+reads, is then the gross throughput of the loop, for example 85 Ah on a 64 Ah
+cell. Each increment is correct, so cellpy does not change it on its own.
+
+Name the step where the counter should have restarted (#1297):
+
+```python
+c.reset_counters_at(cuts=[(1, 6, 269)], columns=("discharge",))  # (test_id, cycle_num, step_num)
+```
+
+At the first row of that step the counter restarts at 0, so the cycle total
+becomes the increments from there on. Add a fourth number to cut only the
+n-th visit of a step that repeats. Capacity and energy of the direction are
+cut together, the raw columns are rewritten, and the step table and summary
+are rebuilt. A `CounterResetWarning` names the cycles and the totals before
+and after. The cuts are kept in `c.data.counter_resets` and in the saved
+`.cellpy` file. Loading the raw file again does not apply them:
+`c.apply_counter_resets(stored)` does.
+
 ---
 
 ## Column names
