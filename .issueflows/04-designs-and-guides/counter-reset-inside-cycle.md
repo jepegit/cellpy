@@ -1,6 +1,6 @@
 # Capacity counters that never reset inside a cycle (#1297)
 
-Design decision only. Implementation is a later issue that points here.
+Design decision. Implemented as `CellpyCell.reset_counters_at` / `apply_counter_resets` (`cellpy.utils.counter_resets`).
 
 ## Context
 

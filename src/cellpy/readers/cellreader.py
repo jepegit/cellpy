@@ -858,6 +858,7 @@ class CellpyCell:
                 getattr(cell.data, "external_links", None) or {}
             )
             new_cell.data.cycle_opening = getattr(cell.data, "cycle_opening", None)
+            new_cell.data.counter_resets = list(getattr(cell.data, "counter_resets", None) or [])
 
             new_cell.data.raw_data_files = cell.data.raw_data_files
             new_cell.data.raw_data_files_length = cell.data.raw_data_files_length
@@ -2405,6 +2406,7 @@ class CellpyCell:
         keep_meta = copy.deepcopy(old.meta_common)
         keep_cycle_mode = self.cycle_mode
         keep_cycle_opening = self.cycle_opening
+        dropped_counter_resets = list(getattr(old, "counter_resets", None) or [])
         keep_name = self._cell_name
         find_ir = self._summary_has_ir()
         is_a_file = self.tester not in DB_READER_INSTRUMENTS
@@ -2418,6 +2420,14 @@ class CellpyCell:
             self._cell_name = keep_name
         self.make_step_table()
         self.make_summary(find_ir=find_ir)
+        if dropped_counter_resets:
+            warnings.warn(
+                "update(): the raw was reloaded from file, so the counter resets stored on this cell "
+                "(reset_counters_at, #1297) are no longer applied. Re-apply them with "
+                f"c.apply_counter_resets({dropped_counter_resets!r})",
+                UserWarning,
+                stacklevel=3,
+            )
         self._load_marker = None
         logging.info("update: full reload")
         return True
@@ -5639,6 +5649,92 @@ class CellpyCell:
         )
         logging.info(f"energy columns: computed from the raw {source}")
         return summary, source
+
+    def reset_counters_at(
+        self,
+        cuts,
+        columns=("discharge",),
+        refresh=True,
+        summary_kwargs=None,
+    ) -> "CellpyCell":
+        """Restart the raw capacity and energy counters at caller-named steps.
+
+        For schedules that loop many steps inside one cycle and never reset
+        the cumulative counter, so the cycle's capacity reads as the gross
+        throughput of the loop (#1297). At the first row of each named step
+        the counters of the chosen directions restart at 0: the value just
+        before the cut is subtracted from that row to the end of the cycle.
+        The cycle total is then the increments after the last cut.
+
+        The raw columns are rewritten in place. The cuts are stored in
+        ``c.data.counter_resets`` and saved in the ``.cellpy`` file. Loading
+        the raw file again does not apply them; use
+        `apply_counter_resets` with the stored list. Every call that changes
+        values emits a `cellpy.utils.counter_resets.CounterResetWarning`
+        naming the cycles, the steps cut and the change in the cycle totals.
+
+        Args:
+            cuts: ``(test_id, cycle_num, step_num)`` tuples, or
+                ``(test_id, cycle_num, step_num, visit)`` to cut only the
+                n-th visit (from 1) of a step that repeats in the cycle.
+                Without ``visit`` every visit of the step is cut.
+                ``test_id`` is the raw frame's ``test_id`` (0 for a single
+                test).
+            columns: ``"charge"``, ``"discharge"`` or both. Capacity and
+                energy of a direction are cut together.
+            refresh: Rebuild the step table and summary afterwards (default
+                True).
+            summary_kwargs: Keyword arguments for ``make_summary`` when
+                ``refresh`` is True.
+
+        Returns:
+            self (chainable).
+
+        Raises:
+            ValueError: When a cut names no raw rows.
+
+        Examples:
+            >>> c.reset_counters_at(cuts=[(1, 6, 269)], columns=("discharge",))
+        """
+        from cellpy.utils.counter_resets import make_cuts
+
+        return self._apply_cuts(make_cuts(cuts, columns), refresh=refresh, summary_kwargs=summary_kwargs)
+
+    def apply_counter_resets(self, records, refresh=True, summary_kwargs=None) -> "CellpyCell":
+        """Apply stored counter resets, for example after reloading from raw.
+
+        Args:
+            records: A list as stored in ``c.data.counter_resets`` (or in
+                ``meta.json`` of a saved file).
+            refresh: Rebuild the step table and summary afterwards.
+            summary_kwargs: Keyword arguments for ``make_summary``.
+
+        Returns:
+            self (chainable).
+
+        Examples:
+            >>> stored = cellpy.get("cell.cellpy").data.counter_resets
+            >>> c = cellpy.get("raw.csv", instrument="pec_csv")
+            >>> c.apply_counter_resets(stored)
+        """
+        from cellpy.utils.counter_resets import CounterCut
+
+        cuts = [CounterCut.from_record(record) for record in records]
+        return self._apply_cuts(cuts, refresh=refresh, summary_kwargs=summary_kwargs)
+
+    def _apply_cuts(self, cuts, refresh, summary_kwargs) -> "CellpyCell":
+        from cellpy.utils.counter_resets import reset_counters_frame, warn_about_changes
+
+        if not cuts:
+            return self
+        data = self.data
+        data.raw, report = reset_counters_frame(data.raw, cuts)
+        data.counter_resets = list(data.counter_resets or []) + [cut.to_record() for cut in cuts]
+        warn_about_changes(report, stacklevel=4)
+        if refresh:
+            self.make_step_table()
+            self.make_summary(**(summary_kwargs or {}))
+        return self
 
     def add_soc(
         self,

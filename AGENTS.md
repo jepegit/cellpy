@@ -206,6 +206,14 @@ Quick facts:
   → one row per rest-then-pulse step: `r_first`, `r_<t>s`, `censored_<t>s`
   (pulse ended or went CV before t), `r_end`, `v_rest_end`, `i_pulse`, in Ω
   from the rest-end voltage. Raw-row based; `add_step_ir` is step-table based.
+- Pulse loop that never resets the counter (#1297): opt-in
+  `c.reset_counters_at(cuts=[(test_id, cycle_num, step_num[, visit])],
+  columns=("discharge",))` restarts the raw capacity and energy counters at
+  0 at each named step visit (all visits unless `visit`, from 1), rewrites
+  raw in place, rebuilds steps/summary (`refresh=True`) and warns
+  `CounterResetWarning` with totals before → after. Stored in
+  `c.data.counter_resets` and v9 `meta.json`; a raw reload does not re-apply
+  (`c.apply_counter_resets(records)`; full-reload `update()` warns).
 - Opt-in energy (#1291): `c.add_energy_columns()` or
   `make_summary(calculate_energy=True)` adds `charge_energy` /
   `discharge_energy` (raw energy unit), `potential_{charge,discharge}_mean_cw`
