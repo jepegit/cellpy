@@ -1,5 +1,45 @@
 # History
 
+## [2.2.3] - 2026-12-15
+
+- Depends on `cellpycore==0.2.8`. Summary and raw `equivalent_full_cycles`,
+  and summary `normalized_cycle_index`, now accumulate across `test_id` in
+  row order (jepegit/cellpy#1296 / cellpy/cellpy-core#159). Per-test
+  `test_cumulated_*` columns still restart. Reopening a saved `.cellpy`
+  keeps the stored values; the new default applies when the summary or
+  raw throughput is built. Single-test cells are unchanged.
+- Opt-in per-cycle energy columns: `c.add_energy_columns()` or
+  `make_summary(calculate_energy=True)`. Adds `charge_energy` /
+  `discharge_energy` (raw energy unit), capacity-weighted mean potentials
+  `potential_{charge,discharge}_mean_cw` (V), `energy_efficiency` and
+  `voltage_efficiency` (discharge over charge, %), and
+  `potential_hysteresis_cw` (V). Uses raw energy counters when present,
+  else integrates V dQ. Default `make_summary` is unchanged. (#1291)
+- Opt-in pulse DCIR: `from cellpy.utils.dcir import pulse_resistance` then
+  `pulse_resistance(c, times=(10.0, 30.0), min_rest=60, max_pulse=60)` —
+  one row per rest-then-pulse step with `r_first`, `r_<t>s`,
+  `censored_<t>s`, `r_end`, `v_rest_end`, `i_pulse` (Ω from rest-end
+  voltage). Raw-row based; `add_step_ir` stays step-table based. (#1292)
+- Opt-in counter reset at caller-named steps:
+  `c.reset_counters_at(cuts=[(test_id, cycle_num, step_num[, visit])],
+  columns=("discharge",))` restarts raw capacity and energy at each named
+  step visit, rebuilds steps/summary, and stores the cuts on
+  `c.data.counter_resets` / v9 `meta.json`. `update()` re-applies them to
+  cycles it re-reads (`reapply_counter_resets=False` drops them). A fresh
+  `cellpy.get` of the raw does not; use `c.apply_counter_resets(records)`.
+  (#1297)
+- Step-jump IR (`add_step_ir` / `make_summary(calculate_ir=True)`) now
+  reports ohms for every loader: current and potential are scaled from
+  the step table's `raw_units` to V and A before V/I. Loaders that store
+  current in mA no longer under-report by 1000×. (#1289)
+- Shared `cumulate_per_step` helper for testers that restart capacity and
+  energy at every step; `neware_nda` uses it so cycle totals are the sum of
+  per-step counters instead of the last step only. (#1290, #1293)
+- `cellpy serve` honours `reader.jupyter_executable` (and `--executable`),
+  falls back to `python -m jupyter` in cellpy's own environment, and fails
+  with a clear error instead of an unhandled `FileNotFoundError` when
+  Jupyter is missing. (#660)
+
 ## [2.2.2] - 2026-12-10
 
 - `cellpy.peek(path)` returns a cheap v9 manifest (meta, frame column lists,
