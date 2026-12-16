@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.13"
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'win32'",
@@ -433,7 +433,7 @@ requires-dist = [
     { name = "cellpy-figure", marker = "extra == 'all'", specifier = "==0.1.0" },
     { name = "cellpy-figure", marker = "extra == 'batch'", specifier = "==0.1.0" },
     { name = "cellpy-figure", marker = "extra == 'plotting-mpl'", specifier = "==0.1.0" },
-    { name = "cellpycore", specifier = "==0.2.8" },
+    { name = "cellpycore", specifier = "==0.2.9" },
     { name = "charset-normalizer" },
     { name = "cookiecutter" },
     { name = "dateparser" },
@@ -534,16 +534,16 @@ wheels = [
 
 [[package]]
 name = "cellpycore"
-version = "0.2.8"
+version = "0.2.9"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pandas" },
     { name = "polars" },
     { name = "pyarrow" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e5/88/a8979cecc69fed6fe02cf2727142c0f37b7259c87e4e591fa858f9ca7e85/cellpycore-0.2.8.tar.gz", hash = "sha256:01d068274e3bf6e7b72f9debd02a69b05a39d6fa1768334e7d0a8ee186855d88", size = 926024, upload-time = "2026-12-14T21:24:50.616Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/2d/aa/0cb6ed567a9160b4b6b78c9a35508ff6cb61ecd4df916fc35118f020cbaf/cellpycore-0.2.9.tar.gz", hash = "sha256:6714d152799cc71f55fb6bb83df6eb7697fdf009c0f29a42ddc69a76e2404cf7", size = 932876, upload-time = "2026-12-16T20:44:48.736Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/7a/71/ff643543875105fe8dcf25df2d63907c16d69404962491e5c2a29c68cc4c/cellpycore-0.2.8-py3-none-any.whl", hash = "sha256:41ca2574ec5e3e7fdebc554c10ec119594d400749a6b635a67936ef62a7f36f1", size = 96258, upload-time = "2026-12-14T21:24:49.092Z" },
+    { url = "https://files.pythonhosted.org/packages/94/28/8966d7425023f0d17afe44a2f1f3b4a810253c3b3539a2c19bc04962e102/cellpycore-0.2.9-py3-none-any.whl", hash = "sha256:3f5e10caafb8eb480fcbd3df93f443e0b7d848035a0ffab385f45f0443c42f02", size = 102154, upload-time = "2026-12-16T20:44:47.577Z" },
 ]
 
 [[package]]
