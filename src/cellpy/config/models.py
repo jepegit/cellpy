@@ -125,6 +125,10 @@ class ReaderConfig(BaseModel):
     # chunk_rows reads of pec_csv (#1314): "polars" parses the csv once into a
     # temporary parquet spool (fast); "pandas" reads it chunk by chunk (old path).
     chunk_engine: str = "polars"
+    # pec_csv files at least this many MiB are read in chunks of auto_chunk_rows
+    # rows when no chunk_rows is given (#1314); None: always read whole files.
+    auto_chunk_mib: float | None = 256.0
+    auto_chunk_rows: int = 200_000
 
 
 class DbConfig(BaseModel):

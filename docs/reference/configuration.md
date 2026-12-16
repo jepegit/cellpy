@@ -77,6 +77,8 @@ Settings for reading data.
 | `use_harmonized_raw` | `bool` | `True` |
 | `reapply_counter_resets` | `bool` | `True` |
 | `chunk_engine` | `str` | `polars` |
+| `auto_chunk_mib` | `float | None` | `256.0` |
+| `auto_chunk_rows` | `int` | `200000` |
 
 
 ## db

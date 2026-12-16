@@ -350,7 +350,12 @@ Useful methods on `CellpyCell` (non-exhaustive):
   raises `ValueError`. `LoaderError` (read the file whole instead) for
   rows with no cycle number or cycle numbers that go back (and, with the
   pandas engine only, a text column that is empty in the first chunks).
-  Not a `batch.load` argument.
+  Not a `batch.load` argument. Without `chunk_rows`, a local `pec_csv`
+  file of at least `config.reader.auto_chunk_mib` MiB (256) is read in
+  chunks of `config.reader.auto_chunk_rows` (200 000) rows anyway, by
+  `get`, `build_cellpy_file` and `append_to_cellpy_file`; a file the
+  chunked read refuses is then read whole with a `UserWarning`. Set
+  `auto_chunk_mib = None` to always read whole files.
 - `cellpy.peek("cell.cellpy")` is the cheap v9 manifest (footers only).
   `cellpy.read_frames("cell.cellpy", frames=("summary",))` loads summary
   without opening steps or raw; pass `columns=` / `cycles=` to project.

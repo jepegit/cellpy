@@ -88,6 +88,8 @@ EXPECTED_PRMS_INVENTORY: list[tuple[str, str, object]] = [
     ("CellInfo", "separator_type", "standard"),
     ("CellInfo", "voltage_lim_high", 1.0),
     ("CellInfo", "voltage_lim_low", 0.0),
+    ("Reader", "auto_chunk_mib", 256.0),
+    ("Reader", "auto_chunk_rows", 200000),
     ("Reader", "auto_dirs", True),
     ("Reader", "capacity_interpolation_step", 2.0),
     ("Reader", "chunk_engine", "polars"),

@@ -191,6 +191,14 @@ build_cellpy_file(["Test17868.csv"], "my_cell.cellpy", instrument="pec_csv", chu
 append_to_cellpy_file("my_cell.cellpy", files, chunk_rows=200_000)
 ```
 
+You often don't need to ask: a local `pec_csv` file of at least
+`config.reader.auto_chunk_mib` MiB (256 by default) is read in chunks of
+`config.reader.auto_chunk_rows` rows (200 000) when you give no `chunk_rows`,
+by `cellpy.get`, `build_cellpy_file` and `append_to_cellpy_file`. If the
+chunked read refuses the file (see below), it is read whole instead, with a
+`UserWarning`. Set `config.reader.auto_chunk_mib = None` to always read whole
+files.
+
 `chunk_rows` is only for raw `pec_csv` files. Another instrument, a `.cellpy`
 file, `step_kwargs` (including `usteps`), or `cycle_opening` raises
 `ValueError`. `max_raw_files_to_merge` does not apply to this path.
