@@ -2568,18 +2568,22 @@ class CellpyCell:
             self.make_summary(find_ir=find_ir)
         return appended
 
-    def _append_raw_file(self, file_name, find_ir=True, **parse_kwargs) -> dict:
+    def _append_raw_file(self, file_name, find_ir=True, fold=None, **parse_kwargs) -> dict:
         """`append_raw` for one file (the loader is already set up).
 
         ``parse_kwargs`` go to the loader (``chunked=`` for a chunked
-        ``pec_csv`` read). Returns the offsets applied to the file's rows, as
-        ``_shift_continuation_raw`` keywords.
+        ``pec_csv`` read, whose rows ``fold`` takes in place of
+        `_fold_continuation_raw`). Returns the offsets applied to the file's
+        rows, as ``_shift_continuation_raw`` keywords.
         """
         file_name = internals.OtherPath(file_name)
         if not file_name.is_external and not file_name.is_file():
             raise NoDataFound(f"Could not find the file {file_name}")
         new_raw, new_data, shift = self._continuation_raw(file_name, **parse_kwargs)
-        self._fold_continuation_raw(new_raw, find_ir=find_ir)
+        if fold is None:
+            self._fold_continuation_raw(new_raw, find_ir=find_ir)
+        else:
+            fold(new_raw)
         data = self.data
         if not isinstance(data.loaded_from, (list, tuple)):
             data.loaded_from = [data.loaded_from]
@@ -2665,18 +2669,22 @@ class CellpyCell:
             )
         return raw[list(data.raw.columns)], new_data, shift
 
-    def _fold_continuation_raw(self, new_raw, find_ir=True):
-        """Append continuation rows and refresh steps / summary from them."""
-        import polars as pl
-
+    def _widen_raw_for(self, new_raw):
+        """Widen the raw columns that ``new_raw`` needs wider (int -> float, as pd.concat would)."""
         data = self.data
-        # Widen base columns the new rows need (int -> float, as pd.concat
-        # would), so the cast to the base dtypes below never truncates.
         for column in new_raw.columns:
             if new_raw[column].dtype != data.raw[column].dtype:
                 common = externals.pandas.concat([data.raw[column].head(1), new_raw[column].head(1)]).dtype
                 if common != data.raw[column].dtype:
                     data.raw[column] = data.raw[column].astype(common)
+
+    def _fold_continuation_raw(self, new_raw, find_ir=True):
+        """Append continuation rows and refresh steps / summary from them."""
+        import polars as pl
+
+        data = self.data
+        # Widen first, so the cast to the base dtypes below never truncates.
+        self._widen_raw_for(new_raw)
         has_summary = data.has_steps and data.summary is not None and not data.summary.empty
         if not has_summary:
             data.raw = externals.pandas.concat([data.raw, new_raw], ignore_index=True)
@@ -2684,6 +2692,33 @@ class CellpyCell:
         summary_columns = list(data.summary.columns)
         chunk = _align_dtypes(pl.from_pandas(new_raw), data.raw)
         self._update_from_raw_rows(chunk, find_ir=find_ir, partition_col=self.schema.raw.datapoint_num)
+        if set(data.summary.columns) == set(summary_columns):
+            data.summary = data.summary[summary_columns]
+
+    def _summarize_step_stats(self, earlier_steps, state, find_ir=True):
+        """Set the steps to ``earlier_steps`` plus those of ``state``, and remake the summary.
+
+        ``state`` is a cellpycore step state (``cellpycore.step_stats``): the
+        statistics of steps whose raw rows are not in memory. The summary
+        reads the last raw row of each step only, so ``data.raw`` needs no
+        other rows (see ``cellpy.readers.streaming``).
+        """
+        import polars as pl
+        from cellpycore import summarizers
+
+        data = self.data
+        schema = self.core.schema
+        steps = summarizers.finish_step_stats(state, schema=schema, raw_limits=self.raw_limits)
+        # One cycle after the other, as when files are folded one by one (a
+        # file's test time need not continue the time of the file before it).
+        steps = steps.sort(schema.step.cycle_num, maintain_order=True)
+        if schema.step.c_rate in earlier_steps.columns:
+            steps = steps.with_columns(summarizers._step_c_rate_expr(schema.step, self._resolve_nom_cap_abs(data)))
+        if len(earlier_steps):
+            steps = pl.concat([pl.from_pandas(earlier_steps), steps], how="vertical_relaxed")
+        summary_columns = list(data.summary.columns)
+        data.steps = steps.to_pandas()
+        self.make_summary(find_ir=find_ir)
         if set(data.summary.columns) == set(summary_columns):
             data.summary = data.summary[summary_columns]
 
@@ -6358,9 +6393,10 @@ def get(
             ``config.reader.auto_chunk_rows`` (200 000), falling back to a whole
             read with a ``UserWarning`` if the chunked read refuses the file). The CSV is parsed through
             ``build_cellpy_file``, so the parse stays bounded by ``chunk_rows``
-            (plus the longest cycle). The returned cell holds the full raw,
+            (however long the cycles are). The returned cell holds the full raw,
             steps, and summary, matching a ``get`` without ``chunk_rows`` for
-            one file. Several files are one continued test, and
+            one file (step means and standard deviations within floating-point
+            rounding). Several files are one continued test, and
             ``max_raw_files_to_merge`` does not apply. Only ``instrument="pec_csv"``.
             A cellpy file, no raw file, ``load_raw=False``, ``step_kwargs``,
             ``summary_kwargs`` other than ``find_ir``, or ``cycle_opening``

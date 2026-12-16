@@ -4,7 +4,8 @@ Oracle: the same build without ``chunk_rows``. A chunked build reads each
 export ``chunk_rows`` rows at a time and folds the chunks in like continuation
 files, so its frames, file records and metadata must equal the whole-file
 build's. The chunk sizes here are tiny, so every file is read in many pieces
-cut mid-step and mid-cycle, which the read joins into chunks of whole cycles.
+cut mid-step and mid-cycle; the fold joins the steps up again from per-step
+statistics (mean and std within float rounding, the rest exactly).
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import pytest
 
 import cellpy
 import cellpy.config as config
+from benchmarks.synthetic_pec import write_synthetic_pec
 from cellpy.exceptions import LoaderError
 from cellpy.readers import streaming
 from cellpy.readers.instruments import pec_csv
@@ -128,8 +130,8 @@ def test_chunked_rebase_of_carried_capacity_matches_whole_file(tmp_path):
 
 
 def test_chunked_build_with_interleaved_steps_matches_whole_file(tmp_path, many_cycles):
-    """PEC loops can alternate two step numbers row by row; chunks end at
-    cycle ends, so no step is cut in two."""
+    """PEC loops can alternate two step numbers row by row, so every chunk
+    cuts steps in two; their statistics are merged."""
     looped = _rewritten(
         many_cycles, tmp_path / "looped.csv", "Step", lambda i, step: str(int(step) + 50) if i % 2 else step
     )
@@ -137,6 +139,73 @@ def test_chunked_build_with_interleaved_steps_matches_whole_file(tmp_path, many_
     steps = whole.data.steps
     assert (steps["datapoint_num_first"].to_numpy()[1:] < steps["datapoint_num_last"].to_numpy()[:-1]).any()
     _assert_same_cells(chunked, whole)
+
+
+SYNTHETIC_KWARGS = dict(PEC_KWARGS, passthrough_columns=[])
+
+
+def _assert_same_frames(chunked, whole):
+    """Raw and summary are equal; so are the steps, but for the rounding of
+    the means and standard deviations that were merged from several chunks."""
+    for name in ("raw", "summary"):
+        pd.testing.assert_frame_equal(
+            getattr(chunked.data, name), getattr(whole.data, name), obj=name, check_exact=True
+        )
+    steps, expected = chunked.data.steps, whole.data.steps
+    merged = [column for column in expected.columns if column.endswith(("_mean", "_std"))]
+    assert len(merged) > 10
+    pd.testing.assert_frame_equal(steps[merged], expected[merged], obj="steps", check_exact=False, rtol=1e-9, atol=1e-9)
+    pd.testing.assert_frame_equal(
+        steps.drop(columns=merged), expected.drop(columns=merged), obj="steps", check_exact=True
+    )
+
+
+@pytest.fixture(scope="module")
+def long_cycles(tmp_path_factory):
+    """Three continuation files; each is one cycle of 32k rows that goes through its step numbers twice."""
+    return write_synthetic_pec(tmp_path_factory.mktemp("pec") / "long.csv", copies=2, files=3, cycle_length=6)
+
+
+@pytest.mark.parametrize("chunk_rows", [1500, 7000])
+def test_chunked_build_of_cycles_longer_than_a_chunk_matches_whole_file(tmp_path, long_cycles, chunk_rows):
+    """Chunks end inside cycles and steps; the steps come from merged statistics."""
+    kwargs = dict(SYNTHETIC_KWARGS, overwrite=True)
+    whole = cellpy.get(long_cycles[0], **SYNTHETIC_KWARGS)
+    assert whole.data.raw["cycle_num"].nunique() == 1
+    assert len(whole.data.steps) == 7
+    chunked = build_cellpy_file(long_cycles[:1], tmp_path / "chunked.cellpy", chunk_rows=chunk_rows, **kwargs)
+    _assert_same_frames(cellpy.get(chunked, testing=True), whole)
+
+    for mode in ("continuation", "campaign"):
+        whole = build_cellpy_file(long_cycles, tmp_path / "whole.cellpy", mode=mode, **kwargs)
+        chunked = build_cellpy_file(long_cycles, chunked, mode=mode, chunk_rows=chunk_rows, **kwargs)
+        _assert_same_frames(cellpy.get(chunked, testing=True), cellpy.get(whole, testing=True))
+
+
+def test_chunked_append_to_a_long_cycle_matches_whole_file_append(tmp_path, long_cycles):
+    whole = build_cellpy_file(long_cycles[:1], tmp_path / "whole.cellpy", **SYNTHETIC_KWARGS)
+    chunked = build_cellpy_file(long_cycles[:1], tmp_path / "chunked.cellpy", chunk_rows=2500, **SYNTHETIC_KWARGS)
+    append_to_cellpy_file(whole, long_cycles, passthrough_columns=[])
+    append_to_cellpy_file(chunked, long_cycles[:2], chunk_rows=1700, passthrough_columns=[])
+    append_to_cellpy_file(chunked, long_cycles, chunk_rows=3100, passthrough_columns=[])
+    _assert_same_frames(cellpy.get(chunked, testing=True), cellpy.get(whole, testing=True))
+
+
+def test_chunked_build_does_not_hold_a_long_cycle(tmp_path, long_cycles, monkeypatch):
+    """The cell never holds more than a chunk and the kept rows, however long the cycle is."""
+    held = []
+    keep = streaming._RawSpool._keep
+
+    def keep_spy(self, cell, raw, keep_tail):
+        held.append(len(raw))
+        return keep(self, cell, raw, keep_tail)
+
+    monkeypatch.setattr(streaming._RawSpool, "_keep", keep_spy)
+    path = build_cellpy_file(long_cycles[:2], tmp_path / "cell.cellpy", chunk_rows=2000, **SYNTHETIC_KWARGS)
+    built = cellpy.get(path, testing=True)
+    assert built.data.raw.groupby("cycle_num").size().min() > 30_000
+    assert len(held) > 30
+    assert max(held) < 2000 + 100  # a chunk and the kept rows (the last row of each run of a step)
 
 
 def test_chunked_read_refuses_rows_without_a_cycle_number(tmp_path):
@@ -170,7 +239,7 @@ def test_chunked_append_to_cellpy_file_matches_whole_file_append(tmp_path, mode)
 
 def test_chunked_build_holds_about_one_chunk(tmp_path, many_cycles, monkeypatch, chunk_engine):
     """Rows are read ``chunk_rows`` at a time, and the cell holds one chunk
-    (up to the end of its last cycle), the cycle before it and one row per step."""
+    and the last row of the step before it (the other kept rows are parked)."""
     parsed, held = [], []
     reader = SpooledRead if chunk_engine == "polars" else ChunkedRead
     read_frame, keep = reader._read_frame, streaming._RawSpool._keep
@@ -193,20 +262,20 @@ def test_chunked_build_holds_about_one_chunk(tmp_path, many_cycles, monkeypatch,
     assert max(parsed) == 1000
     assert sum(parsed) == len(built.data.raw)
     assert len(held) > 10
-    assert max(held) <= 1000 + 2 * 300 + len(built.data.steps)
+    assert max(held[:-1]) <= 1000 + 1
+    assert held[-1] <= 1000 + len(built.data.steps)
 
 
 def test_chunked_get_loads_the_first_chunk_only():
-    """Each chunk ends where a cycle ends; the load holds the first one."""
+    """Each chunk is ``chunk_rows`` rows, wherever that ends; the load holds the first one."""
     whole = cellpy.get(PEC_CSV, **PEC_KWARGS).data.raw
     chunks = ChunkedRead(1000)
     cell = cellpy.get(PEC_CSV, chunked=chunks, **PEC_KWARGS)
     frames = [cell.data.raw]
     while (frame := chunks.next_frame()) is not None:
         frames.append(frame.to_pandas())
-    assert len(frames) == whole["cycle_num"].nunique()
-    for frame, (_, cycle) in zip(frames, whole.groupby("cycle_num")):
-        assert frame["datapoint_num"].tolist() == cycle["datapoint_num"].tolist()
+    assert [len(frame) for frame in frames[:-1]] == [1000] * (len(frames) - 1)
+    assert pd.concat(frames)["datapoint_num"].tolist() == whole["datapoint_num"].tolist()
     assert chunks.rows == len(whole)
 
 

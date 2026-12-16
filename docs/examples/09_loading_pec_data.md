@@ -169,10 +169,12 @@ append_to_cellpy_file("my_cell.cellpy", files, passthrough_columns=[])  # same v
 An export can be too big to load whole even so. Then let the streaming
 builder read it in chunks with `chunk_rows`. polars first parses the whole
 CSV once, on all cores, into a temporary parquet file (a local file is read
-where it is, not copied). The rows are then handed on that many at a time,
-and each chunk (cut where a cycle ends) is folded in like a continuation
-file. The frames are the same as for a whole-file build, but peak memory
-follows `chunk_rows` and the longest cycle instead of the file size. A
+where it is, not copied). The rows are then handed on that many at a time.
+A chunk can end in the middle of a cycle or a step, so the steps are made
+from per-step statistics that are merged chunk by chunk. Raw and summary are
+the same as for a whole-file build, and so are the steps (their means and
+standard deviations can differ in the last digits), but peak memory follows
+`chunk_rows` instead of the file size, however long the cycles are. A
 4.1 GiB export with `passthrough_columns=[]` builds in about a minute at
 200 000 rows with under 1 GiB peak RSS; a whole-file load of a 1.4 GiB
 export needs about 11 GiB. Smaller chunks use a little less memory but

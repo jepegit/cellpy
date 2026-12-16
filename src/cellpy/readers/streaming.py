@@ -12,6 +12,12 @@ continuation mode (the next file may continue its last step). ``raw.parquet``
 is then streamed from the parts into the v9 zip, so peak memory follows the
 largest single raw file instead of the total.
 
+With ``chunk_rows`` a ``pec_csv`` file is itself read in chunks, which end
+anywhere, also inside a cycle or a step. The steps of the last cycle are then
+built from per-step statistics that are merged chunk by chunk (`_StepStats`)
+in place of the rows of that cycle, so peak memory follows ``chunk_rows``
+however long the cycles are.
+
 Examples:
     >>> from cellpy.readers.streaming import build_cellpy_file, append_to_cellpy_file
     >>> build_cellpy_file(sorted(raw_dir.glob("Test*.csv")), "cell.cellpy", instrument="pec_csv")
@@ -54,6 +60,10 @@ class _RawSpool:
     already; rows after them are pending until the next `flush`. With
     ``keep_step_starts`` the first row of every run is kept too, which a
     campaign ``merge`` reads to give the merged steps their test id.
+
+    ``steps`` is ``None`` while the cell holds the raw rows of its last cycle
+    (``keep_tail``). A chunked continuation fold sets it to the `_StepStats`
+    that stand in for those rows from then on.
     """
 
     def __init__(self, workdir: Path, keep_step_starts: bool = False):
@@ -62,6 +72,7 @@ class _RawSpool:
         self.parts: list[Path] = []
         self.n_kept = 0
         self.peak_rows = 0
+        self.steps: _StepStats | None = None
         self._kept_datapoints = None
 
     def _new_part(self) -> Path:
@@ -85,6 +96,20 @@ class _RawSpool:
                 **PART_OPTIONS,
             )
         self._keep(cell, raw, keep_tail)
+
+    def start_step_stats(self, cell) -> None:
+        """Hold step statistics in place of the rows of the cell's last cycle (see `_StepStats`)."""
+        if self.steps is None:
+            self.steps = _StepStats(cell)
+            self.steps.add(cell.data.raw)
+            self.flush(cell, keep_tail=False)
+
+    def fold(self, cell, rows) -> None:
+        """Append ``rows`` to the cell's raw through the step statistics: the rows go to disk."""
+        self.steps.add(rows)
+        cell._widen_raw_for(rows)
+        cell.data.raw = externals.pandas.concat([cell.data.raw, rows], ignore_index=True)
+        self.flush(cell, keep_tail=False)
 
     def _check_kept(self, cell, raw) -> None:
         datapoints = raw[cell.schema.raw.datapoint_num].to_numpy()[: self.n_kept]
@@ -155,7 +180,9 @@ class _RawSpool:
         """Copy ``source``'s raw member to a part, keeping the rows ``cell`` needs.
 
         ``cell`` is ``source`` loaded with ``load_raw=False``. Read one row
-        group at a time; the rows are copied as stored.
+        group at a time; the rows are copied as stored. With ``steps`` set,
+        the rows of the last cycle go into the step statistics and are not
+        kept.
         """
         import pyarrow as pa
         import pyarrow.parquet as pq
@@ -178,9 +205,11 @@ class _RawSpool:
                     table = pa.Table.from_batches([batch], schema=schema)
                     writer.write_table(table)
                     frame = cellpy_file_v9._normalize_frame_nulls(table.to_pandas())
+                    if self.steps is not None:
+                        self.steps.add(frame)
                     if self.n_kept:
                         frame = externals.pandas.concat([cell.data.raw, frame], ignore_index=True)
-                    self._keep(cell, frame, keep_tail)
+                    self._keep(cell, frame, keep_tail and self.steps is None)
 
     def _keep(self, cell, raw, keep_tail: bool) -> None:
         self.peak_rows = max(self.peak_rows, len(raw))
@@ -354,9 +383,8 @@ def _whole_file_fallback(what: str, exc: Exception) -> None:
 def _get(file_name, kwargs: dict, spool: _RawSpool, keep_tail: bool, chunk_rows=None):
     """``cellpy.get(file_name, **kwargs)`` with its raw rows spooled.
 
-    With ``chunk_rows`` only the first chunk (about ``chunk_rows`` rows, up
-    to the end of a cycle) is loaded; the other chunks are folded in one by
-    one (see `_fold_chunks`).
+    With ``chunk_rows`` only the first chunk (``chunk_rows`` rows) is loaded;
+    the other chunks are folded in one by one (see `_fold_chunks`).
     """
     from cellpy.readers import cellreader
 
@@ -365,18 +393,21 @@ def _get(file_name, kwargs: dict, spool: _RawSpool, keep_tail: bool, chunk_rows=
     else:
         chunks = _chunked_read(chunk_rows)
         cell = cellreader.get(file_name, chunked=chunks, **kwargs)
+        if cell.data.summary is not None and not cell.data.summary.empty:
+            spool.start_step_stats(cell)
         _fold_chunks(cell, chunks, spool)
     spool.flush(cell, keep_tail)
     return cell
 
 
 def _fold_chunks(cell, chunks, spool: _RawSpool, shift: dict = None) -> None:
-    """Fold the chunks ``chunks`` has left into ``cell``, as `CellpyCell.append_raw` folds a file.
+    """Fold the chunks ``chunks`` has left into ``cell``, and remake its steps and summary.
 
-    The rows in memory are spooled before each chunk is read, keeping the last
-    row of each step and the last cycle (as between continuation files), so
-    one chunk plus the kept rows is in memory at a time. ``shift`` holds the
-    offsets that continue the cell's earlier files
+    A chunk ends anywhere, so its rows are not folded like a continuation
+    file: they go to disk and into the step statistics (`_RawSpool.fold`), and
+    the cell keeps the last row of each step. One chunk is in memory at a
+    time, and a chunk costs the same wherever in the file it is. ``shift``
+    holds the offsets that continue the cell's earlier files
     (``_shift_continuation_raw`` keywords).
     """
     from cellpy.readers.cellreader import _shift_continuation_raw
@@ -386,16 +417,8 @@ def _fold_chunks(cell, chunks, spool: _RawSpool, shift: dict = None) -> None:
     columns = list(cell.data.raw.columns)
     parked = _Parked()
     try:
-        while True:
-            spool.flush(cell, keep_tail=True)
-            native = chunks.next_frame()
-            if native is None:
-                break
-            if chunks.exhausted:
-                parked.restore(cell, spool)
-            else:
-                parked.park(cell, spool)
-            if cell.data.summary is None or cell.data.summary.empty:
+        while (native := chunks.next_frame()) is not None:
+            if spool.steps is None:
                 raise ValueError(f"{chunks.loader.name}: the first chunk gives no summary to fold the other rows into")
             raw = native.to_pandas()
             del native
@@ -407,71 +430,115 @@ def _fold_chunks(cell, chunks, spool: _RawSpool, shift: dict = None) -> None:
                 if mismatch:
                     raise ValueError(f"{chunks.loader.name}: raw columns differ between chunks ({mismatch})")
                 raw = raw[columns]
-            cell._fold_continuation_raw(raw, find_ir=find_ir)
+            parked.park(cell, spool)
+            spool.fold(cell, raw)
             del raw
     finally:
         chunks.close()
-    if parked:
-        raise RuntimeError("the last chunk of the file was not recognised; cannot stream")
+    parked.restore(cell, spool)
+    if spool.steps is not None:
+        spool.steps.summarize(cell, find_ir=find_ir)
     chunks.finish(cell.data)
 
 
-def _first_true(mask) -> int:
-    """Index of the first ``True`` in ``mask`` (its length when there is none)."""
-    hits = np.flatnonzero(mask)
-    return int(hits[0]) if len(hits) else len(mask)
+class _StepStats:
+    """Per-step statistics of raw rows that are no longer in memory.
+
+    A step is all the rows of one step number in a cycle, and a cycle can come
+    back to the same step number many times, so a step is not complete before
+    its cycle is. To make the steps of a cycle that is read in chunks without
+    holding its rows, each chunk is reduced to the statistics of its steps
+    (``cellpycore.step_stats``: count, mean, variance, min, max, first and
+    last of each signal), which are merged into those of the chunks before
+    it. The step table is made from the merged statistics; means and
+    standard deviations equal those of the rows within floating-point
+    rounding, everything else exactly. The summary reads the last raw row of
+    each step only, and `_RawSpool` keeps those rows.
+
+    The statistics start at the last cycle the cell has when they are made:
+    the steps of the cycles before it are final. Every raw row from that
+    cycle on goes through `add` once, in order.
+    """
+
+    def __init__(self, cell):
+        steps, summary = cell.data.steps, cell.data.summary
+        columns = cell.schema.steps
+        if steps is None or summary is None or steps.empty or summary.empty:
+            raise ValueError("the cell has no steps and summary to continue; cannot fold chunks into it")
+        if columns.test_id in steps.columns and steps[columns.test_id].nunique() > 1:
+            raise ValueError("the cell holds more than one test; a chunked read continues a single test")
+        self.schema = cell.core.schema
+        self.first_cycle = steps[columns.cycle_num].max()
+        self.earlier_steps = steps[steps[columns.cycle_num] < self.first_cycle].reset_index(drop=True)
+        #: statistics of the cycles that have ended, and of the last cycle so far
+        self.finished = []
+        self.open = None
+
+    def add(self, raw) -> None:
+        """Merge in the statistics of the rows ``raw`` (pandas), which follow the rows added before."""
+        import polars as pl
+        from cellpycore.step_stats import merge_step_stats, partial_step_stats
+
+        from cellpy.readers.native_core import _core_raw
+
+        cycle = self.schema.raw.cycle_num
+        rows = _core_raw(raw, self.schema).filter(pl.col(cycle) >= self.first_cycle)
+        if rows.is_empty():
+            return
+        stats = partial_step_stats(rows, schema=self.schema)
+        if self.open is not None:
+            if stats[cycle].min() < self.open[cycle].max():
+                raise RuntimeError("cycle numbers go back between chunks; cannot stream")
+            stats = merge_step_stats(self.open, stats, schema=self.schema)
+        in_last_cycle = pl.col(cycle) == stats[cycle].max()
+        self.finished.append(stats.filter(~in_last_cycle))
+        self.open = stats.filter(in_last_cycle)
+
+    def summarize(self, cell, find_ir: bool) -> None:
+        """Remake ``cell``'s steps (from the statistics) and its summary.
+
+        The steps of the cycles that have ended are final after this; only
+        the statistics of the last cycle are kept.
+        """
+        import polars as pl
+
+        stats = pl.concat([*self.finished, self.open], how="diagonal_relaxed")
+        cell._summarize_step_stats(self.earlier_steps, stats, find_ir=find_ir)
+        steps, cycle = cell.data.steps, cell.schema.steps.cycle_num
+        self.first_cycle = self.open[self.schema.raw.cycle_num].max()
+        self.earlier_steps = steps[steps[cycle] < self.first_cycle].reset_index(drop=True)
+        self.finished = []
 
 
 class _Parked:
-    """Raw rows and steps of finished cycles, set aside while chunks are folded.
+    """Kept raw rows, set aside while chunks are folded.
 
-    Each fold rebuilds the summary from all steps and kept raw rows in the
-    cell, so with all of them in the cell a fold costs more the further into
-    the file it is (a long export folds in time that grows with the square of
-    its length). Before every chunk but the last, the kept raw rows and the
-    steps of all cycles before the last one are moved here; the fold only
-    needs the last cycle to continue the step table. They go back before the
-    last chunk, whose fold then builds the summary of the whole file from the
-    same rows and steps as without parking. The parked raw rows are on disk
-    already (`_RawSpool`), so only the spool's count of kept rows changes.
+    The cell keeps the last raw row of every step, and `_RawSpool.fold` goes
+    through all the rows in the cell. With all kept rows in the cell a chunk
+    costs more the further into the file it is. Before each chunk the kept
+    rows but the last one (which tells whether the chunk continues its step)
+    are moved here; they go back when the file is read, for the summary. The
+    parked rows are on disk already (`_RawSpool`), so only the spool's count
+    of kept rows changes.
     """
 
     def __init__(self):
         self.raw = []
-        self.steps = []
-
-    def __bool__(self):
-        return bool(self.raw or self.steps)
 
     def park(self, cell, spool: "_RawSpool") -> None:
-        data = cell.data
-        raw, steps = data.raw, data.steps
-        if steps is None or not len(steps) or not len(raw):
-            return
-        cycle_column = cell.schema.raw.cycle_num
-        last = raw[cycle_column].iloc[-1]
-        n_raw = _first_true(raw[cycle_column].to_numpy() >= last)
-        n_raw = min(n_raw, spool.n_kept)
-        step_cycles = steps[cell.schema.steps.cycle_num].to_numpy()
-        n_steps = _first_true(step_cycles >= last)
-        if n_raw:
-            self.raw.append(raw.iloc[:n_raw])
-            data.raw = raw.iloc[n_raw:].reset_index(drop=True)
-            spool.unkeep(n_raw)
-        if n_steps:
-            self.steps.append(steps.iloc[:n_steps])
-            data.steps = steps.iloc[n_steps:].reset_index(drop=True)
+        n_rows = spool.n_kept - 1
+        if n_rows > 0:
+            raw = cell.data.raw
+            self.raw.append(raw.iloc[:n_rows])
+            cell.data.raw = raw.iloc[n_rows:].reset_index(drop=True)
+            spool.unkeep(n_rows)
 
     def restore(self, cell, spool: "_RawSpool") -> None:
-        pd = externals.pandas
-        data = cell.data
         if self.raw:
-            n_raw = sum(len(frame) for frame in self.raw)
-            data.raw = pd.concat([*self.raw, data.raw], ignore_index=True)
-            spool.rekeep(cell, n_raw)
-        if self.steps:
-            data.steps = pd.concat([*self.steps, data.steps], ignore_index=True)
-        self.raw, self.steps = [], []
+            n_rows = sum(len(frame) for frame in self.raw)
+            cell.data.raw = externals.pandas.concat([*self.raw, cell.data.raw], ignore_index=True)
+            spool.rekeep(cell, n_rows)
+            self.raw = []
 
 
 def _as_list(file_names) -> list:
@@ -501,6 +568,8 @@ def _fold(cell, file_name, mode: str, kwargs: dict, spool: _RawSpool, chunk_rows
 
     if chunk_rows is None:
         if mode == "continuation":
+            if spool.steps is not None:
+                raise RuntimeError("the rows of the last cycle are not in memory; cannot append a whole file")
             cell.append_raw([file_name], **kwargs)
         else:
             cell.merge(cellreader.get(file_name, **kwargs), mode="campaign")
@@ -510,9 +579,9 @@ def _fold(cell, file_name, mode: str, kwargs: dict, spool: _RawSpool, chunk_rows
             return
         chunks = _chunked_read(chunk_rows)
         cell._ensure_loader_for_update(**kwargs)
-        shift = cell._append_raw_file(file_name, find_ir=cell._summary_has_ir(), chunked=chunks)
+        spool.start_step_stats(cell)
+        shift = cell._append_raw_file(file_name, fold=lambda rows: spool.fold(cell, rows), chunked=chunks)
         _fold_chunks(cell, chunks, spool, shift)
-        spool.flush(cell, keep_tail=True)
     else:
         subspool = spool.subspool()
         source = _get(file_name, kwargs, subspool, False, chunk_rows)
@@ -555,9 +624,10 @@ def build_cellpy_file(
     ``config.reader.max_raw_files_to_merge`` does not apply: memory is bounded
     by the largest single file (plus one row per step), not by the file count.
     With ``chunk_rows`` (``pec_csv`` only) it is bounded by ``chunk_rows``
-    instead: each file is read that many rows at a time and the chunks are
-    folded in like continuation files, so one big export never sits in memory
-    whole. The frames are the same as without ``chunk_rows``.
+    instead: each file is read that many rows at a time, so one big export
+    never sits in memory whole. Raw and summary are the same as without
+    ``chunk_rows``; so are the steps, except that their means and standard
+    deviations are merged from the chunks and can differ in the last digits.
     Temporary parquet parts are written next to ``path`` and removed afterwards.
 
     Args:
@@ -569,10 +639,10 @@ def build_cellpy_file(
             only; ``None``, the default, reads each file whole, except a local
             ``pec_csv`` file of at least ``config.reader.auto_chunk_mib`` MiB, which
             is read ``config.reader.auto_chunk_rows`` rows at a time; see
-            `auto_chunk_rows`). The rows of
-            the cycle in progress are also held, so memory follows
-            ``chunk_rows`` plus the longest cycle. Smaller is leaner and
-            slower; a few hundred thousand rows suits a 1 GiB export.
+            `auto_chunk_rows`). A chunk can end inside a cycle, so memory
+            follows ``chunk_rows`` however long the cycles are. Smaller is
+            leaner and slower; a few hundred thousand rows suits a 1 GiB
+            export.
         **get_kwargs: forwarded to ``cellpy.get`` (``instrument``, ``mass``,
             ``nominal_capacity``, ``cell_name``, ...). ``cell_name`` is stored
             on the written file. In continuation mode, or with
@@ -722,6 +792,8 @@ def _append(cell, path: Path, new_files: list, mode: str, out: Path, chunk_rows,
     keep_tail = mode == "continuation"
     with tempfile.TemporaryDirectory(dir=out.parent, prefix=f".{out.name}.raw-") as workdir:
         spool = _RawSpool(Path(workdir))
+        if keep_tail and chunk_rows is not None:
+            spool.steps = _StepStats(cell)
         spool.copy_existing(cell, path, keep_tail)
         for file_name in new_files:
             _fold(cell, file_name, mode, kwargs, spool, chunk_rows)

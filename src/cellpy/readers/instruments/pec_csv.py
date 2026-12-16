@@ -118,7 +118,7 @@ def _update_pec_group_metadata(cell, lot_id, files):
 
 
 class ChunkedRead:
-    """Read one PEC export in chunks of whole cycles.
+    """Read one PEC export ``chunk_rows`` rows at a time.
 
     ``cellpy.get(..., chunk_rows=n)`` and ``build_cellpy_file(..., chunk_rows=n)``
     use this. Pass it as the ``chunked`` loader keyword only when folding the
@@ -130,15 +130,14 @@ class ChunkedRead:
             ...  # fold the harmonized rows into c
         chunks.finish(c.data)
 
-    The file is read ``chunk_rows`` rows at a time, and the rows are handed on
-    in chunks that end where a cycle ends: about ``chunk_rows`` rows, plus the
-    rest of the cycle in progress. No step then spans two chunks (PEC loops
-    can interleave two step numbers row by row), so each chunk folds in like a
-    file of its own. The load holds the first chunk only, and `next_frame`
-    returns the others as harmonized native frames. A pre-pass over the cycle
-    and capacity/energy columns gives each chunk what harmonizing needs from
-    the whole file (the zero-based cycle shift and the forgotten-reset
-    threshold), so the chunks together equal a whole-file read.
+    The load holds the first chunk only, and `next_frame` returns the others
+    as harmonized native frames. A chunk ends wherever its last row is, also
+    inside a cycle or a step, so no chunk is longer than ``chunk_rows`` however
+    long the cycles are; the fold joins the steps up again (see
+    ``cellpy.readers.streaming``). A pre-pass over the cycle and
+    capacity/energy columns gives each chunk what harmonizing needs from the
+    whole file (the zero-based cycle shift and the forgotten-reset threshold),
+    so the chunks together equal a whole-file read.
     """
 
     def __init__(self, chunk_rows):
@@ -161,8 +160,6 @@ class ChunkedRead:
         self._dtypes = {}
         self._reader = None
         self._declarations = None
-        self._tail = []
-        self._previous_cycle = None
         self._last_cycle = None
         self._reset_state = None
         self._last_valid = None
@@ -193,53 +190,13 @@ class ChunkedRead:
         if self._reader is not None:
             self._reader.close()
             self._reader = None
-        self._tail = []
 
     def _next_vendor(self):
-        """The next vendor frame of the file, ending where a cycle ends (``None`` at the end).
-
-        A method rather than a generator, so no chunk stays referenced while
-        the caller folds it in.
-        """
-        import polars as pl
-
-        pieces = self._tail
+        """The vendor frame of the next rows of the file (``None`` at the end)."""
         while (frame := self._read_frame()) is not None:
-            if not frame.height:
-                continue
-            cycles = frame.get_column("cycle").to_numpy()
-            new = np.empty(len(cycles), dtype=bool)
-            new[1:] = cycles[1:] != cycles[:-1]
-            new[0] = self._previous_cycle is None or cycles[0] != self._previous_cycle
-            self._previous_cycle = cycles[-1]
-            starts = np.flatnonzero(new)
-            if not len(starts):
-                pieces.append(frame)
-                continue
-            cut = int(starts[-1])
-            # filter copies the tail; a slice would keep all of frame alive
-            self._tail = [frame.filter(pl.int_range(pl.len()) >= cut)]
-            pieces = [piece for piece in (*pieces, frame.slice(0, cut)) if piece.height]
-            del frame
-            if pieces:
-                return pl.concat(pieces, how="vertical_relaxed")
-            pieces = self._tail
-        self._tail = []
-        pieces = [piece for piece in pieces if piece.height]
-        return pl.concat(pieces, how="vertical_relaxed") if pieces else None
-
-    @property
-    def exhausted(self):
-        """No rows left after the chunk `next_frame` returned last.
-
-        Exact: a chunk cut inside the file always leaves the rows after the
-        cut (the next cycle) in the tail, and the last chunk is the tail
-        returned at the end of the file.
-        """
-        return not self._source_open() and not self._tail
-
-    def _source_open(self):
-        return self._reader is not None
+            if frame.height:
+                return frame
+        return None
 
     def _read_frame(self):
         """The vendor frame of the next ``chunk_rows`` rows (``None`` at the end, closing the file)."""
@@ -314,7 +271,7 @@ class ChunkedRead:
         if vendor is None:
             return None
         cycles = vendor.get_column("cycle")
-        if cycles.min() <= self._last_cycle:
+        if cycles.min() < self._last_cycle:
             self.close()
             raise LoaderError(
                 f"{self.loader.name}: cycle {cycles.min()} comes back after cycle {self._last_cycle}; "
