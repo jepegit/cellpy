@@ -127,7 +127,9 @@ Quick facts:
   yet recorded on the cell (name + size + mtime), continues cycles/time, and
   refreshes steps/summary from the new rows; matches `cellpy.get([f1, ...])`.
   Works after `cellpy.get(".cellpy")`; then `c.save(path)`. Returns appended
-  names. A recorded file that changed raises `ValueError`.
+  names. A recorded file that changed raises `ValueError`. Files with
+  different columns (PEC `[VarN]` variables) give the union, nulls where a
+  file has none (also `build_cellpy_file` / `append_to_cellpy_file`, #1319).
 - Many raw files / big cell (bounded memory, #1226):
   `from cellpy.readers.streaming import build_cellpy_file, append_to_cellpy_file`;
   `build_cellpy_file(files, "cell.cellpy", instrument=..., mode="continuation")`

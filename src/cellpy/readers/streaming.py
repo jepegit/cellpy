@@ -414,7 +414,6 @@ def _fold_chunks(cell, chunks, spool: _RawSpool, shift: dict = None) -> None:
 
     s = cell.schema.raw
     find_ir = cell._summary_has_ir()
-    columns = list(cell.data.raw.columns)
     parked = _Parked()
     try:
         while (native := chunks.next_frame()) is not None:
@@ -425,11 +424,8 @@ def _fold_chunks(cell, chunks, spool: _RawSpool, shift: dict = None) -> None:
             if shift is not None:
                 _shift_continuation_raw(raw, **shift)
             raw[s.test_id] = cell.data.active_test_id
-            if list(raw.columns) != columns:
-                mismatch = sorted(set(raw.columns) ^ set(columns))
-                if mismatch:
-                    raise ValueError(f"{chunks.loader.name}: raw columns differ between chunks ({mismatch})")
-                raw = raw[columns]
+            if list(raw.columns) != list(cell.data.raw.columns):
+                raw = cell._union_raw_columns(raw, chunks.loader.name)
             parked.park(cell, spool)
             spool.fold(cell, raw)
             del raw
