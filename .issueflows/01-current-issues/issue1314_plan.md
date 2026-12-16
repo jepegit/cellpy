@@ -89,3 +89,42 @@ and RSS envelope for operators.
 Acceptance as in the issue: benchmark table, steps/summary parity tests
 against today's whole-file and `chunk_rows` frames (synthetic files with
 normal and long cycles), recommendation for defaults.
+
+## Implemented (approved 2026-12-16: phases A + B1 + C)
+
+- **A** `readers/instruments/pec_csv_spool.py`: `SpooledRead` (default
+  `chunk_rows` reader, `config.reader.chunk_engine = "polars"`). polars
+  `scan_csv` → `sink_parquet` of the selected columns as text, then one
+  batch-wise pass for whole-file facts and pandas-equivalent dtypes. Chunks
+  are typed/converted per batch and cut at cycle ends exactly as before.
+  Files with rows without a cycle number fall back to the pandas reader
+  (blank lines vs `,,,,` rows cannot be told apart after parsing). Local
+  files are read in place (no temp copy). `chunk_engine = "pandas"` keeps
+  the old path.
+- **B1** `streaming._Parked`: before every chunk but the last, kept raw rows
+  and steps of finished cycles are set aside, so `update_core_data` (which
+  rebuilds the summary from everything in the cell) no longer costs more per
+  chunk as the file goes on. Per-chunk fold on 4 GiB was 0.07 → 0.20 s from
+  first to last chunk; now flat 0.07 s. The last chunk folds with all rows
+  back, so the final summary is computed from the same inputs as before.
+- **C** temporary raw parts are written lz4 without dictionary/statistics;
+  the stored `raw.parquet` keeps zstd-3. A full "copy the phase-A parquet into
+  the zip" is not possible as planned: the stored raw is harmonized, rebased
+  and renumbered by the fold, not the csv columns.
+
+| File | Workload | Before | After |
+|---|---|---|---|
+| 1 GiB | `chunk_rows=50_000`, core | 62 s, 0.45 GiB | 30 s, 0.8 GiB |
+| 1 GiB | `chunk_rows=200_000`, core | – | 15 s, 0.8 GiB |
+| 4.1 GiB | `chunk_rows=50_000`, all columns | 239 s, 0.56 GiB | 141 s, 1.4 GiB |
+| 4.1 GiB | `chunk_rows=50_000`, core | 202 s, 0.53 GiB | 101 s, 0.96 GiB |
+| 4.1 GiB | `chunk_rows=200_000`, core | 138 s, 0.62 GiB | 59 s, 0.9 GiB |
+| 1 GiB, 1.5 M-row cycles | `chunk_rows=50_000`, core | 30 s, 2.0 GiB | 13 s, 2.35 GiB |
+
+Remaining (follow-ups, not in this PR):
+
+- B2: step table in polars straight from the spool, so long cycles do not
+  set peak memory; and keep chunk frames in polars through the fold (the
+  pandas ↔ polars conversions are now the largest cost, ~8 s/GiB).
+- Default: switch on `chunk_rows` automatically for big `pec_csv` files.
+- Profile one real production export (synthetic data is very regular).

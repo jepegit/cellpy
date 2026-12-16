@@ -204,13 +204,7 @@ class ChunkedRead:
         import polars as pl
 
         pieces = self._tail
-        while self._reader is not None:
-            df = next(self._reader, None)
-            if df is None:
-                self.close()
-                break
-            frame = self.loader._vendor_frame(df, self)
-            del df
+        while (frame := self._read_frame()) is not None:
             if not frame.height:
                 continue
             cycles = frame.get_column("cycle").to_numpy()
@@ -233,6 +227,29 @@ class ChunkedRead:
         self._tail = []
         pieces = [piece for piece in pieces if piece.height]
         return pl.concat(pieces, how="vertical_relaxed") if pieces else None
+
+    @property
+    def exhausted(self):
+        """No rows left after the chunk `next_frame` returned last.
+
+        Exact: a chunk cut inside the file always leaves the rows after the
+        cut (the next cycle) in the tail, and the last chunk is the tail
+        returned at the end of the file.
+        """
+        return not self._source_open() and not self._tail
+
+    def _source_open(self):
+        return self._reader is not None
+
+    def _read_frame(self):
+        """The vendor frame of the next ``chunk_rows`` rows (``None`` at the end, closing the file)."""
+        if self._reader is None:
+            return None
+        df = next(self._reader, None)
+        if df is None:
+            self.close()
+            return None
+        return self.loader._vendor_frame(df, self)
 
     def reset_state(self, column_map):
         """The ``harmonize.ResetState`` shared by all chunks of the file."""
@@ -554,6 +571,9 @@ class DataLoader(BaseLoader):
         self._chunked = chunked
         self.name = source
         self._reuse_temp_of = None
+        # A reader that parses the file once (the polars spool) reads a local
+        # file in place: copying a multi-GiB export first costs as much as the parse.
+        self._copy_also_local = not getattr(chunked, "reads_once", False)
         self.copy_to_temporary()
         self._reuse_temp_of = str(self.name)
         self.number_of_header_lines = self._find_header_length()

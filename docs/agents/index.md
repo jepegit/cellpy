@@ -330,23 +330,27 @@ Useful methods on `CellpyCell` (non-exhaustive):
   instrument="pec_csv", chunk_rows=200_000)` reads it 200 000 rows at a
   time through the streaming builder and returns the cell. Chunks end
   where a cycle ends, so no step is cut. For one file, raw, steps, and
-  summary match `cellpy.get` without `chunk_rows`. The CSV parse follows
-  `chunk_rows` (plus the longest cycle); the returned cell then holds the
+  summary match `cellpy.get` without `chunk_rows`. polars parses the CSV
+  once into a temporary parquet spool (a local file is read in place), and
+  the chunks are folded from there; memory follows `chunk_rows` plus the
+  longest cycle. `config.reader.chunk_engine = "pandas"` uses the older
+  pandas chunk parse instead. The returned cell then holds the
   full frames. Several files are one continued test, and
   `config.reader.max_raw_files_to_merge` does not apply.
   `build_cellpy_file([export], "cell.cellpy", instrument="pec_csv",
-  chunk_rows=200_000)` writes the file without holding that raw. Peak RSS
-  of the build follows `chunk_rows`: 1.1 GiB for a 362 MiB export and
-  1.3 GiB for a 1.4 GiB one at 200 000 rows (0.7 GiB with
-  `passthrough_columns=[]`), against 2.7 GiB and about 11 GiB whole.
+  chunk_rows=200_000)` writes the file without holding that raw. A 4.1 GiB
+  synthetic export with `passthrough_columns=[]` builds in about a minute
+  at 200 000 rows with 0.9 GiB peak RSS (4 cores); whole, a 1.4 GiB export
+  needs about 11 GiB. Cycles of millions of rows raise the peak (a 1 GiB
+  export of 1.5 M-row cycles: 2.3 GiB).
   Open that file with `load_raw=False` when the cell itself is too big.
   `append_to_cellpy_file(path, files, chunk_rows=...)` the same.
   `pec_csv` only. A `.cellpy` file, another instrument, `step_kwargs`
   (`usteps`), `summary_kwargs` beyond `find_ir`, or `cycle_opening`
   raises `ValueError`. `LoaderError` (read the file whole instead) for
-  rows with no cycle number, cycle numbers that go back, or a text
-  column that is empty in the first chunks (or leave that column out
-  with `passthrough_columns`). Not a `batch.load` argument.
+  rows with no cycle number or cycle numbers that go back (and, with the
+  pandas engine only, a text column that is empty in the first chunks).
+  Not a `batch.load` argument.
 - `cellpy.peek("cell.cellpy")` is the cheap v9 manifest (footers only).
   `cellpy.read_frames("cell.cellpy", frames=("summary",))` loads summary
   without opening steps or raw; pass `columns=` / `cycles=` to project.

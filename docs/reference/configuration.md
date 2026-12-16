@@ -76,6 +76,7 @@ Settings for reading data.
 | `jupyter_executable` | `str` | `jupyter` |
 | `use_harmonized_raw` | `bool` | `True` |
 | `reapply_counter_resets` | `bool` | `True` |
+| `chunk_engine` | `str` | `polars` |
 
 
 ## db

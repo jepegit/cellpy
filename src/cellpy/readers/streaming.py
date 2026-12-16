@@ -39,6 +39,9 @@ _module_logger = logging.getLogger(__name__)
 MODES = ("continuation", "campaign")
 #: rows per parquet row group / per batch read back from disk
 ROW_GROUP_SIZE = 250_000
+#: writer options of the temporary part files: fast to write (dictionary
+#: encoding alone is most of a zstd write); `write_raw` encodes the stored member
+PART_OPTIONS = dict(compression="lz4", use_dictionary=False, write_statistics=False)
 
 PathLike = Union[str, os.PathLike]
 
@@ -77,9 +80,8 @@ class _RawSpool:
             pq.write_table(
                 pa.Table.from_pandas(pending, preserve_index=False),
                 self._new_part(),
-                compression=cellpy_file_v9.PARQUET_COMPRESSION,
-                compression_level=cellpy_file_v9.PARQUET_COMPRESSION_LEVEL,
                 row_group_size=ROW_GROUP_SIZE,
+                **PART_OPTIONS,
             )
         self._keep(cell, raw, keep_tail)
 
@@ -87,6 +89,17 @@ class _RawSpool:
         datapoints = raw[cell.schema.raw.datapoint_num].to_numpy()[: self.n_kept]
         if self._kept_datapoints is not None and not np.array_equal(datapoints, self._kept_datapoints):
             raise RuntimeError("raw rows kept in memory changed while folding a raw file; cannot stream")
+
+    def unkeep(self, n_rows: int) -> None:
+        """The first ``n_rows`` kept rows left ``cell.data.raw`` (see `_Parked`)."""
+        self.n_kept -= n_rows
+        self._kept_datapoints = self._kept_datapoints[n_rows:]
+
+    def rekeep(self, cell, n_rows: int) -> None:
+        """``n_rows`` rows put back in front of ``cell.data.raw`` count as kept again."""
+        self.n_kept += n_rows
+        datapoints = cell.data.raw[cell.schema.raw.datapoint_num].to_numpy()
+        self._kept_datapoints = datapoints[: self.n_kept].copy()
 
     def subspool(self) -> "_RawSpool":
         """An empty spool in a new folder under this one, for a file to `adopt`."""
@@ -252,9 +265,19 @@ def _renumbered(table, offsets: dict, test_id_column: str, test_id):
 
 
 def _chunked_read(chunk_rows):
-    from cellpy.readers.instruments.pec_csv import ChunkedRead
+    """The chunk reader for ``config.reader.chunk_engine`` (``"polars"`` or ``"pandas"``)."""
+    from cellpy import config
 
-    return ChunkedRead(chunk_rows)
+    engine = getattr(config.reader, "chunk_engine", "polars")
+    if engine == "pandas":
+        from cellpy.readers.instruments.pec_csv import ChunkedRead
+
+        return ChunkedRead(chunk_rows)
+    if engine != "polars":
+        raise ValueError(f"config.reader.chunk_engine must be 'polars' or 'pandas', got {engine!r}")
+    from cellpy.readers.instruments.pec_csv_spool import SpooledRead
+
+    return SpooledRead(chunk_rows)
 
 
 def _check_chunk_rows(chunk_rows, instrument, kwargs: dict) -> None:
@@ -317,12 +340,17 @@ def _fold_chunks(cell, chunks, spool: _RawSpool, shift: dict = None) -> None:
     s = cell.schema.raw
     find_ir = cell._summary_has_ir()
     columns = list(cell.data.raw.columns)
+    parked = _Parked()
     try:
         while True:
             spool.flush(cell, keep_tail=True)
             native = chunks.next_frame()
             if native is None:
                 break
+            if chunks.exhausted:
+                parked.restore(cell, spool)
+            else:
+                parked.park(cell, spool)
             if cell.data.summary is None or cell.data.summary.empty:
                 raise ValueError(f"{chunks.loader.name}: the first chunk gives no summary to fold the other rows into")
             raw = native.to_pandas()
@@ -339,7 +367,67 @@ def _fold_chunks(cell, chunks, spool: _RawSpool, shift: dict = None) -> None:
             del raw
     finally:
         chunks.close()
+    if parked:
+        raise RuntimeError("the last chunk of the file was not recognised; cannot stream")
     chunks.finish(cell.data)
+
+
+def _first_true(mask) -> int:
+    """Index of the first ``True`` in ``mask`` (its length when there is none)."""
+    hits = np.flatnonzero(mask)
+    return int(hits[0]) if len(hits) else len(mask)
+
+
+class _Parked:
+    """Raw rows and steps of finished cycles, set aside while chunks are folded.
+
+    Each fold rebuilds the summary from all steps and kept raw rows in the
+    cell, so with all of them in the cell a fold costs more the further into
+    the file it is (a long export folds in time that grows with the square of
+    its length). Before every chunk but the last, the kept raw rows and the
+    steps of all cycles before the last one are moved here; the fold only
+    needs the last cycle to continue the step table. They go back before the
+    last chunk, whose fold then builds the summary of the whole file from the
+    same rows and steps as without parking. The parked raw rows are on disk
+    already (`_RawSpool`), so only the spool's count of kept rows changes.
+    """
+
+    def __init__(self):
+        self.raw = []
+        self.steps = []
+
+    def __bool__(self):
+        return bool(self.raw or self.steps)
+
+    def park(self, cell, spool: "_RawSpool") -> None:
+        data = cell.data
+        raw, steps = data.raw, data.steps
+        if steps is None or not len(steps) or not len(raw):
+            return
+        cycle_column = cell.schema.raw.cycle_num
+        last = raw[cycle_column].iloc[-1]
+        n_raw = _first_true(raw[cycle_column].to_numpy() >= last)
+        n_raw = min(n_raw, spool.n_kept)
+        step_cycles = steps[cell.schema.steps.cycle_num].to_numpy()
+        n_steps = _first_true(step_cycles >= last)
+        if n_raw:
+            self.raw.append(raw.iloc[:n_raw])
+            data.raw = raw.iloc[n_raw:].reset_index(drop=True)
+            spool.unkeep(n_raw)
+        if n_steps:
+            self.steps.append(steps.iloc[:n_steps])
+            data.steps = steps.iloc[n_steps:].reset_index(drop=True)
+
+    def restore(self, cell, spool: "_RawSpool") -> None:
+        pd = externals.pandas
+        data = cell.data
+        if self.raw:
+            n_raw = sum(len(frame) for frame in self.raw)
+            data.raw = pd.concat([*self.raw, data.raw], ignore_index=True)
+            spool.rekeep(cell, n_raw)
+        if self.steps:
+            data.steps = pd.concat([*self.steps, data.steps], ignore_index=True)
+        self.raw, self.steps = [], []
 
 
 def _as_list(file_names) -> list:
