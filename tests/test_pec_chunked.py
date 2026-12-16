@@ -20,6 +20,7 @@ from cellpy.exceptions import LoaderError
 from cellpy.readers import streaming
 from cellpy.readers.instruments import pec_csv
 from cellpy.readers.instruments.pec_csv import ChunkedRead
+from cellpy.readers.instruments.pec_csv_spool import SpooledRead
 from cellpy.readers.streaming import append_to_cellpy_file, build_cellpy_file
 
 pytestmark = pytest.mark.essential
@@ -28,6 +29,13 @@ DATA = Path(__file__).resolve().parents[1] / "testdata" / "data"
 PEC_CSV = DATA / "pec.csv"
 PEC_FILES = [DATA / "pec_multiple_tests" / name for name in ("Test25195.csv", "Test25205.csv", "Test25209.csv")]
 PEC_KWARGS = dict(instrument="pec_csv", mass=1.0, testing=True)
+
+
+@pytest.fixture(autouse=True, params=["polars", "pandas"])
+def chunk_engine(request, monkeypatch):
+    """Every test runs with both chunk readers (``config.reader.chunk_engine``)."""
+    monkeypatch.setattr(config.reader, "chunk_engine", request.param, raising=False)
+    return request.param
 
 
 def _pec_table(src: Path):
@@ -160,21 +168,24 @@ def test_chunked_append_to_cellpy_file_matches_whole_file_append(tmp_path, mode)
     _assert_same_cells(results[1], results[0])
 
 
-def test_chunked_build_holds_about_one_chunk(tmp_path, many_cycles, monkeypatch):
-    """Rows are parsed ``chunk_rows`` at a time, and the cell holds one chunk
+def test_chunked_build_holds_about_one_chunk(tmp_path, many_cycles, monkeypatch, chunk_engine):
+    """Rows are read ``chunk_rows`` at a time, and the cell holds one chunk
     (up to the end of its last cycle), the cycle before it and one row per step."""
     parsed, held = [], []
-    vendor_frame, keep = pec_csv.DataLoader._vendor_frame, streaming._RawSpool._keep
+    reader = SpooledRead if chunk_engine == "polars" else ChunkedRead
+    read_frame, keep = reader._read_frame, streaming._RawSpool._keep
 
-    def parse_spy(self, df, chunked=None):
-        parsed.append(len(df))
-        return vendor_frame(self, df, chunked)
+    def parse_spy(self):
+        frame = read_frame(self)
+        if frame is not None:
+            parsed.append(frame.height)
+        return frame
 
     def keep_spy(self, cell, raw, keep_tail):
         held.append(len(raw))
         return keep(self, cell, raw, keep_tail)
 
-    monkeypatch.setattr(pec_csv.DataLoader, "_vendor_frame", parse_spy)
+    monkeypatch.setattr(reader, "_read_frame", parse_spy)
     monkeypatch.setattr(streaming._RawSpool, "_keep", keep_spy)
     path = build_cellpy_file([many_cycles], tmp_path / "cell.cellpy", chunk_rows=1000, **PEC_KWARGS)
 
@@ -205,9 +216,10 @@ def test_chunked_get_never_falls_back_to_a_whole_file_read(monkeypatch):
         cellpy.get(PEC_CSV, chunked=ChunkedRead(1000), **PEC_KWARGS)
 
 
-def test_chunked_column_whose_type_changes_raises(tmp_path):
-    """A text column empty for the first chunk reads as float there; folding
-    text into it later would corrupt it, so the read stops and says why."""
+def test_chunked_column_whose_type_changes(tmp_path, chunk_engine):
+    """A text column empty for the first chunk reads as float there. The
+    pandas reader would fold text into it later, so it stops and says why;
+    the polars spool types each column once for the whole file."""
     preamble, table = _pec_table(PEC_CSV)
     header = table[0].rstrip("\r\n").split(",")
     note = header.index("ReasonCode")
@@ -218,8 +230,13 @@ def test_chunked_column_whose_type_changes_raises(tmp_path):
         rows.append(",".join(cells) + "\n")
     odd = tmp_path / "odd.csv"
     odd.write_text("".join(preamble + table[:1] + rows), encoding="utf-8")
-    with pytest.raises(LoaderError, match="passthrough_columns"):
-        build_cellpy_file([odd], tmp_path / "odd.cellpy", chunk_rows=1000, **PEC_KWARGS)
+    if chunk_engine == "polars":
+        whole, chunked = _build_both([odd], tmp_path, 1000)
+        _assert_same_cells(chunked, whole)
+        assert chunked.data.raw["reasoncode"].iloc[-1] == "pause"
+    else:
+        with pytest.raises(LoaderError, match="passthrough_columns"):
+            build_cellpy_file([odd], tmp_path / "odd.cellpy", chunk_rows=1000, **PEC_KWARGS)
     build_cellpy_file([odd], tmp_path / "odd.cellpy", chunk_rows=1000, passthrough_columns=[], **PEC_KWARGS)
 
 

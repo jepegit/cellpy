@@ -141,17 +141,23 @@ Quick facts:
   keeps only core raw columns; steps/summary unchanged, peak ≈ 2–2.5× file
   (default ≈ 7.5×). A list keeps named extras. Same value for appends.
   Too big even so: `cellpy.get(path, instrument="pec_csv", chunk_rows=200_000)`
-  reads it through the streaming builder. The CSV parse follows `chunk_rows`
-  (plus the longest cycle); the returned cell holds the full raw, steps, and
+  reads it through the streaming builder. polars parses the CSV once into a
+  temporary parquet spool (local files are read in place, not copied), then
+  chunks of `chunk_rows` rows (plus the rest of the cycle) are folded in;
+  peak memory follows the longest cycle. `config.reader.chunk_engine =
+  "pandas"` switches back to the old pandas chunk parse (#1314). The
+  returned cell holds the full raw, steps, and
   summary, matching a whole-file `get` for one file. Several files are one
   continued test, and `max_raw_files_to_merge` does not cap this path.
   `build_cellpy_file([f], out, instrument="pec_csv", chunk_rows=200_000)`
   (also `append_to_cellpy_file(..., chunk_rows=)`) writes the `.cellpy`
-  without holding that raw (1.4 GiB export: 1.3 GiB, core-only 0.7 GiB).
+  without holding that raw (4.1 GiB synthetic export, core-only,
+  `chunk_rows=200_000`: 59 s, 0.9 GiB peak RSS).
   `pec_csv` only. Another instrument, a `.cellpy` file, `step_kwargs`
   (`usteps`), `summary_kwargs` other than `find_ir`, or `cycle_opening`
   raises `ValueError`. Rows with no cycle number or cycles that go back ⇒
-  `LoaderError`. Not a `batch.load` argument.
+  `LoaderError`. Not a `batch.load` argument. Big synthetic PEC files for
+  tests/benchmarks: `benchmarks/synthetic_pec.py` (never commit big CSVs).
 - External metadata (lab DB / BatBase): `c.fetch_meta("batbase", key=None,
   kind="cell_name")` pulls mass / area / nominal capacity / project onto the
   cell like a journal row and records `c.external_links["batbase"]`;

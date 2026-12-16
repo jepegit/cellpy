@@ -167,13 +167,17 @@ append_to_cellpy_file("my_cell.cellpy", files, passthrough_columns=[])  # same v
 ```
 
 An export can be too big to load whole even so. Then let the streaming
-builder read it in chunks with `chunk_rows`. The file is read that many rows
-at a time, and each chunk (cut where a cycle ends) is folded in like a
-continuation file. The frames are the same as for a whole-file build, but
-peak memory follows `chunk_rows` instead of the file size. For a 1.4 GiB
-export, peak RSS is 1.3 GiB at 200 000 rows, or 0.7 GiB with
-`passthrough_columns=[]`; a whole-file load needs about 11 GiB. Smaller
-chunks use less memory but take longer.
+builder read it in chunks with `chunk_rows`. polars first parses the whole
+CSV once, on all cores, into a temporary parquet file (a local file is read
+where it is, not copied). The rows are then handed on that many at a time,
+and each chunk (cut where a cycle ends) is folded in like a continuation
+file. The frames are the same as for a whole-file build, but peak memory
+follows `chunk_rows` and the longest cycle instead of the file size. A
+4.1 GiB export with `passthrough_columns=[]` builds in about a minute at
+200 000 rows with under 1 GiB peak RSS; a whole-file load of a 1.4 GiB
+export needs about 11 GiB. Smaller chunks use a little less memory but
+take longer. `config.reader.chunk_engine = "pandas"` switches back to the
+older parse with pandas, chunk by chunk.
 
 The same chunked read is available from `cellpy.get`. It returns the cell
 (full raw, steps, and summary, matching a load without `chunk_rows` for one
@@ -193,10 +197,10 @@ file, `step_kwargs` (including `usteps`), or `cycle_opening` raises
 `batch.load` does not take `chunk_rows`.
 
 A chunked read refuses (with a `LoaderError`) files that it cannot split
-into the same frames as a whole read: rows without a cycle number, cycle
-numbers that go back, or a text column that is empty in the first chunks
-(leave that column out with `passthrough_columns`). Read such files without
-`chunk_rows`.
+into the same frames as a whole read: rows without a cycle number or cycle
+numbers that go back. With the pandas engine, a text column that is empty
+in the first chunks is refused too (leave it out with
+`passthrough_columns`). Read such files without `chunk_rows`.
 
 Multiple files can be loaded at once by passing a list of file paths to `cellpy.get()`. The files are sorted by the test number extracted from the file name.
 

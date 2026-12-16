@@ -155,6 +155,8 @@ class ReaderClass(CellPyConfig):
     use_harmonized_raw: bool = True
     # update() re-applies stored counter resets (#1297) to re-read rows.
     reapply_counter_resets: bool = True
+    # chunk_rows reads of pec_csv (#1314): "polars" spool or "pandas" chunks.
+    chunk_engine: str = "polars"
 
 
 @dataclass

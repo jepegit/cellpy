@@ -90,6 +90,7 @@ EXPECTED_PRMS_INVENTORY: list[tuple[str, str, object]] = [
     ("CellInfo", "voltage_lim_low", 0.0),
     ("Reader", "auto_dirs", True),
     ("Reader", "capacity_interpolation_step", 2.0),
+    ("Reader", "chunk_engine", "polars"),
     ("Reader", "cycle_mode", "anode"),
     ("Reader", "diagnostics", False),
     ("Reader", "ensure_step_table", False),

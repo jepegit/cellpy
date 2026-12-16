@@ -122,6 +122,9 @@ class ReaderConfig(BaseModel):
     # update() re-applies the cell's stored counter resets (#1297) to the
     # rows it re-reads. Off: those cuts are dropped, with a warning.
     reapply_counter_resets: bool = True
+    # chunk_rows reads of pec_csv (#1314): "polars" parses the csv once into a
+    # temporary parquet spool (fast); "pandas" reads it chunk by chunk (old path).
+    chunk_engine: str = "polars"
 
 
 class DbConfig(BaseModel):
