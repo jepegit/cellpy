@@ -24,6 +24,7 @@ from __future__ import annotations
 import logging
 import os
 import tempfile
+import warnings
 import zipfile
 from pathlib import Path
 from typing import IO, Sequence, Union
@@ -307,6 +308,49 @@ def _check_cycle_opening(mode: str, chunk_rows, n_files: int = 2) -> None:
         )
 
 
+def auto_chunk_rows(file_names, instrument, kwargs: dict):
+    """The ``chunk_rows`` a call that gave none reads with, or ``None`` (#1314).
+
+    A whole-file ``pec_csv`` read needs several times the file size in memory
+    (about 7× with every column), so a big export is read in chunks unless
+    the caller says otherwise: when the largest local raw file is at least
+    ``config.reader.auto_chunk_mib`` MiB, it is read
+    ``config.reader.auto_chunk_rows`` rows at a time. Off (``None``) for other
+    instruments, remote files, or keywords a chunked read refuses
+    (``step_kwargs``, ``summary_kwargs`` beyond ``find_ir``, ``cycle_opening``).
+    Set ``config.reader.auto_chunk_mib = None`` to always read whole files.
+    """
+    from cellpy import config
+    from cellpy.internals.connections import OtherPath
+
+    threshold = getattr(config.reader, "auto_chunk_mib", None)
+    if not threshold or instrument != "pec_csv":
+        return None
+    if kwargs.get("step_kwargs") or set(kwargs.get("summary_kwargs") or {}) - {"find_ir"}:
+        return None
+    if kwargs.get("cycle_opening") is not None or kwargs.get("chunked") is not None:
+        return None
+    sizes = []
+    for file_name in _as_list(file_names):
+        if OtherPath(file_name).is_external or not os.path.isfile(str(file_name)):
+            return None
+        sizes.append(os.path.getsize(str(file_name)))
+    if not sizes or max(sizes) < threshold * 2**20:
+        return None
+    rows = getattr(config.reader, "auto_chunk_rows", 200_000)
+    _module_logger.info(f"reading pec_csv in chunks of {rows} rows (largest file {max(sizes) / 2**20:.0f} MiB)")
+    return rows
+
+
+def _whole_file_fallback(what: str, exc: Exception) -> None:
+    warnings.warn(
+        f"{what}: a chunked read (switched on for a big file) refused it ({exc}); reading it whole instead. "
+        "Set config.reader.auto_chunk_mib = None to always read whole files.",
+        UserWarning,
+        stacklevel=3,
+    )
+
+
 def _get(file_name, kwargs: dict, spool: _RawSpool, keep_tail: bool, chunk_rows=None):
     """``cellpy.get(file_name, **kwargs)`` with its raw rows spooled.
 
@@ -522,7 +566,10 @@ def build_cellpy_file(
         mode: ``"continuation"`` (default) or ``"campaign"``.
         overwrite: replace an existing ``path``.
         chunk_rows: read each raw file this many rows at a time (``pec_csv``
-            only; ``None``, the default, reads each file whole). The rows of
+            only; ``None``, the default, reads each file whole, except a local
+            ``pec_csv`` file of at least ``config.reader.auto_chunk_mib`` MiB, which
+            is read ``config.reader.auto_chunk_rows`` rows at a time; see
+            `auto_chunk_rows`). The rows of
             the cycle in progress are also held, so memory follows
             ``chunk_rows`` plus the longest cycle. Smaller is leaner and
             slower; a few hundred thousand rows suits a 1 GiB export.
@@ -566,6 +613,20 @@ def build_cellpy_file(
     if path.exists() and not overwrite:
         raise FileExistsError(f"{path} exists (pass overwrite=True to replace it)")
 
+    if chunk_rows is None:
+        auto = auto_chunk_rows(files, get_kwargs.get("instrument"), get_kwargs)
+        if auto is not None:
+            from cellpy.exceptions import LoaderError
+
+            try:
+                return _build(files, path, mode, auto, get_kwargs, keep_cell)
+            except LoaderError as exc:
+                _whole_file_fallback("build_cellpy_file", exc)
+    return _build(files, path, mode, chunk_rows, get_kwargs, keep_cell)
+
+
+def _build(files: list, path: Path, mode: str, chunk_rows, get_kwargs: dict, keep_cell) -> Path:
+    """`build_cellpy_file` once its arguments are checked."""
     keep_tail = mode == "continuation"
     with tempfile.TemporaryDirectory(dir=path.parent, prefix=f".{path.name}.raw-") as workdir:
         spool = _RawSpool(Path(workdir))
@@ -640,6 +701,24 @@ def append_to_cellpy_file(
             kwargs.setdefault("cycle_opening", cell.cycle_opening)
     out = _local_target(out if out is not None else path)
 
+    if chunk_rows is None and cell.cycle_opening is None:
+        instrument = kwargs.get("instrument")
+        if mode == "continuation":
+            instrument = (getattr(cell.data, "_provenance", None) or {}).get("source_type") or cell.tester
+        auto = auto_chunk_rows(new_files, instrument, kwargs)
+        if auto is not None:
+            from cellpy.exceptions import LoaderError
+
+            try:
+                return _append(cell, path, new_files, mode, out, auto, kwargs)
+            except LoaderError as exc:
+                _whole_file_fallback("append_to_cellpy_file", exc)
+                cell = cellreader.get(path, load_raw=False)
+    return _append(cell, path, new_files, mode, out, chunk_rows, kwargs)
+
+
+def _append(cell, path: Path, new_files: list, mode: str, out: Path, chunk_rows, kwargs: dict) -> list:
+    """`append_to_cellpy_file` once its arguments are checked."""
     keep_tail = mode == "continuation"
     with tempfile.TemporaryDirectory(dir=out.parent, prefix=f".{out.name}.raw-") as workdir:
         spool = _RawSpool(Path(workdir))

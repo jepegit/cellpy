@@ -6353,7 +6353,10 @@ def get(
             step table and summary (needs the raw rows). See
             ``CellpyCell.cycle_opening``. Not with ``chunk_rows`` (``ValueError``).
         chunk_rows (int): read each raw ``pec_csv`` file this many rows at a time
-            (default ``None``: read each file whole). The CSV is parsed through
+            (default ``None``: read each file whole, unless a local ``pec_csv`` file
+            is at least ``config.reader.auto_chunk_mib`` MiB (256): then
+            ``config.reader.auto_chunk_rows`` (200 000), falling back to a whole
+            read with a ``UserWarning`` if the chunked read refuses the file). The CSV is parsed through
             ``build_cellpy_file``, so the parse stays bounded by ``chunk_rows``
             (plus the longest cycle). The returned cell holds the full raw,
             steps, and summary, matching a ``get`` without ``chunk_rows`` for
@@ -6624,36 +6627,59 @@ def get(
             cellpy_instance.make_summary(**summary_kwargs)
         return _store_requested_cell_name(cellpy_instance, cell_name)
 
+    auto_chunked = False
+    if chunk_rows is None and instrument_file is None:
+        from cellpy.readers.streaming import auto_chunk_rows
+
+        chunk_rows = auto_chunk_rows(
+            filename,
+            instrument,
+            dict(step_kwargs=step_kwargs, summary_kwargs=summary_kwargs, cycle_opening=cycle_opening, **kwargs),
+        )
+        auto_chunked = chunk_rows is not None
+
     if chunk_rows is not None:
         # Legacy callers put nom_cap_specifics inside summary_kwargs. Pull it
         # out before the streaming checks, which only allow find_ir there.
         if nom_cap_specifics is None:
             nom_cap_specifics = summary_kwargs.pop("nom_cap_specifics", None)
-        cell = _get_chunked(
-            filename,
-            chunk_rows=chunk_rows,
-            instrument=instrument,
-            instrument_file=instrument_file,
-            cycle_mode=cycle_mode,
-            mass=mass,
-            nominal_capacity=nominal_capacity,
-            nom_cap_specifics=nom_cap_specifics,
-            loading=loading,
-            area=area,
-            estimate_area=estimate_area,
-            logging_mode=logging_mode,
-            custom_log_dir=custom_log_dir,
-            custom_log_config_path=custom_log_config_path,
-            auto_summary=auto_summary,
-            units=units,
-            step_kwargs=step_kwargs or None,
-            summary_kwargs=summary_kwargs,
-            testing=testing,
-            refuse_copying=refuse_copying,
-            debug=debug,
-            cycle_opening=cycle_opening,
-            **kwargs,
-        )
+        try:
+            cell = _get_chunked(
+                filename,
+                chunk_rows=chunk_rows,
+                instrument=instrument,
+                instrument_file=instrument_file,
+                cycle_mode=cycle_mode,
+                mass=mass,
+                nominal_capacity=nominal_capacity,
+                nom_cap_specifics=nom_cap_specifics,
+                loading=loading,
+                area=area,
+                estimate_area=estimate_area,
+                logging_mode=logging_mode,
+                custom_log_dir=custom_log_dir,
+                custom_log_config_path=custom_log_config_path,
+                auto_summary=auto_summary,
+                units=units,
+                step_kwargs=step_kwargs or None,
+                summary_kwargs=summary_kwargs,
+                testing=testing,
+                refuse_copying=refuse_copying,
+                debug=debug,
+                cycle_opening=cycle_opening,
+                **kwargs,
+            )
+        except (LoaderError, ValueError) as exc:
+            if not auto_chunked:
+                raise
+            warnings.warn(
+                f"{filename}: a chunked read (switched on for a big file) refused it ({exc}); "
+                "reading it whole instead. Set config.reader.auto_chunk_mib = None to always read whole files.",
+                UserWarning,
+                stacklevel=2,
+            )
+            cell = None
+    if chunk_rows is not None and cell is not None:
         if source_record is not None:
             # Same order as a raw get: source, then explicit keywords, then summary.
             applied = cell._apply_meta_record(source_record, files=source_files)

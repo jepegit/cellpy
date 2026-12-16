@@ -156,7 +156,11 @@ Quick facts:
   `pec_csv` only. Another instrument, a `.cellpy` file, `step_kwargs`
   (`usteps`), `summary_kwargs` other than `find_ir`, or `cycle_opening`
   raises `ValueError`. Rows with no cycle number or cycles that go back ⇒
-  `LoaderError`. Not a `batch.load` argument. Big synthetic PEC files for
+  `LoaderError`. Not a `batch.load` argument. Without `chunk_rows`, a local
+  `pec_csv` file ≥ `config.reader.auto_chunk_mib` (256 MiB) is chunked
+  automatically (`auto_chunk_rows`, 200 000) by `get`, `build_cellpy_file`,
+  `append_to_cellpy_file` (so also `batch.load`); a refused file is read
+  whole with a `UserWarning`; `auto_chunk_mib = None` turns it off. Big synthetic PEC files for
   tests/benchmarks: `benchmarks/synthetic_pec.py` (never commit big CSVs).
 - External metadata (lab DB / BatBase): `c.fetch_meta("batbase", key=None,
   kind="cell_name")` pulls mass / area / nominal capacity / project onto the

@@ -157,6 +157,9 @@ class ReaderClass(CellPyConfig):
     reapply_counter_resets: bool = True
     # chunk_rows reads of pec_csv (#1314): "polars" spool or "pandas" chunks.
     chunk_engine: str = "polars"
+    # pec_csv files >= auto_chunk_mib MiB are read auto_chunk_rows rows at a time (#1314).
+    auto_chunk_mib: Optional[float] = 256.0
+    auto_chunk_rows: int = 200_000
 
 
 @dataclass
