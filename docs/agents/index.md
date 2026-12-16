@@ -328,12 +328,14 @@ Useful methods on `CellpyCell` (non-exhaustive):
   will not match the file's.
 - A PEC export too big to load whole: `cellpy.get(export,
   instrument="pec_csv", chunk_rows=200_000)` reads it 200 000 rows at a
-  time through the streaming builder and returns the cell. Chunks end
-  where a cycle ends, so no step is cut. For one file, raw, steps, and
-  summary match `cellpy.get` without `chunk_rows`. polars parses the CSV
+  time through the streaming builder and returns the cell. A chunk can
+  end inside a cycle or a step; the steps are made from per-step
+  statistics merged chunk by chunk. For one file, raw, steps, and
+  summary match `cellpy.get` without `chunk_rows` (step means and standard
+  deviations within floating-point rounding). polars parses the CSV
   once into a temporary parquet spool (a local file is read in place), and
-  the chunks are folded from there; memory follows `chunk_rows` plus the
-  longest cycle. `config.reader.chunk_engine = "pandas"` uses the older
+  the chunks are folded from there; memory follows `chunk_rows`, however
+  long the cycles are. `config.reader.chunk_engine = "pandas"` uses the older
   pandas chunk parse instead. The returned cell then holds the
   full frames. Several files are one continued test, and
   `config.reader.max_raw_files_to_merge` does not apply.
@@ -341,8 +343,8 @@ Useful methods on `CellpyCell` (non-exhaustive):
   chunk_rows=200_000)` writes the file without holding that raw. A 4.1 GiB
   synthetic export with `passthrough_columns=[]` builds in about a minute
   at 200 000 rows with 0.9 GiB peak RSS (4 cores); whole, a 1.4 GiB export
-  needs about 11 GiB. Cycles of millions of rows raise the peak (a 1 GiB
-  export of 1.5 M-row cycles: 2.3 GiB).
+  needs about 11 GiB. Long cycles do not raise the peak (a 1 GiB export
+  of 1.5 M-row cycles: 0.8 GiB).
   Open that file with `load_raw=False` when the cell itself is too big.
   `append_to_cellpy_file(path, files, chunk_rows=...)` the same.
   `pec_csv` only. A `.cellpy` file, another instrument, `step_kwargs`

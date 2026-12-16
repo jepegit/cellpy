@@ -28,7 +28,7 @@ from __future__ import annotations
 import logging
 import re
 import warnings
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone as dt_timezone
 from typing import Any
 
@@ -60,19 +60,25 @@ class ResetGranularityWarning(UserWarning):
 
 @dataclass(frozen=True, eq=False)
 class ResetState:
-    """What `normalize_reset_granularity` needs from the whole file when it
-    sees the file in chunks of whole cycles.
+    """What `normalize_reset_granularity` needs to know beyond the chunk it
+    sees, when a file is read in chunks.
 
-    Set as ``LoaderDeclarations.reset_state`` for every chunk of the file.
-    Only ``PER_CYCLE`` columns are supported.
+    Set as ``LoaderDeclarations.reset_state`` for every chunk of the file; the
+    chunks are harmonized in file order. Only ``PER_CYCLE`` columns are
+    supported.
 
     Args:
         scales: native cumulative column → its largest magnitude over the whole
             file (``None`` when the column holds no value), so the
             forgotten-reset threshold is the one a whole-file read would use.
+        starts: native cumulative column → ``(cycle, first value)`` of the
+            cycle the last chunk ended in. A chunk can end inside a cycle; the
+            next chunk then rebases the rest of that cycle from the same value.
+            Filled in by `normalize_reset_granularity`.
     """
 
     scales: dict[str, float | None]
+    starts: dict[str, tuple] = field(default_factory=dict)
 
 
 def _cumulative_columns(schema) -> tuple[str, ...]:
@@ -169,10 +175,21 @@ def normalize_reset_granularity(
             starts = out.group_by(cycle_column, maintain_order=True).agg(
                 pl.col(column).first().alias("_start")
             )
+            offset = pl.col(column).first().over(cycle_column)
+            if state is not None and starts.height:
+                # The first cycle of this chunk may have begun in the chunk before.
+                cycle, start = state.starts.get(column, (None, None))
+                if cycle == starts.item(0, cycle_column):
+                    is_open = pl.col(cycle_column) == cycle
+                    start = pl.lit(start, dtype=starts.schema["_start"])
+                    starts = starts.with_columns(
+                        pl.when(is_open).then(start).otherwise(pl.col("_start")).alias("_start")
+                    )
+                    offset = pl.when(is_open).then(start).otherwise(offset)
+                state.starts[column] = starts.row(-1)
             carried = starts.filter(pl.col("_start") > threshold).height
             if not carried:
                 continue
-            offset = pl.col(column).first().over(cycle_column)
             out = out.with_columns(
                 (
                     pl.col(column)

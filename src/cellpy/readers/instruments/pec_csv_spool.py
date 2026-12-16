@@ -6,8 +6,8 @@ That costs about half of the run time and keeps one core busy. Here the data
 table is instead streamed once by polars (``scan_csv`` → ``sink_parquet``,
 all cores, flat memory) into a parquet file in a temporary folder, with the
 same column selection, names and unit conversions as `DataLoader._vendor_frame`.
-`SpooledRead` then hands on the rows of that parquet file in chunks of whole
-cycles, exactly as `ChunkedRead` does.
+`SpooledRead` then hands on the rows of that parquet file in chunks, exactly
+as `ChunkedRead` does.
 
 Types follow what ``pandas.read_csv`` infers for the whole table (int when
 every value is an integer, float when every value is a number, else text),
@@ -459,14 +459,8 @@ class SpooledRead(ChunkedRead):
         if self._batches is not None:
             self._batches.close()
             self._batches = None
-        self._tail = []
         remove_workdir(self._workdir)
         self._workdir = None
-
-    def _source_open(self):
-        if self.spool is None:
-            return super()._source_open()
-        return self._batches is not None
 
     def _read_frame(self):
         import polars as pl

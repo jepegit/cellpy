@@ -15,7 +15,7 @@ import pytest
 
 import cellpy
 from cellpy.internals.otherpath import OtherPath
-from cellpy.readers import cellreader
+from cellpy.readers import streaming
 from cellpy.readers.instruments.pec_csv import ChunkedRead
 from cellpy.readers.instruments.pec_csv_spool import SpooledRead
 from cellpy.readers.streaming import build_cellpy_file
@@ -61,8 +61,10 @@ def test_spool_chunks_equal_pandas_chunks(passthrough):
     assert reader.spool is not None
     assert len(spool_frames) == len(pandas_frames) > 2
     for spool_frame, pandas_frame in zip(spool_frames, pandas_frames):
-        assert spool_frame.schema == pandas_frame.schema
-        assert spool_frame.equals(pandas_frame)
+        # pandas types a column chunk by chunk (int where a chunk holds whole
+        # numbers only); the spool types it once, for the whole file
+        assert spool_frame.columns == pandas_frame.columns
+        assert spool_frame.equals(pandas_frame.cast(dict(spool_frame.schema)))
     assert spool_cell.data.custom_info == pandas_cell.data.custom_info
 
 
@@ -101,21 +103,20 @@ def test_local_export_is_read_in_place(tmp_path, monkeypatch):
     build_cellpy_file([PEC_CSV], tmp_path / "cell.cellpy", chunk_rows=1000, **KWARGS)
 
 
-def test_folds_hold_only_the_last_cycle_until_the_last_chunk(tmp_path, monkeypatch):
-    """Finished cycles are set aside while chunks fold, so a fold does not cost
-    more the further into the file it is; the last fold sees all of them."""
+def test_folds_set_the_kept_rows_aside(tmp_path, monkeypatch):
+    """The rows kept from earlier chunks are set aside while chunks fold, so a
+    fold does not cost more the further into the file it is."""
     from benchmarks.synthetic_pec import write_synthetic_pec
 
     [path] = write_synthetic_pec(tmp_path / "pec.csv", copies=4)
     held = []
-    fold = cellreader.CellpyCell._fold_continuation_raw
+    fold = streaming._RawSpool.fold
 
-    def spy(self, new_raw, find_ir=True):
-        held.append((len(self.data.steps), self.data.steps["cycle_num"].nunique()))
-        return fold(self, new_raw, find_ir=find_ir)
+    def spy(self, cell, rows):
+        held.append(len(cell.data.raw))
+        return fold(self, cell, rows)
 
-    monkeypatch.setattr(cellreader.CellpyCell, "_fold_continuation_raw", spy)
-    chunked = _same_builds(tmp_path, path, chunk_rows=2000, passthrough_columns=[])
-    assert len(held) > 5
-    assert all(cycles == 1 for _, cycles in held[:-1])
-    assert held[-1][1] == chunked.data.steps["cycle_num"].nunique() - 1
+    monkeypatch.setattr(streaming._RawSpool, "fold", spy)
+    _same_builds(tmp_path, path, chunk_rows=2000, passthrough_columns=[])
+    assert len(held) > 20
+    assert set(held) == {1}

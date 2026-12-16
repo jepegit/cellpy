@@ -143,11 +143,14 @@ Quick facts:
   Too big even so: `cellpy.get(path, instrument="pec_csv", chunk_rows=200_000)`
   reads it through the streaming builder. polars parses the CSV once into a
   temporary parquet spool (local files are read in place, not copied), then
-  chunks of `chunk_rows` rows (plus the rest of the cycle) are folded in;
-  peak memory follows the longest cycle. `config.reader.chunk_engine =
+  chunks of `chunk_rows` rows are folded in. A chunk can end inside a cycle
+  or step: steps come from per-step statistics merged chunk by chunk
+  (`cellpycore.step_stats`), so peak memory follows `chunk_rows`, not the
+  longest cycle. `config.reader.chunk_engine =
   "pandas"` switches back to the old pandas chunk parse (#1314). The
   returned cell holds the full raw, steps, and
-  summary, matching a whole-file `get` for one file. Several files are one
+  summary, matching a whole-file `get` for one file (step mean/std within
+  float rounding). Several files are one
   continued test, and `max_raw_files_to_merge` does not cap this path.
   `build_cellpy_file([f], out, instrument="pec_csv", chunk_rows=200_000)`
   (also `append_to_cellpy_file(..., chunk_rows=)`) writes the `.cellpy`
