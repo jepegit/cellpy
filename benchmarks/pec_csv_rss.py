@@ -12,7 +12,8 @@ commercial exports are private, so pass your own file.
         --chunk-rows 200000 50000 --only build_core chunked
 
 ``--repeat 4`` measures a synthetic export with the data rows written four
-times, cycle numbers continuing. A whole-file ``get`` or ``build`` (all
+times, cycle numbers and times continuing (``benchmarks/synthetic_pec.py``;
+``--cycle-length k`` merges ``k`` cycles into one long cycle). A whole-file ``get`` or ``build`` (all
 columns) of such a file needs more than 10 GiB; leave them out with ``--only``
 on a smaller machine.
 """
@@ -25,6 +26,11 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+try:
+    from benchmarks.synthetic_pec import write_synthetic_pec
+except ImportError:  # run as a script: benchmarks/ is on sys.path
+    from synthetic_pec import write_synthetic_pec
 
 REPO = Path(__file__).resolve().parents[1]
 DEFAULT_FILE = REPO / "testdata" / "data" / "pec.csv"
@@ -45,30 +51,6 @@ def workloads(chunk_rows: list) -> dict:
         found[f"chunked_{n}"] = CHUNKED.format(n=n, extra="")
         found[f"chunked_{n}_core"] = CHUNKED.format(n=n, extra="passthrough_columns=[], ")
     return found
-
-
-def repeated(src: Path, dst: Path, times: int) -> Path:
-    """``src`` with its data rows written ``times`` times, cycle numbers continuing."""
-    with open(src, encoding="utf-8", errors="replace") as fh:
-        lines = iter(fh)
-        preamble = []
-        for line in lines:
-            preamble.append(line)
-            if line.startswith("Test,Cell,"):
-                break
-        cycle = preamble[-1].split(",").index("Cycle")
-        last = max(int(line.split(",")[cycle]) for line in lines if line.strip(", \r\n"))
-    with open(dst, "w", encoding="utf-8") as out:
-        out.writelines(preamble)
-        for copy in range(times):
-            with open(src, encoding="utf-8", errors="replace") as fh:
-                for i, line in enumerate(fh):
-                    if i < len(preamble) or not line.strip(", \r\n"):
-                        continue
-                    cells = line.split(",")
-                    cells[cycle] = str(int(cells[cycle]) + copy * (last + 1))
-                    out.write(",".join(cells))
-    return dst
 
 
 def run(name: str, code: str, path: Path, workdir: Path) -> dict:
@@ -103,6 +85,7 @@ def main() -> None:
     parser.add_argument("file", nargs="?", type=Path, default=DEFAULT_FILE)
     parser.add_argument("--chunk-rows", type=int, nargs="*", default=[200_000, 50_000])
     parser.add_argument("--repeat", type=int, default=1, help="write the data rows this many times")
+    parser.add_argument("--cycle-length", type=int, default=1, help="with --repeat: source cycles per cycle")
     parser.add_argument("--only", nargs="*", help="run the workloads whose names start with one of these")
     args = parser.parse_args()
     todo = workloads(args.chunk_rows)
@@ -111,7 +94,8 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         path = args.file
         if args.repeat > 1:
-            path = repeated(args.file, Path(tmp) / f"{args.file.stem}_x{args.repeat}.csv", args.repeat)
+            dst = Path(tmp) / f"{args.file.stem}_x{args.repeat}.csv"
+            [path] = write_synthetic_pec(dst, copies=args.repeat, cycle_length=args.cycle_length, src=args.file)
         size = path.stat().st_size / 2**20
         print(f"{path.name}: {size:.0f} MiB")
         for name, code in todo.items():
