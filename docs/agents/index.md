@@ -302,7 +302,10 @@ Useful methods on `CellpyCell` (non-exhaustive):
   names (`[]` = nothing new). The result matches `cellpy.get([f1, ..., fN])`.
   Works on a cell loaded from a `.cellpy` file; `c.save(path)` persists it
   (atomic). A recorded file that changed on disk raises `ValueError`
-  (rebuild, or `update()` if it is the last, still-growing file). For a
+  (rebuild, or `update()` if it is the last, still-growing file). Files
+  need not have the same columns (a PEC export's `[VarN]` program-variable
+  columns change with the test program): the cell gets the union, with
+  nulls where a file has no such column (#1319). For a
   *different* test use `c.merge(cellpy.get(new_file), mode="campaign")`.
 - Many raw files for one cell (e.g. ~90 PEC exports, several GiB): build or
   grow the `.cellpy` file without holding the merged raw in memory.

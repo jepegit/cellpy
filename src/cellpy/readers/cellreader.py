@@ -155,6 +155,13 @@ def _max_or(frame, column, previous):
     return current if previous is None else max(previous, current)
 
 
+def _null_column(index, dtype):
+    """An all-null column for ``index`` of ``dtype`` (float for integer and bool, which hold no null)."""
+    if getattr(dtype, "kind", None) in "iub":
+        dtype = "float64"
+    return externals.pandas.Series(index=index, dtype=dtype)
+
+
 def _shift_continuation_raw(
     raw, *, last_data_point, last_cycle, diff_time, data_point_col, cycle_col, test_time_col
 ):
@@ -2523,8 +2530,7 @@ class CellpyCell:
         Raises:
             ValueError: if a recorded file changed on disk (rebuild the cell,
                 or use `update` when it is the last file and still growing),
-                if the new rows do not have the cell's raw columns, if the
-                cell is not in the native schema, or if there are more new
+                if the cell is not in the native schema, or if there are more new
                 files than ``config.reader.max_raw_files_to_merge``.
 
         Examples:
@@ -2661,13 +2667,28 @@ class CellpyCell:
         )
         _shift_continuation_raw(raw, **shift)
         raw[s.test_id] = data.active_test_id
-        mismatch = sorted(set(raw.columns) ^ set(data.raw.columns))
-        if mismatch:
-            raise ValueError(
-                f"{file_name.name}: raw columns differ from this cell's raw ({mismatch}); "
-                f"rebuild the cell from all raw files instead"
-            )
-        return raw[list(data.raw.columns)], new_data, shift
+        return self._union_raw_columns(raw, file_name.name), new_data, shift
+
+    def _union_raw_columns(self, new_raw, source: str):
+        """``new_raw`` with the cell's raw columns, in the cell's order (#1319).
+
+        Files of one cell need not have the same columns: a PEC export has a
+        column for each variable of its test program (``<name> [VarN] (<unit>)``),
+        and the program can change between exports. A column only the cell
+        has is added to ``new_raw`` as nulls, and a column only ``new_raw``
+        has is added to the cell's raw as nulls (at the end), as
+        ``pd.concat`` does for a multi-file ``cellpy.get``.
+        """
+        raw = self.data.raw
+        added = [column for column in new_raw.columns if column not in raw.columns]
+        missing = [column for column in raw.columns if column not in new_raw.columns]
+        for column in added:
+            raw[column] = _null_column(raw.index, new_raw[column].dtype)
+        for column in missing:
+            new_raw[column] = _null_column(new_raw.index, raw[column].dtype)
+        if added or missing:
+            logging.info(f"{source}: new raw columns {added}; raw columns not in this file {missing} (left empty)")
+        return new_raw[list(raw.columns)]
 
     def _widen_raw_for(self, new_raw):
         """Widen the raw columns that ``new_raw`` needs wider (int -> float, as pd.concat would)."""
