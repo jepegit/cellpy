@@ -64,3 +64,18 @@ Commit that JSON when a speedup should become the new ruler.
 
 `tests/test_cellpy.py` contains an older `@pytest.mark.benchmark` on diagnostics load;
 new work belongs here under `benchmarks/`.
+
+## Ingest-engine equivalence (#1321)
+
+`benchmarks/engine_equivalence.py` builds PEC exports with two ingest engines
+(`config.reader.chunk_engine` values, or `whole` for the unchunked reader), each
+in a fresh process, and compares `raw`, `steps` and `summary` of the two
+`.cellpy` files column by column. It prints time and peak RSS per engine and
+exits with status 1 on a difference. Use it on the real exports in
+`cellpy/cellpy-pec-fixtures` (folders of `.csv.zip` are unzipped for you) before
+changing or switching an engine:
+
+```bash
+uv run python benchmarks/engine_equivalence.py path/to/pec01 --engines whole polars
+uv run python benchmarks/engine_equivalence.py --synthetic-mib 1024 --all-columns
+```
