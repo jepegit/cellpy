@@ -50,17 +50,25 @@ class CsvStream(CsvSpool):
         super().__init__(loader, workdir=".")
         self.path = None
         self._lazy = None
+        #: the whole data table (text columns), when it fits in one batch
+        self._whole = None
         #: cell id column -> "int" / "float": what every batch must hold for the sample's dtype
         self._checks = {}
         #: passthrough number columns (read as Float64) -> whether every value so far is an integer
         self._integral = {}
 
-    def build(self) -> "CsvStream":
-        """Infer dtypes from the first rows and read the whole-file facts."""
+    def build(self, batch_size: int = None) -> "CsvStream":
+        """Infer dtypes from the first rows and read the whole-file facts.
+
+        A data table that fits in one batch of ``batch_size`` rows is read
+        once, whole, and typed exactly as `CsvSpool` types it.
+        """
         import polars as pl
 
         lazy, pec_columns = self._plan()
         names = lazy.collect_schema().names()
+        if batch_size is not None and self._read_whole(names, batch_size):
+            return self
         try:
             sample = lazy.head(SAMPLE_ROWS).collect()
             types = sample.select(self._type_aggregations(names)).row(0, named=True)
@@ -77,6 +85,43 @@ class CsvStream(CsvSpool):
         self._lazy = lazy
         self._check_rows()
         return self
+
+    def _read_whole(self, names, batch_size: int) -> bool:
+        """Read a data table that fits in one batch whole (see `build`); False when it does not fit."""
+        import polars as pl
+
+        offset = self._data_offset()
+        size = self.loader.temp_file_path.stat().st_size - offset
+        if size > self._block_bytes(batch_size, offset):
+            return False
+        expressions, options = self._read_plan(names)
+        with open(self.loader.temp_file_path, "rb") as fh:
+            fh.seek(offset)
+            data = fh.read()
+        try:
+            table = pl.read_csv(data, **options).select(expressions) if data.strip() else None
+        except pl.exceptions.ComputeError as exc:
+            raise LoaderError(f"{self.loader.name}: could not read the data table: {exc}") from exc
+        if table is None:
+            return False
+        self._whole = table
+        facts = table.select(self._type_aggregations(names) + self._fact_aggregations(names)).row(0, named=True)
+        CsvSpool._apply_types(self, facts)  # every row is here: the exact dtypes
+        self._apply_facts(facts)
+        self.n_rows = facts["__rows__"]
+        self._check_rows()
+        return True
+
+    def _read_plan(self, names):
+        """The expressions that make the vendor columns ``names`` and the read options that parse only what they use."""
+        expressions = [e for e in self._expressions if e.meta.output_name() in names]
+        used = {name for e in expressions for name in e.meta.root_names()}
+        options = dict(self._csv_options)
+        options["columns"] = [i for i, name in enumerate(options["schema"]) if name in used]
+        return expressions, options
+
+    def _block_bytes(self, batch_size: int, offset: int) -> int:
+        return max(1 << 16, int(batch_size * self._bytes_per_row(offset)))
 
     def _apply_types(self, facts: dict) -> None:
         """Dtypes from the sample, made safe for the rest of the file.
@@ -172,14 +217,15 @@ class CsvStream(CsvSpool):
         """
         import polars as pl
 
+        if self._whole is not None:
+            whole, self._whole = self._whole.select(self.columns), None
+            for start in range(0, whole.height, batch_size):
+                yield self._typed(whole.slice(start, batch_size))
+            return
         offset = self._data_offset()
-        block_bytes = max(1 << 16, int(batch_size * self._bytes_per_row(offset)))
+        block_bytes = self._block_bytes(batch_size, offset)
         selected = self.columns + (["__cell_id__"] if "__cell_id__" in self._checks else [])
-        expressions = [e for e in self._expressions if e.meta.output_name() in selected]
-        # parse only the columns the expressions read
-        used = {name for e in expressions for name in e.meta.root_names()}
-        options = dict(self._csv_options)
-        options["columns"] = [i for i, name in enumerate(options["schema"]) if name in used]
+        expressions, options = self._read_plan(selected)
 
         def parsed(blocks):
             for block in blocks:
@@ -238,7 +284,7 @@ class StreamRead(SpooledRead):
     polars_fold = True
 
     def _make_spool(self, loader):
-        return CsvStream(loader).build(), None
+        return CsvStream(loader).build(self.chunk_rows), None
 
     @property
     def int_columns(self) -> list:

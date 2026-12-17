@@ -123,10 +123,10 @@ class _RawSpool:
         """Write the polars frame ``rows`` as the next part (rows not kept in the cell)."""
         rows.write_parquet(self._new_part(), compression="lz4", row_group_size=ROW_GROUP_SIZE, statistics=False)
 
-    def start_step_stats(self, cell) -> None:
+    def start_step_stats(self, cell, find_ir: bool = None) -> None:
         """Hold step statistics in place of the rows of the cell's last cycle (see `_StepStats`)."""
         if self.steps is None:
-            self.steps = _StepStats(cell)
+            self.steps = _StepStats(cell, find_ir)
             self.steps.add(cell.data.raw)
             self.flush(cell, keep_tail=False)
 
@@ -326,7 +326,7 @@ class _RawSpool:
 
             frames.append(frame.select([column(name, dtype) for name, dtype in target.items()]))
         merged = self.workdir / "raw.parquet"
-        pl.concat(frames, how="vertical").sink_parquet(
+        pl.concat(frames, how="vertical", parallel=False).sink_parquet(
             merged,
             arrow_schema=schema,
             compression=cellpy_file_v9.PARQUET_COMPRESSION,
@@ -336,6 +336,20 @@ class _RawSpool:
         with open(merged, "rb") as src:
             shutil.copyfileobj(src, fh, 1 << 20)
         merged.unlink()
+
+
+def _release_memory() -> None:
+    """Give the C heap's free pages back to the system (glibc), between files.
+
+    pandas and polars frames of one file leave freed but fragmented pages
+    behind; over many files they add up in the peak resident memory.
+    """
+    import ctypes
+
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):  # not glibc
+        pass
 
 
 def _lazy_adopt() -> bool:
@@ -512,9 +526,16 @@ def _get(file_name, kwargs: dict, spool: _RawSpool, keep_tail: bool, chunk_rows=
         cell = cellreader.get(file_name, **kwargs)
     else:
         chunks = _chunked_read(chunk_rows)
-        cell = cellreader.get(file_name, chunked=chunks, **kwargs)
-        if cell.data.summary is not None and not cell.data.summary.empty:
-            spool.start_step_stats(cell)
+        if getattr(chunks, "polars_fold", False):
+            # steps and summary are made once, from the statistics of all chunks
+            cell = cellreader.get(file_name, chunked=chunks, **{**kwargs, "auto_summary": False})
+            find_ir = (kwargs.get("summary_kwargs") or {}).get("find_ir", True)
+            if len(cell.data.raw):
+                spool.start_step_stats(cell, find_ir=find_ir)
+        else:
+            cell = cellreader.get(file_name, chunked=chunks, **kwargs)
+            if cell.data.summary is not None and not cell.data.summary.empty:
+                spool.start_step_stats(cell)
         _fold_chunks(cell, chunks, spool)
     spool.flush(cell, keep_tail)
     return cell
@@ -574,7 +595,6 @@ def _fold_polars_chunks(cell, chunks, spool: _RawSpool) -> None:
 
     s = cell.schema.raw
     keys = [s.test_id, s.cycle_num, s.step_num]
-    find_ir = cell._summary_has_ir()
     if spool.steps is None:
         raise ValueError(f"{chunks.loader.name}: the first chunk gives no summary to fold the other rows into")
     columns = list(cell.data.raw.columns)
@@ -584,6 +604,7 @@ def _fold_polars_chunks(cell, chunks, spool: _RawSpool) -> None:
         [pl.col(k) != pl.col(k).shift(-1) for k in keys]
     )
     edge = (pl.int_range(pl.len()) == 0) | (pl.int_range(pl.len()) == pl.len() - 1)
+    find_ir = spool.steps.find_ir if spool.steps.find_ir is not None else cell._summary_has_ir()
     candidates = []
     try:
         while (native := chunks.next_frame()) is not None:
@@ -677,19 +698,31 @@ class _StepStats:
     cycle on goes through `add` once, in order.
     """
 
-    def __init__(self, cell):
+    def __init__(self, cell, find_ir: bool = None):
+        """Statistics that continue ``cell``'s steps and summary.
+
+        With ``find_ir`` the cell is a fresh read of one file with raw rows
+        and no steps or summary yet (``cellpy.get(..., auto_summary=False)``):
+        the statistics start at its first row, and the summary is made once,
+        at the end, with ``find_ir``.
+        """
+        self.schema = cell.core.schema
+        #: statistics of the cycles that have ended, and of the last cycle so far
+        self.finished = []
+        self.open = None
+        self.find_ir = find_ir
+        if find_ir is not None:
+            self.first_cycle = cell.data.raw[self.schema.raw.cycle_num].min()
+            self.earlier_steps = None
+            return
         steps, summary = cell.data.steps, cell.data.summary
         columns = cell.schema.steps
         if steps is None or summary is None or steps.empty or summary.empty:
             raise ValueError("the cell has no steps and summary to continue; cannot fold chunks into it")
         if columns.test_id in steps.columns and steps[columns.test_id].nunique() > 1:
             raise ValueError("the cell holds more than one test; a chunked read continues a single test")
-        self.schema = cell.core.schema
         self.first_cycle = steps[columns.cycle_num].max()
         self.earlier_steps = steps[steps[columns.cycle_num] < self.first_cycle].reset_index(drop=True)
-        #: statistics of the cycles that have ended, and of the last cycle so far
-        self.finished = []
-        self.open = None
 
     def add(self, raw) -> None:
         """Merge in the statistics of the rows ``raw`` (pandas or polars), which follow the rows added before."""
@@ -725,6 +758,7 @@ class _StepStats:
 
         stats = pl.concat([*self.finished, self.open], how="diagonal_relaxed")
         cell._summarize_step_stats(self.earlier_steps, stats, find_ir=find_ir)
+        self.find_ir = None
         steps, cycle = cell.data.steps, cell.schema.steps.cycle_num
         self.first_cycle = self.open[self.schema.raw.cycle_num].max()
         self.earlier_steps = steps[steps[cycle] < self.first_cycle].reset_index(drop=True)
@@ -947,6 +981,7 @@ def _build_once(files: list, path: Path, mode: str, chunk_rows, get_kwargs: dict
         fold_kwargs = {} if mode == "continuation" else get_kwargs
         for file_name in files[1:]:
             _fold(cell, file_name, mode, fold_kwargs, spool, chunk_rows)
+            _release_memory()
             _module_logger.info(f"build_cellpy_file: folded {Path(str(file_name)).name} ({spool.n_kept} rows kept)")
         _save(cell, path, spool)
     if keep_cell is not None:
