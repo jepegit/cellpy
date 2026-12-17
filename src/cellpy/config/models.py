@@ -131,6 +131,10 @@ class ReaderConfig(BaseModel):
     # rows when no chunk_rows is given (#1314); None: always read whole files.
     auto_chunk_mib: float | None = 256.0
     auto_chunk_rows: int = 200_000
+    # files a campaign build_cellpy_file with chunk_engine "stream" reads at the
+    # same time, in threads (#1321). 1 keeps the peak memory of reading the
+    # biggest file; more is faster (about 25% with 2) and takes more memory.
+    build_read_workers: int = 1
 
 
 class DbConfig(BaseModel):

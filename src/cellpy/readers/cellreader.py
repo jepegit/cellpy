@@ -1833,8 +1833,9 @@ class CellpyCell:
         try:
             from cellpy.readers.instruments.harmonize import ResetGranularityWarning, harmonize
 
-            with warnings.catch_warnings(record=True) as caught:
-                warnings.simplefilter("always")
+            from cellpy.readers.thread_warnings import capture
+
+            with capture(record=True) as caught:
                 if refuse_copying:
                     loader.refuse_copying = True
                 vendor = loader.parse(source, **parse_kwargs)
@@ -2955,10 +2956,9 @@ class CellpyCell:
             raise ValueError(f"unknown merge mode: {mode!r}")
 
         logging.info("Merging (campaign)")
-        for other in datas:
-            merger.campaign_fold(
-                self.data, other, renumber_cycles=renumber_cycles, **kwargs
-            )
+        merger.campaign_fold_many(
+            self.data, datas, renumber_cycles=renumber_cycles, **kwargs
+        )
         if self.native_schema:
             _merge_translate.to_native(self.data)
         modes = test_meta.cycle_modes_in_data(self.data)

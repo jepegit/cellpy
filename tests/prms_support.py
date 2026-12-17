@@ -91,6 +91,7 @@ EXPECTED_PRMS_INVENTORY: list[tuple[str, str, object]] = [
     ("Reader", "auto_chunk_mib", 256.0),
     ("Reader", "auto_chunk_rows", 200000),
     ("Reader", "auto_dirs", True),
+    ("Reader", "build_read_workers", 1),
     ("Reader", "capacity_interpolation_step", 2.0),
     ("Reader", "chunk_engine", "polars"),
     ("Reader", "cycle_mode", "anode"),

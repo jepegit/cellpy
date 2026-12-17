@@ -160,6 +160,8 @@ class ReaderClass(CellPyConfig):
     # pec_csv files >= auto_chunk_mib MiB are read auto_chunk_rows rows at a time (#1314).
     auto_chunk_mib: Optional[float] = 256.0
     auto_chunk_rows: int = 200_000
+    # files a stream-engine campaign build_cellpy_file reads at the same time (#1321).
+    build_read_workers: int = 1
 
 
 @dataclass

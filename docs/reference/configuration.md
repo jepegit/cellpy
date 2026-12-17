@@ -79,6 +79,7 @@ Settings for reading data.
 | `chunk_engine` | `str` | `polars` |
 | `auto_chunk_mib` | `float | None` | `256.0` |
 | `auto_chunk_rows` | `int` | `200000` |
+| `build_read_workers` | `int` | `1` |
 
 
 ## db

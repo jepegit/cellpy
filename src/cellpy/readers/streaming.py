@@ -175,26 +175,9 @@ class _RawSpool:
         if len(raw) != self.n_kept + len(rows):
             raise RuntimeError("merged raw rows do not line up with the merged file's rows; cannot stream")
         merged = raw.iloc[self.n_kept :]
-        offsets = {}
-        for column in (s.datapoint_num, s.cycle_num):
-            offset = np.unique(merged[column].to_numpy() - rows[column].to_numpy())
-            if len(offset) != 1:
-                raise RuntimeError(f"cannot follow how the merge renumbered {column}; cannot stream")
-            offsets[column] = offset[0].item()
-        test_ids = merged[s.test_id].unique()
-        if len(test_ids) != 1:
-            raise RuntimeError("the merged file's rows got more than one test id; cannot stream")
+        offsets, test_id = self._merge_renumbering(cell, merged, rows)
         if _lazy_adopt():
-            # the renumbering is applied when the parts are written (`write_raw`), not here
-            for part in source.parts:
-                self.parts.append(part)
-                self.renumber[part] = (
-                    offsets,
-                    s.test_id,
-                    test_ids[0].item() if hasattr(test_ids[0], "item") else test_ids[0],
-                )
-            source.parts = []
-            self.part_casts.update(source.part_casts)
+            self._take_parts(source, offsets, s.test_id, test_id)
             self._keep(cell, raw, keep_tail)
             return
         merged_schema = pa.Schema.from_pandas(merged, preserve_index=False)
@@ -208,12 +191,55 @@ class _RawSpool:
                 compression_level=cellpy_file_v9.PARQUET_COMPRESSION_LEVEL,
             ) as writer:
                 for batch in parquet.iter_batches(batch_size=ROW_GROUP_SIZE):
-                    table = _renumbered(pa.Table.from_batches([batch]), offsets, s.test_id, test_ids[0])
+                    table = _renumbered(pa.Table.from_batches([batch]), offsets, s.test_id, test_id)
                     writer.write_table(_conform(table, schema))
             parquet.close()
             part.unlink()
         source.parts = []
         self._keep(cell, raw, keep_tail)
+
+    def adopt_many(self, cell, sources: list, keep_tail: bool) -> None:
+        """`adopt` for several files merged at once (``cell.merge([...], mode="campaign")``).
+
+        ``sources`` holds ``(spool, rows)`` per merged file, in merge order;
+        ``cell.data.raw`` ends with their rows, renumbered by the merge. Only
+        for lazy adoption (the renumbering is applied by `write_raw`).
+        """
+        raw = cell.data.raw
+        self._check_kept(cell, raw)
+        if len(raw) != self.n_kept + sum(len(rows) for _, rows in sources):
+            raise RuntimeError("merged raw rows do not line up with the merged files' rows; cannot stream")
+        start = self.n_kept
+        for source, rows in sources:
+            merged = raw.iloc[start : start + len(rows)]
+            offsets, test_id = self._merge_renumbering(cell, merged, rows)
+            self._take_parts(source, offsets, cell.schema.raw.test_id, test_id)
+            start += len(rows)
+        self._keep(cell, raw, keep_tail)
+
+    @staticmethod
+    def _merge_renumbering(cell, merged, rows):
+        """The data point / cycle offsets and the test id the merge gave ``rows`` (now ``merged``)."""
+        s = cell.schema.raw
+        offsets = {}
+        for column in (s.datapoint_num, s.cycle_num):
+            offset = np.unique(merged[column].to_numpy() - rows[column].to_numpy())
+            if len(offset) != 1:
+                raise RuntimeError(f"cannot follow how the merge renumbered {column}; cannot stream")
+            offsets[column] = offset[0].item()
+        test_ids = merged[s.test_id].unique()
+        if len(test_ids) != 1:
+            raise RuntimeError("the merged file's rows got more than one test id; cannot stream")
+        test_id = test_ids[0].item() if hasattr(test_ids[0], "item") else test_ids[0]
+        return offsets, test_id
+
+    def _take_parts(self, source: "_RawSpool", offsets: dict, test_id_column: str, test_id) -> None:
+        """Move ``source``'s parts here, to be renumbered when written (`write_raw`)."""
+        for part in source.parts:
+            self.parts.append(part)
+            self.renumber[part] = (offsets, test_id_column, test_id)
+        source.parts = []
+        self.part_casts.update(source.part_casts)
 
     def copy_existing(self, cell, source: Path, keep_tail: bool) -> None:
         """Copy ``source``'s raw member to a part, keeping the rows ``cell`` needs.
@@ -845,6 +871,101 @@ def _fold(cell, file_name, mode: str, kwargs: dict, spool: _RawSpool, chunk_rows
         spool.adopt(cell, subspool, source.data.raw, keep_tail=False)
 
 
+#: files read before they are merged into the cell at once (`_merge_all`)
+MERGE_BATCH = 16
+
+
+def _merge_all(cell, file_names, kwargs: dict, spool: _RawSpool, chunk_rows) -> None:
+    """Read each file into its own spool and merge them into ``cell`` in order (campaign).
+
+    Gives what one `_fold` per file gives, but faster (#1321):
+
+    - files are read biggest first; with ``config.reader.build_read_workers``
+      above 1, that many at a time, in threads (most of a read is polars,
+      which runs without the GIL), as long as together they take no more
+      memory than reading the biggest file alone (`_read_memory`). Results
+      held for the merge, and how much memory the files really take, still
+      raise the peak somewhat (90 PEC exports: 2 workers, about 25% faster and
+      5-10% more memory);
+    - the cell's frames are joined once per `MERGE_BATCH` files read, not
+      once per file.
+    """
+    from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+
+    from cellpy import config
+    from cellpy.readers import thread_warnings
+
+    file_names = list(file_names)
+    sizes = [_read_memory(name) for name in file_names]
+    budget = max(sizes, default=0)
+    workers = max(1, int(getattr(config.reader, "build_read_workers", 1) or 1))
+    pending = sorted(range(len(file_names)), key=lambda i: -sizes[i])  # biggest first
+    done = {}
+    merged = 0
+
+    def read(index):
+        subspool = spool.subspool()
+        source = _get(file_names[index], kwargs, subspool, False, chunk_rows)
+        _release_memory()
+        _module_logger.info(f"build_cellpy_file: read {Path(str(file_names[index])).name}")
+        return subspool, source
+
+    def merge_ready():
+        # merge the files read so far, in file order, a batch at a time
+        nonlocal merged
+        ready = merged
+        while ready in done:
+            ready += 1
+        if ready - merged >= MERGE_BATCH or ready == len(file_names):
+            _merge_sources(cell, spool, [done.pop(i) for i in range(merged, ready)])
+            merged = ready
+
+    if workers == 1:
+        for index in pending:
+            done[index] = read(index)
+            merge_ready()
+        return
+    with thread_warnings.threads(), ThreadPoolExecutor(workers) as pool:
+        running = {}
+        while pending or running:
+            used = sum(sizes[i] for i in running.values())
+            for index in list(pending):
+                if len(running) >= workers:
+                    break
+                if running and used + sizes[index] > budget:
+                    continue
+                pending.remove(index)
+                running[pool.submit(read, index)] = index
+                used += sizes[index]
+            finished, _ = wait(running, return_when=FIRST_COMPLETED)
+            for future in finished:
+                done[running.pop(future)] = future.result()
+            merge_ready()
+
+
+def _read_memory(name) -> float:
+    """About how much memory reading the file ``name`` takes, in bytes (infinite when unknown: read alone).
+
+    Measured on PEC exports (#1321): a small file, read whole, takes about
+    2.5 times its size; a big one, read in chunks, about half its size plus
+    300 MiB.
+    """
+    try:
+        size = float(os.path.getsize(name))
+    except (OSError, TypeError, ValueError):
+        return float("inf")
+    return min(2.5 * size, 0.5 * size + 300 * 2**20)
+
+
+def _merge_sources(cell, spool: _RawSpool, sources: list) -> None:
+    if not sources:
+        return
+    cell.merge([source for _, source in sources], mode="campaign")
+    spool.adopt_many(cell, [(subspool, source.data.raw) for subspool, source in sources], keep_tail=False)
+    sources.clear()
+    _release_memory()
+
+
 def _save(cell, path: Path, spool: _RawSpool) -> None:
     units = None
     try:
@@ -979,10 +1100,15 @@ def _build_once(files: list, path: Path, mode: str, chunk_rows, get_kwargs: dict
         spool = _RawSpool(Path(workdir))
         cell = _get(files[0], get_kwargs, spool, keep_tail, chunk_rows)
         fold_kwargs = {} if mode == "continuation" else get_kwargs
-        for file_name in files[1:]:
-            _fold(cell, file_name, mode, fold_kwargs, spool, chunk_rows)
-            _release_memory()
-            _module_logger.info(f"build_cellpy_file: folded {Path(str(file_name)).name} ({spool.n_kept} rows kept)")
+        if mode == "campaign" and chunk_rows is not None and _lazy_adopt():
+            _merge_all(cell, files[1:], get_kwargs, spool, chunk_rows)
+        else:
+            for file_name in files[1:]:
+                _fold(cell, file_name, mode, fold_kwargs, spool, chunk_rows)
+                _release_memory()
+                _module_logger.info(
+                    f"build_cellpy_file: folded {Path(str(file_name)).name} ({spool.n_kept} rows kept)"
+                )
         _save(cell, path, spool)
     if keep_cell is not None:
         keep_cell.append(cell)

@@ -285,8 +285,9 @@ class ChunkedRead:
                 # (``replace`` keeps the shared ``starts``)
                 self._reset_state = dataclasses.replace(self._reset_state, check_inside_cycles=False)
             self._declarations = self.loader.declarations()
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
+        from cellpy.readers.thread_warnings import capture
+
+        with capture():
             return harmonize(vendor, self._declarations, strict=False)
 
     def finish(self, data):
