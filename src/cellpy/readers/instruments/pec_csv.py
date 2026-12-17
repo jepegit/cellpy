@@ -1,6 +1,7 @@
 """PEC csv-type data files."""
 
 import csv
+import dataclasses
 import logging
 import pathlib
 import re
@@ -279,6 +280,10 @@ class ChunkedRead:
             )
         self._last_cycle = cycles.max()
         if self._declarations is None:
+            if self._reset_state is not None:
+                # the warnings of these chunks are not shown, so skip that check
+                # (``replace`` keeps the shared ``starts``)
+                self._reset_state = dataclasses.replace(self._reset_state, check_inside_cycles=False)
             self._declarations = self.loader.declarations()
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")

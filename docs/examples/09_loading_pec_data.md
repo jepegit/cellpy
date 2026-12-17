@@ -179,7 +179,10 @@ standard deviations can differ in the last digits), but peak memory follows
 200 000 rows with under 1 GiB peak RSS; a whole-file load of a 1.4 GiB
 export needs about 11 GiB. Smaller chunks use a little less memory but
 take longer. `config.reader.chunk_engine = "pandas"` switches back to the
-older parse with pandas, chunk by chunk.
+older parse with pandas, chunk by chunk. `config.reader.chunk_engine =
+"stream"` (opt-in) skips the temporary parquet copy: it reads the csv in
+blocks and keeps the chunks as polars frames, which builds the same file
+about twice as fast for one big export.
 
 The same chunked read is available from `cellpy.get`. It returns the cell
 (full raw, steps, and summary, matching a load without `chunk_rows` for one

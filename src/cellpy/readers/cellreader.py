@@ -2719,6 +2719,8 @@ class CellpyCell:
     def _summarize_step_stats(self, earlier_steps, state, find_ir=True):
         """Set the steps to ``earlier_steps`` plus those of ``state``, and remake the summary.
 
+        ``earlier_steps`` None: the cell has no steps yet (only those of ``state``).
+
         ``state`` is a cellpycore step state (``cellpycore.step_stats``): the
         statistics of steps whose raw rows are not in memory. The summary
         reads the last raw row of each step only, so ``data.raw`` needs no
@@ -2733,14 +2735,15 @@ class CellpyCell:
         # One cycle after the other, as when files are folded one by one (a
         # file's test time need not continue the time of the file before it).
         steps = steps.sort(schema.step.cycle_num, maintain_order=True)
-        if schema.step.c_rate in earlier_steps.columns:
+        # ``earlier_steps`` None: the cell has no steps yet; make them as make_step_table does
+        if earlier_steps is None or schema.step.c_rate in earlier_steps.columns:
             steps = steps.with_columns(summarizers._step_c_rate_expr(schema.step, self._resolve_nom_cap_abs(data)))
-        if len(earlier_steps):
+        if earlier_steps is not None and len(earlier_steps):
             steps = pl.concat([pl.from_pandas(earlier_steps), steps], how="vertical_relaxed")
-        summary_columns = list(data.summary.columns)
+        summary_columns = None if data.summary is None else list(data.summary.columns)
         data.steps = steps.to_pandas()
         self.make_summary(find_ir=find_ir)
-        if set(data.summary.columns) == set(summary_columns):
+        if summary_columns is not None and set(data.summary.columns) == set(summary_columns):
             data.summary = data.summary[summary_columns]
 
     # -------------------- incremental refresh end -----------------------

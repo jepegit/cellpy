@@ -339,7 +339,10 @@ Useful methods on `CellpyCell` (non-exhaustive):
   once into a temporary parquet spool (a local file is read in place), and
   the chunks are folded from there; memory follows `chunk_rows`, however
   long the cycles are. `config.reader.chunk_engine = "pandas"` uses the older
-  pandas chunk parse instead. The returned cell then holds the
+  pandas chunk parse instead; `"stream"` (opt-in, #1321) reads the csv in
+  blocks without the spool and folds the chunks as polars frames (same
+  file, about 2x faster on one big export; a file it cannot type the same
+  way is rebuilt with `"polars"`). The returned cell then holds the
   full frames. Several files are one continued test, and
   `config.reader.max_raw_files_to_merge` does not apply.
   `build_cellpy_file([export], "cell.cellpy", instrument="pec_csv",
