@@ -155,6 +155,7 @@ def compare_cellpy_files(
     left: Path, right: Path, rtol: float = 1e-9, atol: float = 1e-12, std_rtol: float = 1e-6
 ) -> list:
     """`TableReport` of ``raw``, ``steps`` and ``summary`` of two v9 ``.cellpy`` files."""
+    left, right = Path(left), Path(right)
     with tempfile.TemporaryDirectory(prefix="cellpy-compare-") as tmp:
         first, second = Path(tmp) / "first", Path(tmp) / "second"
         first.mkdir()

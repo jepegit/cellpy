@@ -164,6 +164,27 @@ class CsvSpool:
         """Stream the data table into `path` and work out types and whole-file facts."""
         import polars as pl
 
+        lazy, pec_columns = self._plan()
+        try:
+            lazy.sink_parquet(self.path, row_group_size=SPOOL_ROW_GROUP_SIZE)
+        except pl.exceptions.ComputeError as exc:
+            raise LoaderError(f"{self.loader.name}: could not read the data table: {exc}") from exc
+        self._inspect(pec_columns)
+        self._check_rows()
+        return self
+
+    def _check_rows(self) -> None:
+        if not self.n_rows:
+            raise SpoolUnsupported("no data rows")
+        if self.cycle_missing:
+            # blank lines (pandas skips them, polars reads rows of nulls) or
+            # rows without a cycle number (a chunked read refuses them)
+            raise SpoolUnsupported(f"{self.cycle_missing} row(s) without a cycle number")
+
+    def _plan(self):
+        """The data table as a lazy frame of text columns (vendor-frame names), and the PEC columns found."""
+        import polars as pl
+
         loader = self.loader
         header = self._header()
         names = _mangled(header)
@@ -212,28 +233,19 @@ class CsvSpool:
         if self._cell_id_column is not None:
             expressions.append(pl.col(self._cell_id_column).alias("__cell_id__"))
 
-        lazy = pl.scan_csv(
-            str(loader.temp_file_path),
+        #: how a block of data-table lines is read (`CsvStream` reads the file in blocks)
+        self._csv_options = dict(
             has_header=False,
-            skip_lines=loader.number_of_header_lines + 1,
             schema={placeholder: pl.String for placeholder in placeholders},
             null_values=PANDAS_NA_VALUES,
             separator=loader.pec_file_delimiter,
             encoding="utf8",
         )
-        lazy = lazy.select(expressions)
-        try:
-            lazy.sink_parquet(self.path, row_group_size=SPOOL_ROW_GROUP_SIZE)
-        except pl.exceptions.ComputeError as exc:
-            raise LoaderError(f"{loader.name}: could not read the data table: {exc}") from exc
-        self._inspect(pec_columns)
-        if not self.n_rows:
-            raise SpoolUnsupported("no data rows")
-        if self.cycle_missing:
-            # blank lines (pandas skips them, polars reads rows of nulls) or
-            # rows without a cycle number (a chunked read refuses them)
-            raise SpoolUnsupported(f"{self.cycle_missing} row(s) without a cycle number")
-        return self
+        self._expressions = expressions
+        lazy = pl.scan_csv(
+            str(loader.temp_file_path), skip_lines=loader.number_of_header_lines + 1, **self._csv_options
+        )
+        return lazy.select(expressions), pec_columns
 
     def _time_expression(self, placeholder, header):
         """``_convert_time_column`` as a polars expression."""
@@ -255,20 +267,41 @@ class CsvSpool:
         """Types and whole-file facts, from one pass over the parquet file."""
         import polars as pl
 
-        schema = pl.scan_parquet(self.path).collect_schema()
-        self.columns = [name for name in schema.names() if name != "__cell_id__"]
-        aggregations = [pl.len().alias("__rows__")]
+        names = pl.scan_parquet(self.path).collect_schema().names()
+        facts = _aggregate_by_batch(self.path, self._type_aggregations(names) + self._fact_aggregations(names))
+        self._apply_types(facts)
+        self._apply_facts(facts)
+
+    def _typed_names(self, names) -> list:
+        """The columns whose dtype is inferred (text and numeric, not dates)."""
         typed = [name for name in self._text if name not in DATE_COLUMNS] + list(self._numeric)
-        if "__cell_id__" in schema.names():
+        if "__cell_id__" in names:
             typed.append("__cell_id__")
-            aggregations.append(pl.col("__cell_id__").drop_nulls().first().alias("__cell_id__|first"))
-        for name in typed:
+        return typed
+
+    def _type_aggregations(self, names) -> list:
+        """What `_apply_types` needs: per typed column its nulls and failed float / int casts."""
+        import polars as pl
+
+        self.columns = [name for name in names if name != "__cell_id__"]
+        self._typed_columns = self._typed_names(names)
+        aggregations = [pl.len().alias("__rows__")]
+        for name in self._typed_columns:
             column = pl.col(name)
             aggregations += [
                 column.null_count().alias(f"{name}|nulls"),
                 column.cast(pl.Float64, strict=False).null_count().alias(f"{name}|float_nulls"),
                 column.cast(pl.Int64, strict=False).null_count().alias(f"{name}|int_nulls"),
             ]
+        return aggregations
+
+    def _fact_aggregations(self, names) -> list:
+        """What `_apply_facts` needs: cell id, first dates, cycle range, capacity scales."""
+        import polars as pl
+
+        aggregations = []
+        if "__cell_id__" in names:
+            aggregations.append(pl.col("__cell_id__").drop_nulls().first().alias("__cell_id__|first"))
         for name in DATE_COLUMNS:
             if name in self._text:
                 valid = pl.col(name).is_not_null() & ~pl.col(name).is_in(["NaT", "nat", "NAT"])
@@ -285,20 +318,28 @@ class CsvSpool:
         for semantic in ("charge_capacity", "discharge_capacity", "charge_energy", "discharge_energy"):
             if semantic in self._numeric:
                 aggregations.append(number(semantic).abs().max().alias(f"{semantic}|scale"))
-        facts = _aggregate_by_batch(self.path, aggregations)
+        return aggregations
+
+    def _apply_types(self, facts: dict) -> None:
+        """Each typed column's dtype as ``pandas.read_csv`` infers it, from `_type_aggregations`."""
+        import polars as pl
 
         self.n_rows = facts["__rows__"]
         dtypes = {
             name: self._text_dtype(facts[f"{name}|nulls"], facts[f"{name}|float_nulls"], facts[f"{name}|int_nulls"])
-            for name in typed
+            for name in self._typed_columns
         }
-        if "__cell_id__" in dtypes:
-            self.cell_id = self._cell_id_value(facts["__cell_id__|first"], dtypes.pop("__cell_id__"))
+        self._cell_id_dtype = dtypes.pop("__cell_id__", None)
         for name, factor in self._numeric.items():
             # pandas.to_numeric: text that is not a number becomes NaN (float); a factor makes floats
             if dtypes[name] == pl.String or factor != 1.0:
                 dtypes[name] = pl.Float64
         self.dtypes.update(dtypes)
+
+    def _apply_facts(self, facts: dict) -> None:
+        """Whole-file facts from `_fact_aggregations` (after `_apply_types`)."""
+        if "__cell_id__|first" in facts:
+            self.cell_id = self._cell_id_value(facts["__cell_id__|first"], self._cell_id_dtype)
         for name in DATE_COLUMNS:
             if name in self._text:
                 self.date_formats[name] = self._date_format(facts[f"{name}|first"])
@@ -352,20 +393,26 @@ class CsvSpool:
         for the same rows (before the cycle shift).
         """
         import polars as pl
-        import pyarrow.parquet as pq
 
         start = 0
+        for frame in self._typed_batches(batch_size):
+            frame = frame.select(
+                pl.int_range(start + 1, start + frame.height + 1, dtype=pl.Int64).alias("data_point"),
+                pl.all(),
+                pl.lit(0, dtype=pl.Int64).alias("sub_step_index"),
+                pl.lit(0.0, dtype=pl.Float64).alias("sub_step_time"),
+            )
+            start += frame.height
+            yield frame
+
+    def _typed_batches(self, batch_size: int):
+        """The columns (`columns`) of ``batch_size`` rows at a time, in file order, typed (`_typed`)."""
+        import polars as pl
+        import pyarrow.parquet as pq
+
         with pq.ParquetFile(self.path) as source:
             for batch in source.iter_batches(batch_size=batch_size, columns=self.columns):
-                frame = self._typed(pl.from_arrow(batch))
-                frame = frame.select(
-                    pl.int_range(start + 1, start + frame.height + 1, dtype=pl.Int64).alias("data_point"),
-                    pl.all(),
-                    pl.lit(0, dtype=pl.Int64).alias("sub_step_index"),
-                    pl.lit(0.0, dtype=pl.Float64).alias("sub_step_time"),
-                )
-                start += frame.height
-                yield frame
+                yield self._typed(pl.from_arrow(batch))
 
     def _typed(self, frame):
         import polars as pl
@@ -429,10 +476,14 @@ class SpooledRead(ChunkedRead):
         self._workdir = None
         self._batches = None
 
+    def _make_spool(self, loader):
+        """``(spool, workdir)`` for ``loader``'s file (see `make_spool`)."""
+        return make_spool(loader)
+
     def start(self, loader):
         """Spool the file and return its first chunk (called by ``parse``)."""
         try:
-            self.spool, self._workdir = make_spool(loader)
+            self.spool, self._workdir = self._make_spool(loader)
         except SpoolUnsupported as reason:
             _module_logger.info("%s: reading with pandas (%s)", loader.name, reason)
             return super().start(loader)

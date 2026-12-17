@@ -74,6 +74,13 @@ class _RawSpool:
         self.peak_rows = 0
         self.steps: _StepStats | None = None
         self._kept_datapoints = None
+        #: part -> {raw column: arrow type the part's column is stored as} (see `apply_int_columns`)
+        self.part_casts = {}
+        #: first part of the raw file being read, and the cell's raw dtypes before it (see `begin_file`)
+        self.file_start = 0
+        self.dtypes_before = None
+        #: part -> (offsets, test id column, test id) to apply when writing (see `adopt`)
+        self.renumber = {}
 
     def _new_part(self) -> Path:
         part = self.workdir / f"part-{len(self.parts):05d}.parquet"
@@ -96,6 +103,25 @@ class _RawSpool:
                 **PART_OPTIONS,
             )
         self._keep(cell, raw, keep_tail)
+
+    def begin_file(self, cell=None) -> None:
+        """Note where the parts of the next raw file start (and ``cell``'s raw dtypes before it)."""
+        self.file_start = len(self.parts)
+        self.dtypes_before = None if cell is None else dict(cell.data.raw.dtypes)
+
+    def _part_schema(self, part):
+        import pyarrow.parquet as pq
+
+        schema = pq.read_schema(part)
+        for name, kind in self.part_casts.get(part, {}).items():
+            index = schema.get_field_index(name)
+            if index >= 0:
+                schema = schema.set(index, schema.field(index).with_type(kind))
+        return schema
+
+    def write_part(self, rows) -> None:
+        """Write the polars frame ``rows`` as the next part (rows not kept in the cell)."""
+        rows.write_parquet(self._new_part(), compression="lz4", row_group_size=ROW_GROUP_SIZE, statistics=False)
 
     def start_step_stats(self, cell) -> None:
         """Hold step statistics in place of the rows of the cell's last cycle (see `_StepStats`)."""
@@ -158,6 +184,19 @@ class _RawSpool:
         test_ids = merged[s.test_id].unique()
         if len(test_ids) != 1:
             raise RuntimeError("the merged file's rows got more than one test id; cannot stream")
+        if _lazy_adopt():
+            # the renumbering is applied when the parts are written (`write_raw`), not here
+            for part in source.parts:
+                self.parts.append(part)
+                self.renumber[part] = (
+                    offsets,
+                    s.test_id,
+                    test_ids[0].item() if hasattr(test_ids[0], "item") else test_ids[0],
+                )
+            source.parts = []
+            self.part_casts.update(source.part_casts)
+            self._keep(cell, raw, keep_tail)
+            return
         merged_schema = pa.Schema.from_pandas(merged, preserve_index=False)
         for part in source.parts:
             parquet = pq.ParquetFile(part)
@@ -241,7 +280,10 @@ class _RawSpool:
         import pyarrow as pa
         import pyarrow.parquet as pq
 
-        schema = pa.unify_schemas([pq.read_schema(part) for part in self.parts], promote_options="permissive")
+        schema = pa.unify_schemas([self._part_schema(part) for part in self.parts], promote_options="permissive")
+        if _polars_writes(schema):
+            self._write_raw_polars(fh, schema)
+            return
         with pq.ParquetWriter(
             fh,
             schema,
@@ -250,7 +292,80 @@ class _RawSpool:
         ) as writer:
             for part in self.parts:
                 for batch in pq.ParquetFile(part).iter_batches(batch_size=ROW_GROUP_SIZE):
-                    writer.write_table(_conform(pa.Table.from_batches([batch]), schema))
+                    table = pa.Table.from_batches([batch])
+                    if part in self.renumber:
+                        table = _renumbered(table, *self.renumber[part])
+                    writer.write_table(_conform(table, schema))
+
+    def _write_raw_polars(self, fh: IO[bytes], schema) -> None:
+        """`write_raw` by polars: all cores, no pandas round trip (#1321).
+
+        Each part is cast to the unified ``schema`` (a column a part lacks is
+        null), and the file is written with that arrow schema, so it keeps the
+        pandas metadata a pandas-written member has.
+        """
+        import shutil
+
+        import polars as pl
+
+        target = pl.from_arrow(schema.empty_table()).schema
+        frames = []
+        for part in self.parts:
+            frame = pl.scan_parquet(part)
+            present = frame.collect_schema().names()
+            offsets, test_id_column, test_id = self.renumber.get(part, ({}, None, None))
+
+            def column(name, dtype):
+                if name not in present:
+                    return pl.lit(None).cast(dtype).alias(name)
+                if name == test_id_column:
+                    return pl.lit(test_id).cast(dtype).alias(name)
+                if offsets.get(name):
+                    return (pl.col(name) + offsets[name]).cast(dtype).alias(name)
+                return pl.col(name).cast(dtype)
+
+            frames.append(frame.select([column(name, dtype) for name, dtype in target.items()]))
+        merged = self.workdir / "raw.parquet"
+        pl.concat(frames, how="vertical").sink_parquet(
+            merged,
+            arrow_schema=schema,
+            compression=cellpy_file_v9.PARQUET_COMPRESSION,
+            compression_level=cellpy_file_v9.PARQUET_COMPRESSION_LEVEL,
+            row_group_size=ROW_GROUP_SIZE,
+        )
+        with open(merged, "rb") as src:
+            shutil.copyfileobj(src, fh, 1 << 20)
+        merged.unlink()
+
+
+def _lazy_adopt() -> bool:
+    """Whether `_RawSpool.adopt` leaves the renumbering to `write_raw` (``chunk_engine = "stream"``)."""
+    from cellpy import config
+
+    return getattr(config.reader, "chunk_engine", "polars") == "stream"
+
+
+def _polars_writes(schema) -> bool:
+    """Whether `_RawSpool._write_raw_polars` can write a raw member of ``schema``.
+
+    The pandas path writes object columns after turning ``None`` into NaN;
+    columns of other kinds (numbers, text, dates, booleans) are the same
+    either way.
+    """
+    import pyarrow as pa
+
+    for field in schema:
+        kind = field.type
+        if not (
+            pa.types.is_integer(kind)
+            or pa.types.is_floating(kind)
+            or pa.types.is_boolean(kind)
+            or pa.types.is_string(kind)
+            or pa.types.is_large_string(kind)
+            or pa.types.is_timestamp(kind)
+        ):
+            return False
+    return True
 
 
 def _conform(table, schema):
@@ -295,7 +410,7 @@ def _renumbered(table, offsets: dict, test_id_column: str, test_id):
 
 
 def _chunked_read(chunk_rows):
-    """The chunk reader for ``config.reader.chunk_engine`` (``"polars"`` or ``"pandas"``)."""
+    """The chunk reader for ``config.reader.chunk_engine`` (``"polars"``, ``"stream"`` or ``"pandas"``)."""
     from cellpy import config
 
     engine = getattr(config.reader, "chunk_engine", "polars")
@@ -303,8 +418,12 @@ def _chunked_read(chunk_rows):
         from cellpy.readers.instruments.pec_csv import ChunkedRead
 
         return ChunkedRead(chunk_rows)
+    if engine == "stream":
+        from cellpy.readers.instruments.pec_csv_stream import StreamRead
+
+        return StreamRead(chunk_rows)
     if engine != "polars":
-        raise ValueError(f"config.reader.chunk_engine must be 'polars' or 'pandas', got {engine!r}")
+        raise ValueError(f"config.reader.chunk_engine must be 'polars', 'stream' or 'pandas', got {engine!r}")
     from cellpy.readers.instruments.pec_csv_spool import SpooledRead
 
     return SpooledRead(chunk_rows)
@@ -388,6 +507,7 @@ def _get(file_name, kwargs: dict, spool: _RawSpool, keep_tail: bool, chunk_rows=
     """
     from cellpy.readers import cellreader
 
+    spool.begin_file()
     if chunk_rows is None:
         cell = cellreader.get(file_name, **kwargs)
     else:
@@ -412,6 +532,8 @@ def _fold_chunks(cell, chunks, spool: _RawSpool, shift: dict = None) -> None:
     """
     from cellpy.readers.cellreader import _shift_continuation_raw
 
+    if shift is None and getattr(chunks, "polars_fold", False):
+        return _fold_polars_chunks(cell, chunks, spool)
     s = cell.schema.raw
     find_ir = cell._summary_has_ir()
     parked = _Parked()
@@ -432,9 +554,108 @@ def _fold_chunks(cell, chunks, spool: _RawSpool, shift: dict = None) -> None:
     finally:
         chunks.close()
     parked.restore(cell, spool)
+    _finish_fold(cell, chunks, spool, find_ir)
+
+
+def _fold_polars_chunks(cell, chunks, spool: _RawSpool) -> None:
+    """`_fold_chunks` for chunks that stay polars frames (``chunk_engine = "stream"``, #1321).
+
+    Each chunk goes to the step statistics and to its own part file (written
+    by polars). Of its rows only those that can be the first or last row of
+    a step are collected (the rows where the step changes, and the chunk's
+    first and last row); `_RawSpool._keep` picks the rows to keep from them
+    at the end. There is no pandas copy of a chunk and no rebuilt
+    ``cell.data.raw`` per chunk. The cell ends with the same raw rows, steps
+    and summary as `_fold_chunks` gives.
+    """
+    import polars as pl
+
+    from cellpy.readers.cellreader import _align_dtypes
+
+    s = cell.schema.raw
+    keys = [s.test_id, s.cycle_num, s.step_num]
+    find_ir = cell._summary_has_ir()
+    if spool.steps is None:
+        raise ValueError(f"{chunks.loader.name}: the first chunk gives no summary to fold the other rows into")
+    columns = list(cell.data.raw.columns)
+    template = pl.from_pandas(cell.data.raw.head(1))
+    test_id = pl.lit(cell.data.active_test_id).cast(template.schema[s.test_id]).alias(s.test_id)
+    changes = pl.any_horizontal([pl.col(k) != pl.col(k).shift(1) for k in keys]) | pl.any_horizontal(
+        [pl.col(k) != pl.col(k).shift(-1) for k in keys]
+    )
+    edge = (pl.int_range(pl.len()) == 0) | (pl.int_range(pl.len()) == pl.len() - 1)
+    candidates = []
+    try:
+        while (native := chunks.next_frame()) is not None:
+            rows = native.with_columns(test_id)
+            del native
+            if rows.columns != columns:
+                rows = _union_polars_columns(rows, template, chunks.loader.name)
+            spool.steps.add(rows)
+            spool.write_part(rows)
+            candidates.append(_align_dtypes(rows.filter(changes.fill_null(True) | edge), template))
+            spool.peak_rows = max(spool.peak_rows, rows.height)
+            del rows
+    finally:
+        chunks.close()
+    if candidates:
+        tail = pl.concat(candidates, how="vertical_relaxed").to_pandas()
+        cell._widen_raw_for(tail)
+        tail = tail.astype({name: cell.data.raw[name].dtype for name in columns}, copy=False)
+        raw = externals.pandas.concat([cell.data.raw, tail], ignore_index=True)
+        # every row of ``raw`` is on disk; keep the first / last rows of the steps among them
+        spool.n_kept = 0
+        spool._kept_datapoints = None
+        spool._keep(cell, raw, keep_tail=False)
+    _finish_fold(cell, chunks, spool, find_ir)
+
+
+def _finish_fold(cell, chunks, spool: _RawSpool, find_ir: bool) -> None:
+    """Remake the steps and summary after the last chunk, and finish the file's record."""
     if spool.steps is not None:
         spool.steps.summarize(cell, find_ir=find_ir)
+    apply_int_columns(cell, chunks, spool)
     chunks.finish(cell.data)
+
+
+def apply_int_columns(cell, chunks, spool: _RawSpool) -> None:
+    """Give the columns ``chunks`` read as floats but found to be all integers the int64 dtype.
+
+    ``pandas.read_csv`` reads a column of integers as int64. The stream
+    engine (#1321) can only tell at the end of the file, so it reads such
+    columns as floats. Here the parts of the file are marked to be stored as
+    int64 (`_RawSpool.write_raw` then gives the column the common type of all
+    files' parts, as ``pd.concat`` would), and the kept rows become int64
+    where every file read so far has the column as integers.
+    """
+    import pyarrow as pa
+
+    names = [name for name in getattr(chunks, "int_columns", ()) if name in cell.data.raw.columns]
+    if not names:
+        return
+    for part in spool.parts[spool.file_start :]:
+        spool.part_casts.setdefault(part, {}).update({name: pa.int64() for name in names})
+    before = spool.dtypes_before
+    for name in names:
+        if before is None or (name in before and before[name].kind in "iu"):
+            cell.data.raw[name] = cell.data.raw[name].astype("int64")
+
+
+def _union_polars_columns(rows, template, source: str):
+    """``rows`` with ``template``'s columns in its order (missing ones null); a new column is refused."""
+    import polars as pl
+
+    added = [name for name in rows.columns if name not in template.columns]
+    if added:
+        from cellpy.readers.instruments.pec_csv_stream import EngineFallback
+
+        raise EngineFallback(f"{source}: a chunk has columns the first chunk has not: {added}")
+    return rows.select(
+        [
+            pl.col(name) if name in rows.columns else pl.lit(None, dtype=dtype).alias(name)
+            for name, dtype in template.schema.items()
+        ]
+    )
 
 
 class _StepStats:
@@ -471,14 +692,18 @@ class _StepStats:
         self.open = None
 
     def add(self, raw) -> None:
-        """Merge in the statistics of the rows ``raw`` (pandas), which follow the rows added before."""
+        """Merge in the statistics of the rows ``raw`` (pandas or polars), which follow the rows added before."""
         import polars as pl
         from cellpycore.step_stats import merge_step_stats, partial_step_stats
 
         from cellpy.readers.native_core import _core_raw
 
         cycle = self.schema.raw.cycle_num
-        rows = _core_raw(raw, self.schema).filter(pl.col(cycle) >= self.first_cycle)
+        if isinstance(raw, pl.DataFrame):
+            rows = raw.select([column for column in self.schema.raw.dtype_map() if column in raw.columns])
+        else:
+            rows = _core_raw(raw, self.schema)
+        rows = rows.filter(pl.col(cycle) >= self.first_cycle)
         if rows.is_empty():
             return
         stats = partial_step_stats(rows, schema=self.schema)
@@ -576,6 +801,7 @@ def _fold(cell, file_name, mode: str, kwargs: dict, spool: _RawSpool, chunk_rows
         chunks = _chunked_read(chunk_rows)
         cell._ensure_loader_for_update(**kwargs)
         spool.start_step_stats(cell)
+        spool.begin_file(cell)  # after the rows of the files before are written
         shift = cell._append_raw_file(file_name, fold=lambda rows: spool.fold(cell, rows), chunked=chunks)
         _fold_chunks(cell, chunks, spool, shift)
     else:
@@ -691,8 +917,29 @@ def build_cellpy_file(
     return _build(files, path, mode, chunk_rows, get_kwargs, keep_cell)
 
 
+def _engine_fallback(run):
+    """``run()``; when the stream engine gives up on a file, ``run()`` again with the spool engine."""
+    from cellpy import config
+    from cellpy.readers.instruments.pec_csv_stream import EngineFallback
+
+    try:
+        return run()
+    except EngineFallback as reason:
+        _module_logger.info(f"chunk_engine 'stream' cannot read this file the same way ({reason}); using 'polars'")
+        engine = config.reader.chunk_engine
+        config.reader.chunk_engine = "polars"
+        try:
+            return run()
+        finally:
+            config.reader.chunk_engine = engine
+
+
 def _build(files: list, path: Path, mode: str, chunk_rows, get_kwargs: dict, keep_cell) -> Path:
     """`build_cellpy_file` once its arguments are checked."""
+    return _engine_fallback(lambda: _build_once(files, path, mode, chunk_rows, get_kwargs, keep_cell))
+
+
+def _build_once(files: list, path: Path, mode: str, chunk_rows, get_kwargs: dict, keep_cell) -> Path:
     keep_tail = mode == "continuation"
     with tempfile.TemporaryDirectory(dir=path.parent, prefix=f".{path.name}.raw-") as workdir:
         spool = _RawSpool(Path(workdir))
@@ -785,6 +1032,20 @@ def append_to_cellpy_file(
 
 def _append(cell, path: Path, new_files: list, mode: str, out: Path, chunk_rows, kwargs: dict) -> list:
     """`append_to_cellpy_file` once its arguments are checked."""
+    from cellpy.readers import cellreader
+
+    cells = [cell]
+
+    def run():
+        if cells[0] is None:  # the first run changed the cell: open it again
+            cells[0] = cellreader.get(path, load_raw=False)
+        current, cells[0] = cells[0], None
+        return _append_once(current, path, new_files, mode, out, chunk_rows, kwargs)
+
+    return _engine_fallback(run)
+
+
+def _append_once(cell, path: Path, new_files: list, mode: str, out: Path, chunk_rows, kwargs: dict) -> list:
     keep_tail = mode == "continuation"
     with tempfile.TemporaryDirectory(dir=out.parent, prefix=f".{out.name}.raw-") as workdir:
         spool = _RawSpool(Path(workdir))

@@ -23,6 +23,7 @@ from cellpy.readers import streaming
 from cellpy.readers.instruments import pec_csv
 from cellpy.readers.instruments.pec_csv import ChunkedRead
 from cellpy.readers.instruments.pec_csv_spool import SpooledRead
+from cellpy.readers.instruments.pec_csv_stream import StreamRead
 from cellpy.readers.streaming import append_to_cellpy_file, build_cellpy_file
 
 pytestmark = pytest.mark.essential
@@ -33,7 +34,7 @@ PEC_FILES = [DATA / "pec_multiple_tests" / name for name in ("Test25195.csv", "T
 PEC_KWARGS = dict(instrument="pec_csv", mass=1.0, testing=True)
 
 
-@pytest.fixture(autouse=True, params=["polars", "pandas"])
+@pytest.fixture(autouse=True, params=["polars", "stream", "pandas"])
 def chunk_engine(request, monkeypatch):
     """Every test runs with both chunk readers (``config.reader.chunk_engine``)."""
     monkeypatch.setattr(config.reader, "chunk_engine", request.param, raising=False)
@@ -191,8 +192,11 @@ def test_chunked_append_to_a_long_cycle_matches_whole_file_append(tmp_path, long
     _assert_same_frames(cellpy.get(chunked, testing=True), cellpy.get(whole, testing=True))
 
 
-def test_chunked_build_does_not_hold_a_long_cycle(tmp_path, long_cycles, monkeypatch):
-    """The cell never holds more than a chunk and the kept rows, however long the cycle is."""
+def test_chunked_build_does_not_hold_a_long_cycle(tmp_path, long_cycles, monkeypatch, chunk_engine):
+    """The cell never holds more than a chunk and the kept rows, however long the cycle is.
+
+    (The stream engine picks the kept rows once at the end of a file, from the
+    rows where a step changes.)"""
     held = []
     keep = streaming._RawSpool._keep
 
@@ -204,7 +208,8 @@ def test_chunked_build_does_not_hold_a_long_cycle(tmp_path, long_cycles, monkeyp
     path = build_cellpy_file(long_cycles[:2], tmp_path / "cell.cellpy", chunk_rows=2000, **SYNTHETIC_KWARGS)
     built = cellpy.get(path, testing=True)
     assert built.data.raw.groupby("cycle_num").size().min() > 30_000
-    assert len(held) > 30
+    if chunk_engine != "stream":
+        assert len(held) > 30
     assert max(held) < 2000 + 100  # a chunk and the kept rows (the last row of each run of a step)
 
 
@@ -239,9 +244,12 @@ def test_chunked_append_to_cellpy_file_matches_whole_file_append(tmp_path, mode)
 
 def test_chunked_build_holds_about_one_chunk(tmp_path, many_cycles, monkeypatch, chunk_engine):
     """Rows are read ``chunk_rows`` at a time, and the cell holds one chunk
-    and the last row of the step before it (the other kept rows are parked)."""
+    and the last row of the step before it (the other kept rows are parked).
+
+    The stream engine reads blocks of about ``chunk_rows`` lines (cut by
+    size) and keeps no chunk in the cell."""
     parsed, held = [], []
-    reader = SpooledRead if chunk_engine == "polars" else ChunkedRead
+    reader = {"polars": SpooledRead, "stream": StreamRead}.get(chunk_engine, ChunkedRead)
     read_frame, keep = reader._read_frame, streaming._RawSpool._keep
 
     def parse_spy(self):
@@ -259,8 +267,12 @@ def test_chunked_build_holds_about_one_chunk(tmp_path, many_cycles, monkeypatch,
     path = build_cellpy_file([many_cycles], tmp_path / "cell.cellpy", chunk_rows=1000, **PEC_KWARGS)
 
     built = cellpy.get(path, testing=True)
-    assert max(parsed) == 1000
     assert sum(parsed) == len(built.data.raw)
+    if chunk_engine == "stream":
+        assert 500 < max(parsed) < 1500
+        assert max(held) <= 1000 + 2 * len(built.data.steps)
+        return
+    assert max(parsed) == 1000
     assert len(held) > 10
     assert max(held[:-1]) <= 1000 + 1
     assert held[-1] <= 1000 + len(built.data.steps)
@@ -299,7 +311,7 @@ def test_chunked_column_whose_type_changes(tmp_path, chunk_engine):
         rows.append(",".join(cells) + "\n")
     odd = tmp_path / "odd.csv"
     odd.write_text("".join(preamble + table[:1] + rows), encoding="utf-8")
-    if chunk_engine == "polars":
+    if chunk_engine in ("polars", "stream"):
         whole, chunked = _build_both([odd], tmp_path, 1000)
         _assert_same_cells(chunked, whole)
         assert chunked.data.raw["reasoncode"].iloc[-1] == "pause"

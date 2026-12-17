@@ -75,10 +75,14 @@ class ResetState:
             cycle the last chunk ended in. A chunk can end inside a cycle; the
             next chunk then rebases the rest of that cycle from the same value.
             Filled in by `normalize_reset_granularity`.
+        check_inside_cycles: look for a counter that drops back inside a
+            cycle (and warn). The reader turns it off for chunks whose
+            warnings it does not show anyway.
     """
 
     scales: dict[str, float | None]
     starts: dict[str, tuple] = field(default_factory=dict)
+    check_inside_cycles: bool = True
 
 
 def _cumulative_columns(schema) -> tuple[str, ...]:
@@ -171,7 +175,8 @@ def normalize_reset_granularity(
             if scale is None or scale <= 0:
                 continue
             threshold = CYCLE_START_RTOL * scale
-            _warn_if_resets_inside_cycles(out, column, cycle_column, threshold)
+            if state is None or state.check_inside_cycles:
+                _warn_if_resets_inside_cycles(out, column, cycle_column, threshold)
             starts = out.group_by(cycle_column, maintain_order=True).agg(
                 pl.col(column).first().alias("_start")
             )

@@ -149,7 +149,10 @@ Quick facts:
   or step: steps come from per-step statistics merged chunk by chunk
   (`cellpycore.step_stats`), so peak memory follows `chunk_rows`, not the
   longest cycle. `config.reader.chunk_engine =
-  "pandas"` switches back to the old pandas chunk parse (#1314). The
+  "pandas"` switches back to the old pandas chunk parse (#1314);
+  `"stream"` (opt-in, #1321) reads the csv in blocks with no spool and
+  folds polars chunks (same file, ~2x faster for one big export; falls
+  back to `"polars"` when its column types guess fails). The
   returned cell holds the full raw, steps, and
   summary, matching a whole-file `get` for one file (step mean/std within
   float rounding). Several files are one
