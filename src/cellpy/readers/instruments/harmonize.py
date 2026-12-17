@@ -164,6 +164,10 @@ def normalize_reset_granularity(
     state = declarations.reset_state
     out = raw
     rebased: list[str] = []
+    # each cycle's first value of every per-cycle column, in one pass (a
+    # column's rebase below changes only that column, so these stay valid)
+    per_cycle = [column for column, granularity in granularities.items() if granularity is ResetGranularity.PER_CYCLE]
+    cycle_starts = raw.group_by(cycle_column, maintain_order=True).agg(pl.col(per_cycle).first()) if per_cycle else None
     for column, granularity in granularities.items():
         if state is not None and granularity is not ResetGranularity.PER_CYCLE:
             raise LoaderError(f"a chunked read supports per-cycle reset granularity only; {column!r} is {granularity}")
@@ -177,9 +181,7 @@ def normalize_reset_granularity(
             threshold = CYCLE_START_RTOL * scale
             if state is None or state.check_inside_cycles:
                 _warn_if_resets_inside_cycles(out, column, cycle_column, threshold)
-            starts = out.group_by(cycle_column, maintain_order=True).agg(
-                pl.col(column).first().alias("_start")
-            )
+            starts = cycle_starts.select(cycle_column, pl.col(column).alias("_start"))
             offset = pl.col(column).first().over(cycle_column)
             if state is not None and starts.height:
                 # The first cycle of this chunk may have begun in the chunk before.

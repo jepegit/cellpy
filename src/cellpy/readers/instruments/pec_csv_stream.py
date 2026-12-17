@@ -95,15 +95,15 @@ class CsvStream(CsvSpool):
         if size > self._block_bytes(batch_size, offset):
             return False
         expressions, options = self._read_plan(names)
-        with open(self.loader.temp_file_path, "rb") as fh:
-            fh.seek(offset)
-            data = fh.read()
+        if not _has_text(self.loader.temp_file_path, offset):
+            return False
         try:
-            table = pl.read_csv(data, **options).select(expressions) if data.strip() else None
+            # polars maps the file itself (no copy of it in memory)
+            table = pl.read_csv(
+                str(self.loader.temp_file_path), skip_lines=self.loader.number_of_header_lines + 1, **options
+            ).select(expressions)
         except pl.exceptions.ComputeError as exc:
             raise LoaderError(f"{self.loader.name}: could not read the data table: {exc}") from exc
-        if table is None:
-            return False
         self._whole = table
         facts = table.select(self._type_aggregations(names) + self._fact_aggregations(names)).row(0, named=True)
         CsvSpool._apply_types(self, facts)  # every row is here: the exact dtypes
@@ -246,6 +246,16 @@ class CsvStream(CsvSpool):
             sample = fh.read(1 << 20)
         lines = sample.count(b"\n")
         return len(sample) / lines if lines else len(sample) or 1.0
+
+
+def _has_text(path, offset: int) -> bool:
+    """Whether the file has anything but whitespace after ``offset``."""
+    with open(path, "rb") as fh:
+        fh.seek(offset)
+        while block := fh.read(1 << 16):
+            if not block.isspace():
+                return True
+    return False
 
 
 def _line_blocks(path, offset: int, block_bytes: int):
