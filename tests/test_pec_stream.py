@@ -106,3 +106,18 @@ def test_text_after_numbers_falls_back_to_the_spool_engine(tmp_path, monkeypatch
     assert engines == ["polars", "stream", "polars"]  # the spool build, then stream gives up
     assert config.reader.chunk_engine == "stream"  # restored after the fallback
     assert cellpy.get(out, testing=True).data.raw["reasoncode"].iloc[-1] == "pause"
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_campaign_reads_in_threads_give_the_same_file(tmp_path, monkeypatch, workers):
+    """Files read biggest first, and in threads, are merged in file order (#1321)."""
+    files = [DATA / "pec_multiple_tests" / name for name in ("Test25195.csv", "Test25205.csv", "Test25209.csv")]
+    reference = tmp_path / "reference.cellpy"
+    build_cellpy_file(files, reference, mode="campaign", chunk_rows=500, **PEC_KWARGS)  # default engine
+    monkeypatch.setattr(config.reader, "chunk_engine", "stream")
+    monkeypatch.setattr(config.reader, "build_read_workers", workers)
+    monkeypatch.setattr(streaming, "MERGE_BATCH", 2)
+    out = tmp_path / "threads.cellpy"
+    build_cellpy_file(files, out, mode="campaign", chunk_rows=500, **PEC_KWARGS)
+    reports = compare_cellpy_files(reference, out)
+    assert all(r.ok for r in reports), [r.problems for r in reports if not r.ok]

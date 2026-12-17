@@ -876,21 +876,85 @@ MERGE_BATCH = 16
 
 
 def _merge_all(cell, file_names, kwargs: dict, spool: _RawSpool, chunk_rows) -> None:
-    """Read each file into its own spool and merge them into ``cell`` a batch at a time (campaign).
+    """Read each file into its own spool and merge them into ``cell`` in order (campaign).
 
-    Gives what one `_fold` per file gives, but the cell's frames are joined
-    once per `MERGE_BATCH` files instead of once per file (#1321).
+    Gives what one `_fold` per file gives, but faster (#1321):
+
+    - files are read biggest first; with ``config.reader.build_read_workers``
+      above 1, that many at a time, in threads (most of a read is polars,
+      which runs without the GIL), as long as together they take no more
+      memory than reading the biggest file alone (`_read_memory`). Results
+      held for the merge, and how much memory the files really take, still
+      raise the peak somewhat (90 PEC exports: 2 workers, about 25% faster and
+      5-10% more memory);
+    - the cell's frames are joined once per `MERGE_BATCH` files read, not
+      once per file.
     """
-    sources = []
-    for file_name in file_names:
+    from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+
+    from cellpy import config
+    from cellpy.readers import thread_warnings
+
+    file_names = list(file_names)
+    sizes = [_read_memory(name) for name in file_names]
+    budget = max(sizes, default=0)
+    workers = max(1, int(getattr(config.reader, "build_read_workers", 1) or 1))
+    pending = sorted(range(len(file_names)), key=lambda i: -sizes[i])  # biggest first
+    done = {}
+    merged = 0
+
+    def read(index):
         subspool = spool.subspool()
-        sources.append((subspool, _get(file_name, kwargs, subspool, False, chunk_rows)))
+        source = _get(file_names[index], kwargs, subspool, False, chunk_rows)
         _release_memory()
-        _module_logger.info(f"build_cellpy_file: read {Path(str(file_name)).name}")
-        if len(sources) == MERGE_BATCH:
-            _merge_sources(cell, spool, sources)
-            sources = []
-    _merge_sources(cell, spool, sources)
+        _module_logger.info(f"build_cellpy_file: read {Path(str(file_names[index])).name}")
+        return subspool, source
+
+    def merge_ready():
+        # merge the files read so far, in file order, a batch at a time
+        nonlocal merged
+        ready = merged
+        while ready in done:
+            ready += 1
+        if ready - merged >= MERGE_BATCH or ready == len(file_names):
+            _merge_sources(cell, spool, [done.pop(i) for i in range(merged, ready)])
+            merged = ready
+
+    if workers == 1:
+        for index in pending:
+            done[index] = read(index)
+            merge_ready()
+        return
+    with thread_warnings.threads(), ThreadPoolExecutor(workers) as pool:
+        running = {}
+        while pending or running:
+            used = sum(sizes[i] for i in running.values())
+            for index in list(pending):
+                if len(running) >= workers:
+                    break
+                if running and used + sizes[index] > budget:
+                    continue
+                pending.remove(index)
+                running[pool.submit(read, index)] = index
+                used += sizes[index]
+            finished, _ = wait(running, return_when=FIRST_COMPLETED)
+            for future in finished:
+                done[running.pop(future)] = future.result()
+            merge_ready()
+
+
+def _read_memory(name) -> float:
+    """About how much memory reading the file ``name`` takes, in bytes (infinite when unknown: read alone).
+
+    Measured on PEC exports (#1321): a small file, read whole, takes about
+    2.5 times its size; a big one, read in chunks, about half its size plus
+    300 MiB.
+    """
+    try:
+        size = float(os.path.getsize(name))
+    except (OSError, TypeError, ValueError):
+        return float("inf")
+    return min(2.5 * size, 0.5 * size + 300 * 2**20)
 
 
 def _merge_sources(cell, spool: _RawSpool, sources: list) -> None:

@@ -342,7 +342,10 @@ Useful methods on `CellpyCell` (non-exhaustive):
   pandas chunk parse instead; `"stream"` (opt-in, #1321) reads the csv in
   blocks without the spool and folds the chunks as polars frames (same
   file, about 2x faster on one big export; a file it cannot type the same
-  way is rebuilt with `"polars"`). The returned cell then holds the
+  way is rebuilt with `"polars"`; a campaign `build_cellpy_file` with it
+  reads the files biggest first and merges them in batches, and
+  `config.reader.build_read_workers = 2` reads two at a time, about 25%
+  faster for more memory). The returned cell then holds the
   full frames. Several files are one continued test, and
   `config.reader.max_raw_files_to_merge` does not apply.
   `build_cellpy_file([export], "cell.cellpy", instrument="pec_csv",

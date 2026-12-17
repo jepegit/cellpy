@@ -152,7 +152,10 @@ Quick facts:
   "pandas"` switches back to the old pandas chunk parse (#1314);
   `"stream"` (opt-in, #1321) reads the csv in blocks with no spool and
   folds polars chunks (same file, ~2x faster for one big export; falls
-  back to `"polars"` when its column types guess fails). The
+  back to `"polars"` when its column types guess fails; a `"stream"`
+  campaign build reads files biggest first and merges them in batches;
+  `config.reader.build_read_workers = 2` reads two at a time, ~25%
+  faster for more memory, default 1). The
   returned cell holds the full raw, steps, and
   summary, matching a whole-file `get` for one file (step mean/std within
   float rounding). Several files are one

@@ -1833,8 +1833,9 @@ class CellpyCell:
         try:
             from cellpy.readers.instruments.harmonize import ResetGranularityWarning, harmonize
 
-            with warnings.catch_warnings(record=True) as caught:
-                warnings.simplefilter("always")
+            from cellpy.readers.thread_warnings import capture
+
+            with capture(record=True) as caught:
                 if refuse_copying:
                     loader.refuse_copying = True
                 vendor = loader.parse(source, **parse_kwargs)
