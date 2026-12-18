@@ -192,6 +192,21 @@ def _seed_known_deprecations() -> None:
     ):
         _register(f"cellpy.utils.batch.{name}", replacement, removal="2.4", introduced="2.2")
 
+    # Private prms globals the loaders read until 2.3; now config fields (#1329).
+    from cellpy.readers.instruments._settings import (
+        INTRODUCED as _PRMS_INTRODUCED,
+        LEGACY_PRMS_GLOBALS,
+        REMOVAL as _PRMS_REMOVAL,
+    )
+
+    for name, (replacement, _default) in LEGACY_PRMS_GLOBALS.items():
+        _register(
+            f"cellpy.parameters.prms.{name}",
+            replacement,
+            removal=_PRMS_REMOVAL,
+            introduced=_PRMS_INTRODUCED,
+        )
+
 
 if __name__ == "__main__":
     _seed_known_deprecations()

@@ -6,8 +6,8 @@ from typing import Iterable
 import pandas as pd
 import pathlib
 
+from cellpy.readers.instruments import _settings
 from cellpy.readers.instruments.base import BaseLoader
-from cellpy import prms
 from cellpy.parameters.internal_settings import HeaderDict, get_headers_normal
 from cellpy.readers.data_structures import Data
 import cellpy.config as config
@@ -20,9 +20,7 @@ headers_normal = get_headers_normal()
 
 
 DEBUG_MODE = config.reader.diagnostics  # not used
-ALLOW_MULTI_TEST_FILE = prms._allow_multi_test_file  # not used
-DATE_TIME_FORMAT = prms._date_time_format  # not used
-USE_LOCAL_FASTNDA = prms._use_local_fastnda
+ALLOW_MULTI_TEST_FILE = False  # not used
 CUSTOM_AUX_MAPPING = {
     102: "aux_102",
     # 103: "temperature_degC",
@@ -461,7 +459,8 @@ class DataLoader(BaseLoader):
         return data
 
     def _run_fastnda(self, **kwargs):
-        if USE_LOCAL_FASTNDA:
+        use_local_fastnda = _settings.neware_use_local_fastnda()
+        if use_local_fastnda:
             from cellpy.libs import local_fastnda as fnda
         else:
             try:
@@ -496,7 +495,7 @@ class DataLoader(BaseLoader):
         )
         raw_data = split_to_charge_discharge(raw_data, original_col=FASTNDA_POWER_COLUMN, new_cols=CHARGE_DISCHARGE_POWER_COLUMNS, cycle_col=FASTNDA_CYCLE_COLUMN, fillna_zero=True)
 
-        if not USE_LOCAL_FASTNDA:
+        if not use_local_fastnda:
             raw_data = _process_fastnda_data(raw_data)
         return raw_data
 

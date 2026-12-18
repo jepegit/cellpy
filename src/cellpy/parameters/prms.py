@@ -162,6 +162,7 @@ class ReaderClass(CellPyConfig):
     auto_chunk_rows: int = 200_000
     # files a stream-engine campaign build_cellpy_file reads at the same time (#1321).
     build_read_workers: int = 1
+    date_time_format: str = "%Y-%m-%d %H:%M:%S:%f"
 
 
 @dataclass
@@ -365,6 +366,9 @@ _Arbin = {
     "detect_subprocess_need": False,
     "sub_process_path": None,
     "office_version": "64bit",
+    "odbc": "pyodbc",
+    "search_for_odbc_driver": True,
+    "sort_if_subprocess": True,
     "SQL_server": r"localhost\SQLEXPRESS",
     "SQL_UID": "sa",
     "SQL_PWD": "ChangeMe123",
@@ -376,7 +380,7 @@ Arbin = AttrDict(_Arbin)
 _Maccor = {"default_model": "one"}
 Maccor = AttrDict(_Maccor)
 
-_Neware = {"default_model": "one"}
+_Neware = {"default_model": "one", "use_local_fastnda": True}
 Neware = AttrDict(_Neware)
 
 _Batmo = {"default_model": "bdf"}
@@ -389,6 +393,16 @@ Batmo = AttrDict(_Batmo)
 _github_repo_parent = "jepegit"
 _github_repo = "cellpy"
 
+# The loader settings below moved to cellpy.config in 2.3 (#1329). Loaders read
+# the config fields; a changed value here is still honoured (with a
+# DeprecationWarning) while the config field is left at its default, until 2.5:
+#   _use_local_fastnda      -> config.instruments.Neware.use_local_fastnda
+#   _odbc                   -> config.instruments.Arbin.odbc
+#   _search_for_odbc_driver -> config.instruments.Arbin.search_for_odbc_driver
+#   _sub_process_path       -> config.instruments.Arbin.sub_process_path
+#   _sort_if_subprocess     -> config.instruments.Arbin.sort_if_subprocess
+#   _date_time_format       -> config.reader.date_time_format
+#   _allow_multi_test_file  -> (no loader reads it)
 _use_local_fastnda = True
 
 _db_cols_unit = DbColsUnitClass()

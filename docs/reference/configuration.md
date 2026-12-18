@@ -80,6 +80,7 @@ Settings for reading data.
 | `auto_chunk_mib` | `float | None` | `256.0` |
 | `auto_chunk_rows` | `int` | `200000` |
 | `build_read_workers` | `int` | `1` |
+| `date_time_format` | `str` | `%Y-%m-%d %H:%M:%S:%f` |
 
 
 ## db
