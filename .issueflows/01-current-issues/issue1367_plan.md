@@ -1,0 +1,71 @@
+# Issue #1367: Stage 6 P2, port tier-1 loaders — plan
+
+Status: in progress (2026-12-18). P1 is merged (#1364, #1377, #1378).
+
+## What "ported" means
+
+A ported loader module exposes `LOADER`, a plain class with the contract's
+`name` / `instrument` / `supported_suffixes`, `can_load()` and `load()` →
+tuple of `LoaderResult`. It does not subclass `BaseLoader`. It may keep
+`parse()` / `declarations()` (streaming, `append_raw` and the conformance
+tests use them) and the optional protocols (`load_since`,
+`chunked_reader`). Two framework-facing class attributes are allowed beside
+the contract, because the step table needs them before any file is read:
+`raw_limits` (resolution limits) and `raw_units`.
+
+## Framework part (first PR)
+
+`CellpyCell` still talks to "a loader" through the legacy surface
+(`loader_executor`, `get_raw_limits`, `get_raw_units`, `instrument_name`,
+`parse`, `declarations`). A small `ContractLoaderBinding`
+(`instruments/binding.py`) gives a ported class that surface:
+
+- `InstrumentFactory.create()` returns a binding when the module defines
+  `LOADER`, else the legacy `DataLoader` as now.
+- `binding.read(source, **kwargs)` resolves a remote `OtherPath` to a local
+  copy (a local file is read in place), calls `load()`, and builds the
+  `Data` shell from the result: `FileID`, `loaded_from`,
+  `raw_data_files_length`, meta boxes from `test_meta` / `cell_meta`. No
+  vendor summary table.
+- `from_raw` (`_from_raw_native`) uses `binding.read` for a binding and
+  `read_legacy` otherwise. `binding.loader_executor` returns the same shell,
+  so `append_raw` / `update` keep working.
+- `registry.find_loader(instrument=…)` returns `LOADER` for a ported module,
+  the face otherwise. The module leaves `legacy_adapter.BUILTIN_LOADERS`.
+
+The binding is temporary: it goes when `CellpyCell` calls the contract
+directly (with P4b, 2.6).
+
+## Findings that need a rule
+
+1. **Multi-test files.** `testdata/data/20200624_test001_cc_01.h5` holds
+   three Arbin tests (`Test_ID` 1, 2, 3). Today they are concatenated into one
+   test with `datapoint_num` and `test_time` restarting (this is why the face
+   fails the conformance kit). The contract says one `LoaderResult` per test.
+   **Proposed:** the port returns one result per test, and `from_raw` folds
+   several results from one file like continuation files (offset data
+   points, cycles, test time; one `test_id`). That keeps one cell per file
+   and fixes the restarts. Alternative: keep them as separate tests
+   (`test_id` 0, 1, 2, like `merge(mode="campaign")`).
+2. **Vendor summary tables** (Arbin stat tables) are not carried by the
+   contract. `make_summary` already ignores them unless
+   `use_cellpy_stat_file` is set, and that path warns "not properly supported
+   anymore". **Proposed:** ported loaders drop them.
+3. **File-known cell values** (the h5 `info_df` holds `SpecificMASS`,
+   `SpecificCapacity`) go in `LoaderResult.cell_meta`; the framework applies
+   them as the legacy loader did, and explicit `mass=` / `nom_cap=` still win.
+
+## Order
+
+1. Framework + `arbin_sql_h5` (smallest; has a golden; fixes its xfail).
+2. `arbin_sql_csv`, `arbin_sql_xlsx` (same shape as h5; no fixtures here —
+   check whether goldens exist first).
+3. `maccor_txt` and `neware_txt`: they sit on `TxtLoader`, so the
+   config-driven text reader moves out of `base.py` into a helper module
+   first (also needed by P3's `batmo_bdf`, `local_instrument`, `custom`).
+   Fold `maccor_txt_native` in.
+4. `arbin_res`, `arbin_sql`, `arbin_sql_7` last (ODBC / SQL Server; only
+   `arbin_res` can be tested here, with mdbtools).
+
+Oracle for every port: the loader goldens (raw frame and meta), port parity
+and the conformance kit, unchanged except where rule 1 changes the frame.
