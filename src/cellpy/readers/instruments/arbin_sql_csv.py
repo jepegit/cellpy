@@ -4,7 +4,6 @@ import cellpy.config as config
 import pandas as pd
 from dateutil.parser import parse
 
-from cellpy import prms
 from cellpy.parameters.internal_settings import HeaderDict, get_headers_normal
 from cellpy.readers.data_structures import Data, FileID
 from cellpy.readers.instruments.base import BaseLoader
@@ -12,7 +11,7 @@ from cellpy.readers.instruments.base import BaseLoader
 headers_normal = get_headers_normal()
 
 DEBUG_MODE = config.reader.diagnostics  # not used
-ALLOW_MULTI_TEST_FILE = prms._allow_multi_test_file  # not used
+ALLOW_MULTI_TEST_FILE = False  # not used
 
 # Not used yet - only supporting loading raw data (normal)
 FILE_NAME_POST_LABEL = {
@@ -327,7 +326,7 @@ def _check_seamless_files():
 
     import matplotlib.pyplot as plt
 
-    from cellpy import cellreader, prms
+    from cellpy import cellreader
 
     datadir = pathlib.Path(
         r"\\ad.ife.no\dfs\Org\MPT-BAT-LAB\Processed\Experiments\seamless\Raw data_excel"

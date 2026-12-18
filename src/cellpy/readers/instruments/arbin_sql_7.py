@@ -10,7 +10,6 @@ import urllib
 import pandas as pd
 from dateutil.parser import parse
 
-from cellpy import prms
 from cellpy.parameters.internal_settings import HeaderDict, get_headers_normal
 from cellpy.readers.data_structures import (
     Data,
@@ -25,9 +24,7 @@ logger = logging.getLogger(__name__)
 # TODO: @muhammad - make routine for "setting up the SQL Server" so that it is accessible and document it
 
 DEBUG_MODE = config.reader.diagnostics  # not used
-ALLOW_MULTI_TEST_FILE = prms._allow_multi_test_file  # not used
-ODBC = prms._odbc
-SEARCH_FOR_ODBC_DRIVERS = prms._search_for_odbc_driver  # not used
+ALLOW_MULTI_TEST_FILE = False  # not used
 
 # Names of the tables in the SQL Server db that is used by cellpy
 

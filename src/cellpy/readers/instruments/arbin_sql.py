@@ -8,11 +8,11 @@ import pandas as pd
 import pyodbc
 from dateutil.parser import parse
 
-from cellpy import prms
 from cellpy.parameters.internal_settings import HeaderDict, get_headers_normal
 from cellpy.readers.data_structures import (
     Data,
 )
+from cellpy.readers.instruments import _settings
 from cellpy.readers.instruments.base import BaseLoader
 from cellpy.readers.instruments.arbin_sql_config import arbin_sql_value
 
@@ -23,10 +23,7 @@ logger = logging.getLogger(__name__)
 # TODO: @muhammad - make routine for "setting up the SQL Server" so that it is accessible and document it
 
 DEBUG_MODE = config.reader.diagnostics  # not used
-ALLOW_MULTI_TEST_FILE = prms._allow_multi_test_file  # not used
-ODBC = prms._odbc
-SEARCH_FOR_ODBC_DRIVERS = prms._search_for_odbc_driver  # not used
-DATE_TIME_FORMAT = prms._date_time_format
+ALLOW_MULTI_TEST_FILE = False  # not used
 
 # Names of the tables in the SQL Server db that is used by cellpy
 
@@ -109,7 +106,7 @@ def from_arbin_to_datetime(n):
     date_time_component = n[:-7]
     temp = f"{date_time_component}.{ms_component}"
     datetime_object = datetime.datetime.fromtimestamp(float(temp))
-    time_in_str = datetime_object.strftime(DATE_TIME_FORMAT)
+    time_in_str = datetime_object.strftime(_settings.date_time_format())
     return time_in_str
 
 
@@ -415,7 +412,7 @@ class DataLoader(BaseLoader):
                 # data.raw[test_time_txt] = pd.to_timedelta(data.raw[test_time_txt])  # cellpy is not ready for this
                 # data.raw[step_time_txt] = pd.to_timedelta(data.raw[step_time_txt])  # cellpy is not ready for this
                 data.raw[date_time_txt] = pd.to_datetime(
-                    data.raw[date_time_txt], format=DATE_TIME_FORMAT
+                    data.raw[date_time_txt], format=_settings.date_time_format()
                 )
             except ValueError:
                 logger.debug("could not convert to datetime format")

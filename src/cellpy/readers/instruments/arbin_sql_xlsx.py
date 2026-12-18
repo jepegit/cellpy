@@ -9,7 +9,6 @@ import warnings
 import pandas as pd
 from dateutil.parser import parse
 
-from cellpy import prms
 from cellpy.exceptions import WrongFileVersion
 from cellpy.parameters.internal_settings import HeaderDict, get_headers_normal
 from cellpy.readers.data_structures import Data, FileID
@@ -20,7 +19,7 @@ logger = logging.getLogger(__name__)
 headers_normal = get_headers_normal()
 
 DEBUG_MODE = config.reader.diagnostics  # not used
-ALLOW_MULTI_TEST_FILE = prms._allow_multi_test_file  # not used
+ALLOW_MULTI_TEST_FILE = False  # not used
 
 SHEET_NAME_KEYWORD = "Channel"
 

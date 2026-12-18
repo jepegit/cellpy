@@ -42,7 +42,6 @@ import numpy as np
 import pandas as pd
 import sqlalchemy as sa
 
-from cellpy import prms
 from cellpy.exceptions import (
     LoaderError,
     NoDataFound,
@@ -57,6 +56,7 @@ from cellpy.readers.data_structures import (
     humanize_bytes,
     xldate_as_datetime,
 )
+from cellpy.readers.instruments import _settings
 from cellpy.readers.instruments.base import MINIMUM_SELECTION, BaseLoader
 
 logger = logging.getLogger(__name__)
@@ -66,13 +66,6 @@ logger = logging.getLogger(__name__)
 DEBUG_MODE = config.reader.diagnostics
 ALLOW_MULTI_TEST_FILE = False
 USE_SQLALCHEMY_ACCESS_ENGINE = True
-
-# Select odbc module
-ODBC = prms._odbc
-SEARCH_FOR_ODBC_DRIVERS = prms._search_for_odbc_driver
-
-_use_subprocess = config.instruments.Arbin.use_subprocess
-_detect_subprocess_need = config.instruments.Arbin.detect_subprocess_need
 
 _is_posix = False
 _is_macos = False
@@ -84,33 +77,64 @@ if current_platform == "Darwin":
 
 if DEBUG_MODE:
     logger.debug("DEBUG_MODE")
-    logger.debug(f"ODBC: {ODBC}")
-    logger.debug(f"SEARCH_FOR_ODBC_DRIVERS: {SEARCH_FOR_ODBC_DRIVERS}")
-    logger.debug(f"use_subprocess: {_use_subprocess}")
-    logger.debug(f"detect_subprocess_need: {_detect_subprocess_need}")
     logger.debug(f"current_platform: {current_platform}")
 
-if _detect_subprocess_need:
-    logger.debug("detect_subprocess_need is True: checking versions")
-    python_version, os_version = platform.architecture()
-    if python_version == "64bit" and config.instruments.Arbin.office_version == "32bit":
-        logger.debug("python 64bit and office 32bit -> setting use_subprocess to True")
-        _use_subprocess = True
-
-if _use_subprocess and not _is_posix:
-    # The Windows users most likely have a strange custom path to mdbtools etc.
-    logger.debug(
-        "using subprocess (most likely mdbtools) on non-posix (most likely windows)"
-    )
-    if not config.instruments.Arbin.sub_process_path:
-        _sub_process_path = str(prms._sub_process_path)
-    else:
-        _sub_process_path = str(config.instruments.Arbin.sub_process_path)
-
-if _is_posix:
-    _sub_process_path = "mdb-export"
-
 _MDB_EXPORT_COMMAND = "mdb-export"
+
+
+# The ODBC / subprocess settings are read from ``config.instruments.Arbin`` when
+# a file is loaded, not when this module is imported, so ``config.override``
+# and changes made after import apply (#1329).
+
+
+def _use_subprocess() -> bool:
+    """Use mdb-export (subprocess) on Windows instead of ODBC.
+
+    ``config.instruments.Arbin.use_subprocess``; with ``detect_subprocess_need``
+    on, also True for 64-bit Python with ``office_version == "32bit"``.
+    """
+    arbin = config.instruments.Arbin
+    use_subprocess = arbin.use_subprocess
+    if arbin.detect_subprocess_need:
+        python_version, _os_version = platform.architecture()
+        if python_version == "64bit" and arbin.office_version == "32bit":
+            logger.debug("python 64bit and office 32bit -> setting use_subprocess to True")
+            use_subprocess = True
+    return use_subprocess
+
+
+def _sub_process_path() -> str:
+    """mdb-export command: ``mdb-export`` on posix, else the configured / bundled path."""
+    if _is_posix:
+        return _MDB_EXPORT_COMMAND
+    # The Windows users most likely have a strange custom path to mdbtools etc.
+    return _settings.arbin_sub_process_path()
+
+
+_DBLOADERS: dict = {}
+
+
+def _get_dbloader():
+    """Import the ODBC module named by ``config.instruments.Arbin.odbc`` (cached)."""
+    odbc = _settings.arbin_odbc()
+    if odbc not in _DBLOADERS:
+        module = None
+        if odbc == "pyodbc":
+            try:
+                import pyodbc as module
+            except ImportError:
+                warnings.warn("COULD NOT LOAD DBLOADER!", ImportWarning)
+                module = None
+        elif odbc == "pypyodbc":
+            try:
+                import pypyodbc as module
+            except ImportError:
+                warnings.warn("COULD NOT LOAD DBLOADER!", ImportWarning)
+                module = None
+        if DEBUG_MODE:
+            logger.debug(f"dbloader: {module}")
+        _DBLOADERS[odbc] = module
+    return _DBLOADERS[odbc]
 
 
 def mdb_export_unavailable_reason(sub_process_path: str | None = None) -> str | None:
@@ -122,7 +146,7 @@ def mdb_export_unavailable_reason(sub_process_path: str | None = None) -> str | 
     if sub_process_path is None:
         if not _is_posix:
             return None
-        path = _sub_process_path
+        path = _sub_process_path()
     else:
         path = sub_process_path
     if str(path) != _MDB_EXPORT_COMMAND:
@@ -142,28 +166,6 @@ def require_mdb_export(sub_process_path: str | None = None) -> None:
         return
     raise OptionalDependencyError(reason)
 
-
-try:
-    driver_dll = config.instruments.Arbin.odbc_driver
-except AttributeError:
-    driver_dll = None
-
-if ODBC == "pyodbc":
-    try:
-        import pyodbc as dbloader
-    except ImportError:
-        warnings.warn("COULD NOT LOAD DBLOADER!", ImportWarning)
-        dbloader = None
-
-elif ODBC == "pypyodbc":
-    try:
-        import pypyodbc as dbloader
-    except ImportError:
-        warnings.warn("COULD NOT LOAD DBLOADER!", ImportWarning)
-        dbloader = None
-
-if DEBUG_MODE:
-    logger.debug(f"dbloader: {dbloader}")
 
 
 # Names of the tables in the .res db that is used by cellpy
@@ -377,15 +379,18 @@ class DataLoader(BaseLoader):
     def _get_res_connector(self, temp_filename):
         """Returns a connection to the .res-file"""
 
+        dbloader = _get_dbloader()
+        search_for_odbc_drivers = _settings.arbin_search_for_odbc_driver()
+        driver_dll = getattr(config.instruments.Arbin, "odbc_driver", None)
         if dbloader is None:
-            txt = f"{ODBC=}\n"
-            txt += f"{SEARCH_FOR_ODBC_DRIVERS=}\n"
-            txt += f"use_subprocess: {_use_subprocess}"
-            txt += f"{_detect_subprocess_need=}\n"
+            txt = f"odbc={_settings.arbin_odbc()!r}\n"
+            txt += f"{search_for_odbc_drivers=}\n"
+            txt += f"use_subprocess: {_use_subprocess()}\n"
+            txt += f"detect_subprocess_need={config.instruments.Arbin.detect_subprocess_need}\n"
             txt += f"{current_platform=}\n"
             raise ValueError(f"Something went seriously wrong.dbloader is None.\n{txt}")
 
-        if SEARCH_FOR_ODBC_DRIVERS:
+        if search_for_odbc_drivers:
             logger.debug("Searching for odbc drivers")
             try:
                 drivers = [
@@ -880,7 +885,7 @@ class DataLoader(BaseLoader):
         self.name = source
         self.copy_to_temporary()
 
-        use_mdbtools = _use_subprocess or _is_posix
+        use_mdbtools = _use_subprocess() or _is_posix
         if use_mdbtools:
             data = self._loader_posix(
                 self.name,
@@ -1055,7 +1060,7 @@ class DataLoader(BaseLoader):
                 self.logger.debug(f"could not get file size: {e}")
 
             use_mdbtools = False
-            if _use_subprocess:
+            if _use_subprocess():
                 use_mdbtools = True
             if _is_posix:
                 use_mdbtools = True
@@ -1133,7 +1138,8 @@ class DataLoader(BaseLoader):
     ):
         import subprocess
 
-        require_mdb_export(_sub_process_path)
+        sub_process_path = _sub_process_path()
+        require_mdb_export(sub_process_path)
         # creating tmp-filenames
         temp_csv_filename_global = os.path.join(temp_dir, "global_tmp.csv")
         temp_csv_filename_normal = os.path.join(temp_dir, "normal_tmp.csv")
@@ -1153,13 +1159,13 @@ class DataLoader(BaseLoader):
             with open(tmp_file, "w") as f:
                 try:
                     subprocess.call(
-                        [_sub_process_path, temp_filename, table_name], stdout=f
+                        [sub_process_path, temp_filename, table_name], stdout=f
                     )
                     logger.debug(f"ran mdb-export {str(f)} {table_name}")
                 except FileNotFoundError:
-                    require_mdb_export(_sub_process_path)
+                    require_mdb_export(sub_process_path)
                     logger.critical(
-                        f"Could not run {_sub_process_path} on {temp_filename}"
+                        f"Could not run {sub_process_path} on {temp_filename}"
                     )
                     raise
         return (
@@ -1207,7 +1213,7 @@ class DataLoader(BaseLoader):
                 )
             ]
         # sort on data point
-        if prms._sort_if_subprocess:
+        if _settings.arbin_sort_if_subprocess():
             normal_df = normal_df.sort_values(self.arbin_headers_normal.data_point_txt)
 
         if bad_steps is not None:

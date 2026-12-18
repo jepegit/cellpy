@@ -7,17 +7,16 @@ import pathlib
 
 import pandas as pd
 
-from cellpy import prms
 from cellpy.parameters.internal_settings import HeaderDict, get_headers_normal
 from cellpy.readers.data_structures import Data
+from cellpy.readers.instruments import _settings
 from cellpy.readers.instruments.base import BaseLoader
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
 DEBUG_MODE = config.reader.diagnostics  # not used
-ALLOW_MULTI_TEST_FILE = prms._allow_multi_test_file  # not used
-DATE_TIME_FORMAT = prms._date_time_format  # not used
+ALLOW_MULTI_TEST_FILE = False  # not used
 
 normal_headers_renaming_dict = {
     "test_id_txt": "Test_ID",
@@ -47,7 +46,7 @@ def from_arbin_to_datetime(n):
     date_time_component = n[:-7]
     temp = f"{date_time_component}.{ms_component}"
     datetime_object = datetime.datetime.fromtimestamp(float(temp))
-    time_in_str = datetime_object.strftime(DATE_TIME_FORMAT)
+    time_in_str = datetime_object.strftime(_settings.date_time_format())
     return time_in_str
 
 
@@ -282,7 +281,7 @@ class DataLoader(BaseLoader):
                 # data.raw[test_time_txt] = pd.to_timedelta(data.raw[test_time_txt])  # cellpy is not ready for this
                 # data.raw[step_time_txt] = pd.to_timedelta(data.raw[step_time_txt])  # cellpy is not ready for this
                 data.raw[date_time_txt] = pd.to_datetime(
-                    data.raw[date_time_txt], format=DATE_TIME_FORMAT
+                    data.raw[date_time_txt], format=_settings.date_time_format()
                 )
             except ValueError:
                 logger.debug("could not convert to datetime format")
@@ -320,7 +319,7 @@ class DataLoader(BaseLoader):
             # The column is still Arbin ticks; convert the one value we keep
             # instead of the whole column (same result, O(1) instead of O(n)).
             start = pd.to_datetime(
-                from_arbin_to_datetime(start), format=DATE_TIME_FORMAT
+                from_arbin_to_datetime(start), format=_settings.date_time_format()
             )
         # TODO: convert to datetime:
         data.start_datetime = start

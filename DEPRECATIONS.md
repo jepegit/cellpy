@@ -18,6 +18,12 @@ uv run python -m cellpy._deprecation
 | `MultiCycleOcvFit.data` | `MultiCycleOcvFit.cell` | 2.1 | 2.2 |
 | `MultiCycleOcvFit.set_data` | `MultiCycleOcvFit.set_cell` | 2.1 | 2.2 |
 | `cellpy.collect.IcaOptions` | `cellpy.ica.IcaOptions plus cycles= / transforms=` | 2.1 | 2.3 |
+| `cellpy.parameters.prms._date_time_format` | `config.reader.date_time_format` | 2.3 | 2.5 |
+| `cellpy.parameters.prms._odbc` | `config.instruments.Arbin.odbc` | 2.3 | 2.5 |
+| `cellpy.parameters.prms._search_for_odbc_driver` | `config.instruments.Arbin.search_for_odbc_driver` | 2.3 | 2.5 |
+| `cellpy.parameters.prms._sort_if_subprocess` | `config.instruments.Arbin.sort_if_subprocess` | 2.3 | 2.5 |
+| `cellpy.parameters.prms._sub_process_path` | `config.instruments.Arbin.sub_process_path` | 2.3 | 2.5 |
+| `cellpy.parameters.prms._use_local_fastnda` | `config.instruments.Neware.use_local_fastnda` | 2.3 | 2.5 |
 | `cellpy.plotting.batch_summary.plot_cycle_life_summary_matplotlib` | `cellpy.plotting.batch_summary_plot` | 2.0 | 2.4 |
 | `cellpy.utils.batch.from_journal` | `cellpy.batch.from_journal(...).link()` | 2.2 | 2.4 |
 | `cellpy.utils.batch.from_journal2` | `cellpy.batch.from_journal` | 2.2 | 2.4 |

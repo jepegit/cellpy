@@ -41,7 +41,6 @@ import cellpy.config as config
 
 import pandas as pd
 
-from cellpy import prms
 from cellpy import exceptions
 from cellpy.parameters.internal_settings import (
     HeaderDict,
