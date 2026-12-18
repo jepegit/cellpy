@@ -161,10 +161,6 @@ Build, rebuild and read the derived tables. See [Understand the step table](../g
     options:
       heading_level: 3
 
-::: cellpy.readers.cellreader.CellpyCell.get_summary
-    options:
-      heading_level: 3
-
 ::: cellpy.readers.cellreader.CellpyCell.add_to_summary
     options:
       heading_level: 3

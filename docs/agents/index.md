@@ -418,7 +418,7 @@ Human tutorial path: [Cheat sheet](../getting_started/basic_usage.md),
 `checkup_readings` returns the last cycle at a rate. A reference
 performance test is the lifetime series of those checkups. Rates are
 absolute C. The recipe is an argument; `fetch_meta` does not load it.
-`get_summary` stays deprecated.
+`get_summary` was removed in 2.4 (use `c.data.summary`).
 
 ```python
 from cellpy.utils.rpt import find_slow_cycles, plot_rpt, rpt_values

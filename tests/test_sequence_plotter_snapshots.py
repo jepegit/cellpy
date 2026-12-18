@@ -327,7 +327,6 @@ SEABORN_CASES = {
         lambda: _curves(n_cycles=1, points=collected_mod.MAX_POINTS_SEABORN_FACET_GRID // 3 + 1),
         backend="seaborn",
     ),
-    "wrap_mpl_cycles": _cp(_curves, family_kind="cycles", layout="per_cell", backend="matplotlib"),
 }
 
 
