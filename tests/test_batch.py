@@ -11,8 +11,7 @@ import pandas
 import pytest
 
 from cellpy import config, log
-from cellpy.utils import batch as batch
-from cellpy.utils import helpers
+from cellpy import batch as batch
 from cellpy.batch import _dbengine
 from cellpy.parameters.internal_settings import get_headers_journal
 
@@ -64,9 +63,7 @@ def batch_instance(clean_dir, parameters, config_guard):
 
 @pytest.fixture
 def populated_batch(batch_instance):
-    b = batch_instance.init(
-        "test", "ProjectOfRun", default_log_level="DEBUG", batch_col="b01", testing=True
-    )
+    b = batch_instance.Batch.from_db("test", "ProjectOfRun", batch_col="b01")
 
     b.create_journal()
     b.paginate()
@@ -75,9 +72,7 @@ def populated_batch(batch_instance):
 
 
 def test_reading_db(batch_instance):
-    b = batch_instance.init(
-        "test", "ProjectOfRun", default_log_level="DEBUG", batch_col="b01", testing=True
-    )
+    b = batch_instance.Batch.from_db("test", "ProjectOfRun", batch_col="b01")
 
     b.create_journal()
 
@@ -501,9 +496,7 @@ def test_reading_cell_specs(batch_instance):
 
     from cellpy.batch import resolve_specs
 
-    b = batch_instance.init(
-        "test", "ProjectOfRun", default_log_level="DEBUG", batch_col="b02", testing=True
-    )
+    b = batch_instance.Batch.from_db("test", "ProjectOfRun", batch_col="b02")
     b.create_journal()
     # batch v3: the argument column is resolved into CellSpec.overrides
     specs = resolve_specs(b.journal)
@@ -665,8 +658,7 @@ def test_load_save_journal_roundtrip_excel(parameters, clean_dir, batch_instance
 
 # --- batch v3 end-to-end (via the new cellpy.batch facade) ---------------
 # The Batch surface itself is pinned in tests/test_batch_v3_facade.py; here we
-# exercise the full journal -> load -> update -> summaries flow through the
-# legacy cellpy.utils.batch entry points (now shims over cellpy.batch).
+# exercise the full journal -> load -> update -> summaries flow.
 
 
 def test_populated_batch_end_to_end_values(populated_batch, parameters):
@@ -743,55 +735,12 @@ def test_cycling_summary_plotter(populated_batch):
     populated_batch.plot()
 
 
-@pytest.mark.xfail(
-    reason="helpers.concatenate_summaries (rate/group collection) migrates onto "
-    "the polars aggregate/collectors in Epic C/B (#706); superseded by "
-    "cellpy.batch.combine_summaries",
-    strict=False,
-)
-def test_concatinator(populated_batch):
-    cellnames = populated_batch.cell_names
-    c = populated_batch.experiment.data[cellnames[0]]
-    cf = helpers.concatenate_summaries(
-        populated_batch, columns=["charge_capacity"], rate=0.04, group_it=True
-    )
-    print(cf.head(5))
-
-
-@pytest.mark.xfail(
-    reason="helpers.concatenate_summaries/yank_outliers migrate onto polars in "
-    "Epic C (#706)",
-    strict=False,
-)
-def test_concatinator_yanked(populated_batch):
-    removed = helpers.yank_outliers(
-        populated_batch, remove_indexes=[3, 4, 5], keep_old=False
-    )
-    print(removed)
-    c1 = populated_batch.experiment.data[populated_batch.cell_names[0]]
-    print(c1.data.summary.head(10))
-    cf1 = helpers.concatenate_summaries(
-        populated_batch, columns=["charge_capacity"], rate=0.04, group_it=True
-    )
-    cf2 = helpers.concatenate_summaries(
-        populated_batch,
-        columns=["charge_capacity"],
-        rate=0.04,
-        group_it=True,
-        inverted=True,
-    )
-    print(cf1.head())
-    print(cf2.head())
-
-
 def test_report(populated_batch):
     print(populated_batch.report)
 
 
 def test_batch_update(parameters, batch_instance):
-    b = batch_instance.init(
-        "test", "ProjectOfRun", default_log_level="DEBUG", batch_col="b01", testing=True
-    )
+    b = batch_instance.Batch.from_db("test", "ProjectOfRun", batch_col="b01")
     b.create_journal()
     b.paginate()
     b.update(testing=True)
@@ -888,7 +837,7 @@ def test_batch_plot_docstring_lists_kwargs():
     from cellpy.plotting.batch_summary import (
         batch_summary_plot,
         generate_summary_frame_for_plotting,
-        plot_cycle_life_summary_matplotlib,
+        _plot_cycle_life_summary_matplotlib,
         plot_cycle_life_summary_plotly,
     )
 
@@ -896,7 +845,7 @@ def test_batch_plot_docstring_lists_kwargs():
     _doc_mentions(batch_summary_plot, _BATCH_PLOT_PUBLIC_KWARGS)
     _doc_mentions(plot_cycle_life_summary_plotly, _BATCH_PLOT_PLOTLY_KWARGS)
     _doc_mentions(generate_summary_frame_for_plotting, _BATCH_PLOT_FRAME_KWARGS)
-    _doc_mentions(plot_cycle_life_summary_matplotlib, _BATCH_PLOT_MPL_PARAMS)
+    _doc_mentions(_plot_cycle_life_summary_matplotlib, _BATCH_PLOT_MPL_PARAMS)
 
 
 BATCH_SNAPSHOT_PATH = (
@@ -937,12 +886,6 @@ def test_batch_figure_structure_matches_snapshot(populated_batch):
         assert got["backend"] == want["backend"], name
         assert got.get("n_traces") == want.get("n_traces"), name
         assert got.get("n_axes") == want.get("n_axes"), name
-
-
-# def test_iterate_folder(batch_instance):
-# # Since the batch-files contains full paths I need to figure out how to make a custom json-file for the test.
-#     folder_name = config.paths.batchfiledir
-#     batch.iterate_batches(folder_name, default_log_level="CRITICAL")
 
 
 @pytest.mark.essential

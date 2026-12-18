@@ -223,7 +223,7 @@ def batch_summary_plot(
     except KeyError:
         logger.info("could not parse the summaries for matplotlib batch plot")
         return None
-    return plot_cycle_life_summary_matplotlib(
+    return _plot_cycle_life_summary_matplotlib(
         experiment.journal.pages,
         summaries,
         width,
@@ -729,7 +729,7 @@ def plot_cycle_life_summary_plotly(summaries: pd.DataFrame, **kwargs):
     return canvas
 
 
-def plot_cycle_life_summary_matplotlib(
+def _plot_cycle_life_summary_matplotlib(
     info,
     summaries,
     width=900,
@@ -738,7 +738,7 @@ def plot_cycle_life_summary_matplotlib(
     legend_option="all",
     **kwargs,
 ):
-    """Draw the deprecated matplotlib cycle-life summary.
+    """Draw the matplotlib cycle-life summary (``batch_summary_plot(backend="matplotlib")``).
 
     Always plots charge capacity, discharge capacity, and coulombic
     efficiency. ``rate`` and the other plotly-only keywords are ignored.
@@ -766,14 +766,7 @@ def plot_cycle_life_summary_matplotlib(
 
     Returns:
         A matplotlib ``Figure``.
-
-    Warns:
-        DeprecationWarning: This renderer is no longer maintained.
     """
-    warnings.warn(
-        "This utility function is not maintained anymore",
-        category=DeprecationWarning,
-    )
 
     logger.debug("   * stacking and plotting")
     logger.debug(f"      backend: {config.batch.backend}")

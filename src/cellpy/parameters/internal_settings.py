@@ -2,7 +2,6 @@
 import cellpy.config as config
 
 import logging
-import warnings
 from collections import UserDict
 from dataclasses import dataclass, field, fields, asdict
 from typing import List, Optional
@@ -512,24 +511,6 @@ class HeadersSummary(BaseHeaders):
     charge_c_rate: str = "charge_c_rate"
     discharge_c_rate: str = "discharge_c_rate"
     pre_aux: str = "aux_"
-
-    @property
-    def areal_charge_capacity(self) -> str:
-        warnings.warn(
-            "using old-type look-up (areal_charge_capacity) -> will be deprecated soon",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return f"{self.charge_capacity}_areal"
-
-    @property
-    def areal_discharge_capacity(self) -> str:
-        warnings.warn(
-            "using old-type look-up (areal_discharge_capacity) -> will be deprecated soon",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return f"{self.discharge_capacity}_areal"
 
     @property
     def specific_columns(self) -> List[str]:

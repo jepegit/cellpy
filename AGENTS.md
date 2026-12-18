@@ -257,7 +257,7 @@ Quick facts:
   `c.get_cycle_summary(rpt="c20_25c")` (member rows, `rpt_block`),
   `rpt_values(c, "c20_25c")` (one row per checkup),
   `plot_rpt(c, "c20_25c")` (capacity vs cycle, blocks marked;
-  `cellpy[plotting-mpl]`). `get_summary` stays deprecated.
+  `cellpy[plotting-mpl]`). `get_summary` was removed in 2.4 (use `c.data.summary`).
 - Example data: `from cellpy.utils import example_data` → `example_data.raw_file()`.
 - ICA/DVA: `from cellpy import ica` then `ica.dqdv(c)` / `ica.dvdq(c)`.
   Recipe: `opts = ica.IcaOptions(...)` then `options=opts` (or one-off kwargs).

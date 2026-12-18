@@ -21,10 +21,9 @@ guide maps each removed surface to its replacement. What still warns (now with a
 | Batch package | `cellpy.utils.batch_tools.*` | `cellpy.batch` / `cellpy.collect` |
 | Config | `prms.Paths` / `prms.Reader` / … global-mutation shim | `cellpy.config` (or `cellpy.config.override(...)`) |
 
-`cellpy.utils.batch` and `cellpy.utils.collectors` remain as thin re-export
-shims, so the top-level import paths keep working for now. Both are
-deprecated: `cellpy.utils.batch` is removed in 2.4, `cellpy.utils.collectors`
-(and `cellpy.utils.ica`) in 2.5.
+`cellpy.utils.batch` and `cellpy.utils.collectors` stayed as thin re-export
+shims for a while. Both are deprecated: `cellpy.utils.batch` was removed in
+2.4, `cellpy.utils.collectors` (and `cellpy.utils.ica`) go in 2.5.
 
 ## Column headers: `c.headers_*` → `c.schema.*`
 
@@ -117,14 +116,15 @@ fig = summary_plot(c, backend="plotly")      # or backend="matplotlib"
 
 The `cellpy.utils.batch_tools` "farm/barn" machinery is **removed**. The batch
 subsystem now lives in `cellpy.batch`, and the collectors in `cellpy.collect`.
-`cellpy.utils.batch` and `cellpy.utils.collectors` stay as thin re-exports
-(deprecated; removed in 2.4 and 2.5).
+`cellpy.utils.batch` and `cellpy.utils.collectors` stayed as thin re-exports
+(deprecated; `cellpy.utils.batch` was removed in 2.4, `cellpy.utils.collectors`
+goes in 2.5).
 
 ### Symbol map
 
 | 2.0 (`utils/batch_tools`) | 2.1 |
 |---|---|
-| `utils.batch.init(...)` | `cellpy.batch.load(...)` (or `cellpy.utils.batch.init`, shim) |
+| `utils.batch.init(...)` | `cellpy.batch.load(...)` |
 | `batch_journals.LabJournal` + `from_db()` | `cellpy.batch.Batch.from_db(...)` |
 | `batch_journals.LabJournal().from_file(...)` | `cellpy.batch.from_journal(...)` |
 | `engines.simple_db_engine(...)` | internal — `cellpy.batch.Batch.from_db(...)` |
@@ -218,5 +218,5 @@ Only future-dated (2.2) deprecations still warn. See
 
 | Name | Replacement | Removal |
 |---|---|---|
-| `MultiCycleOcvFit.data` | `MultiCycleOcvFit.cell` | 2.2 |
-| `MultiCycleOcvFit.set_data` | `MultiCycleOcvFit.set_cell` | 2.2 |
+| `MultiCycleOcvFit.data` | `MultiCycleOcvFit.cell` | 2.2 (gone in 2.4) |
+| `MultiCycleOcvFit.set_data` | `MultiCycleOcvFit.set_cell` | 2.2 (gone in 2.4) |

@@ -2,9 +2,8 @@
 
 Plotting and the analysis helpers. Batch and collection moved to their own
 packages in 2.1 — see [Batch](batch.md) and [Collect](collect.md);
-`cellpy.utils.batch` / `cellpy.utils.collectors` are thin re-export shims of
-those; `cellpy.utils.batch` is deprecated and removed in 2.4,
-`cellpy.utils.collectors` in 2.5.
+`cellpy.utils.collectors` is a thin, deprecated re-export shim (removed in
+2.5). `cellpy.utils.batch` was removed in 2.4; use `from cellpy import batch`.
 
 ## Plotting
 

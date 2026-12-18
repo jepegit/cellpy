@@ -1163,7 +1163,7 @@ def test_deprecations(dataset):
         (None, "cellpy"),
     ],
 )
-def test_loadcell_to_get_post(parameters, cellpy_file, raw_file):
+def test_get_with_raw_and_cellpy_file_combinations(parameters, cellpy_file, raw_file):
     _raw_file = parameters.res_file_path
     _cellpy_file = parameters.cellpy_file_path
 

@@ -116,25 +116,14 @@ def _seed_known_deprecations() -> None:
     # property facades are beloved and cheap -- deliberately NOT deprecated, so
     # they are intentionally absent from this table.
 
-    # ocv_rlx: MultiCycleOcvFit.data/set_data were renamed to cell/set_cell in
-    # 2.1 (#709); the old names stay as deprecated aliases until 2.2. Seeded so
-    # the table lists them without needing to trigger the runtime warning.
-    _register(
-        "MultiCycleOcvFit.data",
-        "MultiCycleOcvFit.cell",
-        removal="2.2",
-        introduced="2.1",
-    )
-    _register(
-        "MultiCycleOcvFit.set_data",
-        "MultiCycleOcvFit.set_cell",
-        removal="2.2",
-        introduced="2.1",
-    )
+    # ocv_rlx: MultiCycleOcvFit.data/set_data (renamed to cell/set_cell in
+    # 2.1, #709) were removed in 2.4 (#1372).
 
     # collect.IcaOptions was a thinner twin of cellpy.ica.IcaOptions
     # (cycles + resolution only). collect_ica / collect_dva now take the
     # real recipe and keep cycles/transforms as collect-level kwargs.
+    # KEPT past its 2.3 removal date (#1372): cellpy-simple-gui still builds
+    # cellpy.collect.options.IcaOptions(cycles=..., voltage_resolution=...).
     _register(
         "cellpy.collect.IcaOptions",
         "cellpy.ica.IcaOptions plus cycles= / transforms=",
@@ -142,55 +131,17 @@ def _seed_known_deprecations() -> None:
         introduced="2.1",
     )
 
+    # collected_plot(backend="matplotlib") (the seaborn alias, #925) now raises;
+    # removed in 2.4 (#1372).
 
-    _register(
-        'collected_plot(backend="matplotlib")',
-        'backend="plotly"',
-        removal="2.3",
-        introduced="2.1",
-    )
-
-    # Older deprecations that warn with a plain warnings.warn(...) instead of
-    # warn_once. Registered so they show up in DEPRECATIONS.md; they had no
-    # removal release; they go in 2.4 (decided 2026-12-18).
-    for name, replacement in (
-        ("CellpyCell.loadcell", "cellpy.get"),
-        ("CellpyCell.set_mass", "CellpyCell.mass = value"),
-        ("CellpyCell.set_tot_mass", "CellpyCell.tot_mass = value"),
-        ("CellpyCell.set_nom_cap", "CellpyCell.nom_cap = value"),
-        ("CellpyCell.get_summary", "CellpyCell.data.summary"),
-        (
-            "make_summary(selector=, selector_type=, exclude_types=, exclude_steps=)",
-            "nothing (the arguments have no effect)",
-        ),
-        ("HeadersSummary.areal_charge_capacity", "the \"charge_capacity_areal\" summary column"),
-        ("HeadersSummary.areal_discharge_capacity", "the \"discharge_capacity_areal\" summary column"),
-        ("cellpy.utils.helpers.concatenate_summaries", "cellpy.collect.collect_summaries"),
-        ("cellpy.utils.helpers.load_and_save_resfile", "cellpy.get(...).save(...)"),
-        (
-            "cellpy.plotting.batch_summary.plot_cycle_life_summary_matplotlib",
-            "cellpy.plotting.batch_summary_plot",
-        ),
-    ):
-        _register(name, replacement, removal="2.4", introduced="2.0")
-
-    # The cellpy.utils.batch shim module goes in 2.4 too (decided 2026-12-18).
-    for name, replacement in (
-        ("init", "cellpy.batch.load"),
-        ("naked", "cellpy.batch.Batch(cellpy.batch.journal.Journal(name=..., project=...))"),
-        ("from_journal", "cellpy.batch.from_journal(...).link()"),
-        ("load", "cellpy.batch.load"),
-        ("init2", "cellpy.batch.load"),
-        ("from_journal2", "cellpy.batch.from_journal"),
-        ("load_journal", "cellpy.batch.from_journal"),
-        ("load_pages", "cellpy.batch.read_journal(...).pages"),
-        ("process_batch", "cellpy.batch.load(...)"),
-        (
-            "iterate_batches",
-            "a loop over cellpy.batch.load(...) (see the migration guide recipe)",
-        ),
-    ):
-        _register(f"cellpy.utils.batch.{name}", replacement, removal="2.4", introduced="2.2")
+    # Removed in 2.4 (#1372): CellpyCell.loadcell / get_summary / set_nom_cap /
+    # set_tot_mass, the make_summary selector arguments, HeadersSummary.areal_*,
+    # helpers.concatenate_summaries / load_and_save_resfile, the public
+    # plot_cycle_life_summary_matplotlib name, and the cellpy.utils.batch module.
+    #
+    # KEPT past 2.4: CellpyCell.set_mass is still used downstream (cellpy-mcp's
+    # API-index tests use its docstring), so it stays registered for now.
+    _register("CellpyCell.set_mass", "CellpyCell.mass = value", removal="2.4", introduced="2.0")
 
     # The cellpy.utils.ica and cellpy.utils.collectors re-export modules warn on
     # import and go in 2.5 (#1327).

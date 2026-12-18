@@ -112,15 +112,6 @@ def test_logger_advanced(clean_dir):
             assert handler.level == logging.DEBUG
 
 
-@pytest.mark.timeout(5.0)
-def test_load_and_save_res_file(clean_dir):
-    import os
-
-    f_in = os.path.join(fdv.raw_data_dir, fdv.res_file_name)
-    new_file = cellpy.utils.helpers.load_and_save_resfile(f_in, None, clean_dir)
-    assert os.path.isfile(new_file)
-
-
 @pytest.mark.benchmark(
     group="group-name",
     min_time=0.1,
@@ -137,9 +128,12 @@ def test_load_arbin_res_file_diagnostics(clean_dir, benchmark):
 
     config.reader.diagnostics = True
     f_in = os.path.join(fdv.raw_data_dir, fdv.res_file_name)
-    new_file = benchmark(
-        cellpy.utils.helpers.load_and_save_resfile, f_in, None, clean_dir
-    )
+    def _load_and_save(filename, outdir):
+        out = os.path.join(outdir, os.path.basename(filename).split(".")[0] + ".h5")
+        cellpy.get(filename, instrument="arbin_res").save(out)
+        return out
+
+    new_file = benchmark(_load_and_save, f_in, clean_dir)
     assert os.path.isfile(new_file)
 
 

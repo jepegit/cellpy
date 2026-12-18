@@ -1,14 +1,11 @@
-"""``collected_plot(backend="matplotlib")`` on a collected frame (#925).
+"""``collected_plot`` backends on a collected frame (#925, #1372).
 
-The collected layouts have no matplotlib engine of their own, so the flag
-aliases to the historical seaborn path. It used to raise ``TypeError`` from
-``warn_once`` before drawing anything, and the summary path raised again on the
-y-label mapper once that was fixed, so this call had never returned a figure.
+``backend="matplotlib"`` used to alias to the seaborn path with a deprecation
+warning; the alias was removed in 2.4 and now raises. ``backend="seaborn"``
+is the best-effort static path.
 """
 
 from __future__ import annotations
-
-import warnings
 
 import pandas as pd
 import pytest
@@ -33,7 +30,7 @@ def _grouped_summary_frame() -> pd.DataFrame:
 
 
 @pytest.mark.essential
-def test_collected_summary_matplotlib_backend_returns_a_figure():
+def test_collected_summary_seaborn_backend_returns_a_figure():
     pytest.importorskip("seaborn", reason="plotting extras (batch) not installed")
     import matplotlib
 
@@ -41,37 +38,18 @@ def test_collected_summary_matplotlib_backend_returns_a_figure():
 
     from cellpy.plotting.collected import collected_plot
 
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        figure = collected_plot(
-            _grouped_summary_frame(),
-            family_kind="summary",
-            backend="matplotlib",
-            height=600,
-        )
-
+    figure = collected_plot(
+        _grouped_summary_frame(),
+        family_kind="summary",
+        backend="seaborn",
+        height=600,
+    )
     assert figure is not None
-    messages = [str(w.message) for w in caught]
-    assert any('backend="matplotlib"' in message for message in messages)
 
 
 @pytest.mark.essential
-def test_the_notice_names_a_replacement():
-    """``warn_once`` takes ``(name, replacement)``, not a ready message."""
-    pytest.importorskip("seaborn", reason="plotting extras (batch) not installed")
-    import matplotlib
-
-    matplotlib.use("Agg")
-
-    from cellpy import _deprecation
+def test_collected_matplotlib_backend_was_removed():
     from cellpy.plotting.collected import collected_plot
 
-    _deprecation._WARNED_SITES.clear()
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always", DeprecationWarning)
-        collected_plot(
-            _grouped_summary_frame(), family_kind="summary", backend="matplotlib"
-        )
-
-    messages = [str(w.message) for w in caught]
-    assert any('use backend="plotly" instead' in message for message in messages)
+    with pytest.raises(ValueError, match=r'backend="matplotlib"\) was removed'):
+        collected_plot(_grouped_summary_frame(), family_kind="summary", backend="matplotlib")

@@ -1423,155 +1423,6 @@ class CellpyCell:
 
     # ----------------- File checking end --------------------
 
-    # TODO: v2.0 - remove this
-    def loadcell(
-        self,
-        raw_files,
-        cellpy_file=None,
-        mass=None,
-        summary_on_raw=True,
-        summary_on_cellpy_file=True,
-        find_ir=True,
-        find_end_voltage=True,
-        force_raw=False,
-        use_cellpy_stat_file=None,
-        cell_type=None,
-        loading=None,
-        area=None,
-        estimate_area=True,
-        selector=None,
-        **kwargs,
-    ):
-        """Loads data for given cells (soon to be deprecated).
-
-        Args:
-            raw_files (list): name of raw data files
-            cellpy_file (path): name of cellpy-file
-            mass (float or str): mass of electrode or active material in cellpy_units
-                (default mg). Pass a string with unit (e.g. "1.14 mg") to override
-                cellpy_units.
-            summary_on_raw (bool): calculate summary if loading from raw
-            summary_on_cellpy_file (bool): calculate summary if loading from cellpy-file.
-            find_ir (bool): summarize ir
-            find_end_voltage (bool): summarize end voltage
-            force_raw (bool): only use raw-files
-            use_cellpy_stat_file (bool): use stat file if creating summary
-                from raw
-            cell_type (str): set the data type (e.g. "anode"). If not, the default from
-               the config file is used.
-            loading (float or str): loading in units [mass] / [area] (cellpy_units),
-                used to calculate area if area not given.
-            area (float or str): area of active electrode in cellpy_units (default cm**2).
-                Pass a string with unit (e.g. "2.12 cm**2") to override cellpy_units.
-            estimate_area (bool): calculate area from loading if given (defaults to True).
-            selector (dict): passed to load.
-            **kwargs: passed to from_raw
-
-        Examples:
-
-            >>> srnos = my_dbreader.select_batch("testing_new_solvent")
-            >>> cell_datas = []
-            >>> for srno in srnos:
-            >>> ... my_run_name = my_dbreader.get_cell_name(srno)
-            >>> ... mass = my_dbreader.get_mass(srno)
-            >>> ... rawfiles, cellpyfiles = \
-            >>> ...     filefinder.search_for_files(my_run_name)
-            >>> ... cell_data = cellreader.CellpyCell()
-            >>> ... cell_data.loadcell(raw_files=rawfiles,
-            >>> ...                    cellpy_file=cellpyfiles)
-            >>> ... cell_data.set_mass(mass)
-            >>> ... cell_data.make_summary() # etc. etc.
-            >>> ... cell_datas.append(cell_data)
-            >>>
-
-        Warning:
-            This method will soon be deprecated. Use ``cellpy.get`` instead.
-
-        """
-        # This is a part of a dramatic API change. It will not be possible to
-        # load more than one set of datasets (i.e. one single cellpy-file or
-        # several raw-files that will be automatically merged)
-
-        # TODO @jepe Make setting or prm so that it is possible to update only new data
-        # TODO @jepe Allow passing handle to progress-bar or update a global progressbar
-
-        warnings.warn(
-            DeprecationWarning("loadcell is deprecated. Use cellpy.get instead.")
-        )
-        _module_logger.debug("Started cellpy.cellreader.loadcell ")
-
-        if cellpy_file is None:
-            similar = False
-        elif force_raw:
-            similar = False
-        else:
-            similar = self.check_file_ids(raw_files, cellpy_file)
-            _module_logger.debug("checked if the files were similar")
-        _module_logger.debug(f"similar: {similar}")
-
-        if similar:
-            _module_logger.debug(f"loading cellpy-file: {cellpy_file}")
-            self.load(cellpy_file, selector=selector)
-
-        else:
-            _module_logger.debug("cellpy file(s) needs updating - loading raw")
-            _module_logger.info("Loading raw-file")
-            _module_logger.debug(raw_files)
-
-            self.from_raw(raw_files, **kwargs)
-
-        _module_logger.debug("loaded files")
-
-        if not self._validate_cell():
-            _module_logger.warning("Empty run!")
-            return self
-
-        _module_logger.debug("setting cell_type")
-        if cell_type is not None:
-            self.cycle_mode = cell_type.lower()
-            _module_logger.debug(f"setting cycle mode: {cell_type}")
-
-        _module_logger.debug("setting mass")
-        if mass is not None:
-            self.set_mass(mass)
-
-        _module_logger.debug("setting nom_cap")
-        nom_cap = kwargs.pop("nom_cap", None)
-        if nom_cap is not None:
-            self.set_nom_cap(nom_cap)
-
-        _module_logger.debug("calculating area")
-        if area is not None:
-            _module_logger.debug(f"got area: {area}")
-            self.data.meta_common.active_electrode_area = area
-        elif loading and estimate_area:
-            _module_logger.debug(f"got loading: {logging}")
-            area = self.data.mass / loading
-            _module_logger.debug(
-                f"calculating area from loading ({loading}) and mass ({self.data.mass}): {area}"
-            )
-            self.data.meta_common.active_electrode_area = area
-        else:
-            _module_logger.debug("using default area")
-
-        if similar:
-            if summary_on_cellpy_file:
-                self.make_summary(
-                    find_ir=find_ir,
-                    find_end_voltage=find_end_voltage,
-                    use_cellpy_stat_file=use_cellpy_stat_file,
-                )
-
-        else:
-            if summary_on_raw:
-                self.make_summary(
-                    find_ir=find_ir,
-                    find_end_voltage=find_end_voltage,
-                    use_cellpy_stat_file=use_cellpy_stat_file,
-                )
-
-        return self
-
     # TODO: this could be moved outside to either utility functions or to a new class:
     def from_raw(
         self,
@@ -4879,36 +4730,6 @@ class CellpyCell:
         )
         self._set_run_attribute("mass", mass, validated=validated)
 
-    def set_tot_mass(self, mass, validated=None):
-        """
-
-        Warning:
-            This function is deprecated. Use the setter instead (tot_mass = value).
-
-        """
-        warnings.warn(
-            "This function is deprecated. Use the setter instead (tot_mass = value).",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-
-        self._set_run_attribute("tot_mass", mass, validated=validated)
-
-    def set_nom_cap(self, nom_cap, validated=None):
-        """
-
-        Warning:
-            This function is deprecated. Use the setter instead (nom_cap = value).
-
-        """
-        warnings.warn(
-            "This function is deprecated. Use the setter instead (nom_cap = value).",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-
-        self._set_run_attribute("nom_cap", nom_cap, validated=validated)
-
     @staticmethod
     def set_col_first(df, col_names):
         """Set selected columns first in a pandas.DataFrame.
@@ -4931,39 +4752,6 @@ class CellpyCell:
 
         return df
 
-    def get_summary(self, use_summary_made=False):
-        """Retrieve summary returned as a pandas DataFrame.
-
-        Warning:
-            This function is deprecated. Use the CellpyCell.data.summary property instead.
-
-        """
-
-        cell = self.data
-
-        # This is a bit convoluted; in the old days, we used an attribute
-        # called summary_made,
-        # that was set to True when the summary was made successfully.
-        # It is most likely never
-        # used anymore. And will most probably be deleted.
-
-        warnings.warn(
-            "get_summary is deprecated. Use the CellpyCell.data.summary property instead.",
-            DeprecationWarning,
-        )
-
-        if use_summary_made:
-            summary_made = cell.has_summary
-        else:
-            summary_made = True
-
-        if not summary_made:
-            warnings.warn("Summary is not made yet")
-            return None
-        else:
-            _module_logger.info("Returning datasets[test_no].summary")
-            return cell.summary
-
     def get_cycle_summary(self, cycles=None, rpt=None):
         """Return a copy of the cycle summary.
 
@@ -4976,8 +4764,7 @@ class CellpyCell:
         ``rpt`` raises ``ValueError``. An empty match warns and returns an
         empty frame.
 
-        ``get_summary`` stays the deprecated accessor and still returns
-        ``data.summary`` itself.
+        Use ``data.summary`` for the summary frame itself.
         """
 
         from cellpy.utils.rpt import _cycle_summary
@@ -5341,10 +5128,6 @@ class CellpyCell:
         nom_cap=None,
         nom_cap_specifics=None,
         create_copy=False,
-        exclude_types=None,
-        exclude_steps=None,
-        selector_type=None,
-        selector=None,
         exclude_step_types=None,
         **kwargs,
     ):
@@ -5380,10 +5163,6 @@ class CellpyCell:
             nom_cap (float or str): nominal capacity (if None, the nominal capacity from the data will be used).
             nom_cap_specifics (str): gravimetric, areal, or volumetric.
             create_copy (bool): if True, a copy of the cellpy object will be returned.
-            exclude_types (list of str): deprecated, has no effect.
-            exclude_steps (list of int): deprecated, has no effect.
-            selector_type (str): deprecated, has no effect.
-            selector (callable): deprecated, has no effect.
             exclude_step_types (list of str): step-type *prefixes* whose capacity
                 contributions are excluded from the summary.
                 E.g. ``["cv_"]`` matches ``cv_charge`` and ``cv_discharge``; the
@@ -5403,19 +5182,6 @@ class CellpyCell:
             c.make_summary()
             ```
         """
-        if any(
-            v is not None
-            for v in (selector, selector_type, exclude_types, exclude_steps)
-        ):
-            warnings.warn(
-                "The 'selector', 'selector_type', 'exclude_types' and "
-                "'exclude_steps' arguments to make_summary are deprecated and "
-                "have no effect: the cellpy-core summary engine selects "
-                "cycle-end data points internally and ignores custom selectors.",
-                DeprecationWarning,
-                stacklevel=2,
-            )
-
         # TODO: @jepe  - make it is possible to update only new data by implementing
         #  from_cycle (only calculate summary from a given cycle number).
         #  Probably best to keep the old summary and make

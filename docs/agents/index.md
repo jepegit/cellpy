@@ -418,7 +418,7 @@ Human tutorial path: [Cheat sheet](../getting_started/basic_usage.md),
 `checkup_readings` returns the last cycle at a rate. A reference
 performance test is the lifetime series of those checkups. Rates are
 absolute C. The recipe is an argument; `fetch_meta` does not load it.
-`get_summary` stays deprecated.
+`get_summary` was removed in 2.4 (use `c.data.summary`).
 
 ```python
 from cellpy.utils.rpt import find_slow_cycles, plot_rpt, rpt_values
@@ -498,7 +498,7 @@ Suggested layering:
     - **Keep the console quiet.** cellpy logs through the `cellpy` logger; raise
       its level in an app you want silent:
       `logging.getLogger("cellpy").setLevel(logging.ERROR)`. Suppress one-off
-      deprecation notices (e.g. `get_summary()` → `c.data.summary`) with
+      deprecation notices (e.g. `set_mass(...)` → `c.mass = ...`) with
       `warnings.filterwarnings("ignore", category=DeprecationWarning, module="cellpy")`.
 
 Skeleton (UI-agnostic):

@@ -9,8 +9,7 @@ Typical use::
     b.plot()
     b.result.report()
 
-``b`` is a `Batch`. ``cellpy.utils.batch`` re-exports the same entry
-points.
+``b`` is a `Batch`.
 """
 
 from __future__ import annotations

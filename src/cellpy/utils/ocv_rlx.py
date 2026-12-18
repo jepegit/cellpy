@@ -27,7 +27,6 @@ import pandas as pd
 from cellpycore.config import StepType
 
 from cellpy import cellreader
-from cellpy._deprecation import warn_once
 
 # Header access is native (#709, C1): column names come from ``cell.schema``
 # (``schema.raw`` / ``schema.steps``), not the deprecated ``headers_normal`` /
@@ -292,27 +291,6 @@ class MultiCycleOcvFit:
         self.best_fit_parameters_translated = []
 
     @property
-    def data(self):
-        """Deprecated alias for `cell` (the held CellpyCell) -- ends the ``self.data.data.steps`` double-``.data`` trap."""
-        warn_once(
-            "MultiCycleOcvFit.data",
-            "MultiCycleOcvFit.cell",
-            removal="2.2",
-            introduced="2.1",
-        )
-        return self.cell
-
-    @data.setter
-    def data(self, value):
-        warn_once(
-            "MultiCycleOcvFit.data",
-            "MultiCycleOcvFit.cell",
-            removal="2.2",
-            introduced="2.1",
-        )
-        self.cell = value
-
-    @property
     def cycles(self):
         return self._cycles
 
@@ -329,16 +307,6 @@ class MultiCycleOcvFit:
         """Sets the CellpyCell."""
 
         self.cell = cellpydata
-
-    def set_data(self, cellpydata):
-        """Deprecated alias for `set_cell`."""
-        warn_once(
-            "MultiCycleOcvFit.set_data",
-            "MultiCycleOcvFit.set_cell",
-            removal="2.2",
-            introduced="2.1",
-        )
-        self.set_cell(cellpydata)
 
     def set_cycles(self, cycles):
         """Sets the cycles."""
