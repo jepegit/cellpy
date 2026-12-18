@@ -143,6 +143,38 @@ def _seed_known_deprecations() -> None:
     )
 
 
+    _register(
+        'collected_plot(backend="matplotlib")',
+        'backend="plotly"',
+        removal="2.3",
+        introduced="2.1",
+    )
+
+    # Older deprecations that warn with a plain warnings.warn(...) instead of
+    # warn_once. Registered so they show up in DEPRECATIONS.md; they had no
+    # removal release, so they are listed for the next major version.
+    for name, replacement in (
+        ("CellpyCell.loadcell", "cellpy.get"),
+        ("CellpyCell.set_mass", "CellpyCell.mass = value"),
+        ("CellpyCell.set_tot_mass", "CellpyCell.tot_mass = value"),
+        ("CellpyCell.set_nom_cap", "CellpyCell.nom_cap = value"),
+        ("CellpyCell.get_summary", "CellpyCell.data.summary"),
+        (
+            "make_summary(selector=, selector_type=, exclude_types=, exclude_steps=)",
+            "nothing (the arguments have no effect)",
+        ),
+        ("HeadersSummary.areal_charge_capacity", "the \"charge_capacity_areal\" summary column"),
+        ("HeadersSummary.areal_discharge_capacity", "the \"discharge_capacity_areal\" summary column"),
+        ("cellpy.utils.helpers.concatenate_summaries", "cellpy.collect.collect_summaries"),
+        ("cellpy.utils.helpers.load_and_save_resfile", "cellpy.get(...).save(...)"),
+        (
+            "cellpy.plotting.batch_summary.plot_cycle_life_summary_matplotlib",
+            "cellpy.plotting.batch_summary_plot",
+        ),
+    ):
+        _register(name, replacement, removal="3.0", introduced="2.0")
+
+
 if __name__ == "__main__":
     _seed_known_deprecations()
-    write_deprecations_md(Path(__file__).resolve().parents[1] / "DEPRECATIONS.md")
+    write_deprecations_md(Path(__file__).resolve().parents[2] / "DEPRECATIONS.md")
