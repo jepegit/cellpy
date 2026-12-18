@@ -481,8 +481,9 @@ def sequence_plotter(
     for k in kwargs:
         logger.debug(f"keyword argument sent to the backend: {k}")
     if backend not in supported_backends:
-        print(f"Backend '{backend}' not supported", end="")
-        print(f" - supported backends: {supported_backends}")
+        logger.warning(
+            "Backend '%s' not supported - supported backends: %s", backend, supported_backends
+        )
         return
 
     # Shared legend-vs-colorbar policy for cycle-coloured figures (#928).
@@ -575,7 +576,7 @@ def sequence_plotter(
             palette_continuous=palette_continuous,
         )
 
-    print(f"{backend} not implemented yet")
+    logger.warning("%s not implemented yet", backend)
 
 
 # ----------------- sequence_plotter helpers (#1332) -----------------------------
@@ -869,7 +870,7 @@ def _plotly_line_figure(
         try:
             _plotly_group_legends(fig, curves, group_legend_muting=group_legend_muting, markers=markers)
         except Exception as e:
-            print(f"sequence_plotter - fig_pr_cycle - failed {e} [{z}]")
+            logger.warning("sequence_plotter - fig_pr_cycle - failed %s [%s]", e, z)
     return fig
 
 
@@ -924,18 +925,19 @@ def _apply_summary_y_label_mapper(fig, y_label_mapper: dict, *, group: str) -> N
             fig.update_annotations(text="")
 
         except Exception as e:
-            print(f"sequence_plotter - summary - y-label mapper failed {e} [{group}]")
+            logger.warning("sequence_plotter - summary - y-label mapper failed %s [%s]", e, group)
     else:
         try:
             fig.for_each_yaxis(
                 functools.partial(y_axis_replacer, label=y_label_mapper),
             )
         except Exception as e:
-            print(
-                f"sequence_plotter - summary - y-label mapper - no annotations - failed {e} [{group}]"
+            logger.warning(
+                "sequence_plotter - summary - y-label mapper - no annotations - failed %s [%s]",
+                e,
+                group,
             )
-            print(f"y_label_mapper: {y_label_mapper}")
-            print(f"annotations: {annotations}")
+            logger.debug("y_label_mapper: %s; annotations: %s", y_label_mapper, annotations)
 
 
 def _plotly_summary_figure(
@@ -981,7 +983,7 @@ def _plotly_summary_figure(
         try:
             _plotly_group_legends(fig, curves, group_legend_muting=group_legend_muting, markers=markers)
         except Exception as e:
-            print(f"sequence_plotter - summary - failed {e} [{group}]")
+            logger.warning("sequence_plotter - summary - failed %s [%s]", e, group)
 
     # Apply per-panel y-limits while facet annotations still spell
     # ``variable=…`` (#804 / #801). Pretty-label cleanup clears them.
@@ -1085,7 +1087,7 @@ def _sequence_plotly(
             spread=spread,
         )
     else:
-        print(f"method '{method}' is not supported by plotly")
+        logger.warning("method '%s' is not supported by plotly", method)
 
     # Cycles / film / ICA: pretty facet strips (keep strip; #820).
     # Summary keeps its own clear-strip + y-title path above (#801).
@@ -1122,8 +1124,11 @@ def _seaborn_per_cell(
 
     number_of_columns = len(curves[col].unique())
     if number_of_columns > 6:
-        print(f"WARNING! {number_of_columns} columns is a lot for seaborn to plot")
-        print("  - consider making the plot manually (use the `.data` attribute to get the data)")
+        logger.warning(
+            "%s columns is a lot for seaborn to plot - consider making the plot manually "
+            "(use the `.data` attribute to get the data)",
+            number_of_columns,
+        )
 
     legend_items = curves[hue].unique()
     number_of_legends = len(legend_items)
@@ -1272,14 +1277,12 @@ def _sequence_seaborn(
     """Seaborn backend of `sequence_plotter`."""
     number_of_data_points = len(curves)
     if number_of_data_points > MAX_POINTS_SEABORN_FACET_GRID:
-        print(
-            f"WARNING! Too many data points for seaborn to plot: "
-            f"{number_of_data_points} > {MAX_POINTS_SEABORN_FACET_GRID}"
-        )
-        print(
-            "  - Try to reduce the number of data points "
-            "e.g. by selecting fewer cycles and interpolating "
-            "using the `number_of_points` and `max_cycle` or `cycles_to_plot` arguments."
+        logger.warning(
+            "Too many data points for seaborn to plot: %s > %s - try to reduce the number "
+            "of data points e.g. by selecting fewer cycles and interpolating using the "
+            "`number_of_points` and `max_cycle` or `cycles_to_plot` arguments.",
+            number_of_data_points,
+            MAX_POINTS_SEABORN_FACET_GRID,
         )
         return
 
@@ -1902,7 +1905,7 @@ def _cycles_plotter(
         **kwargs,
     )
     if fig is None:
-        print("Could not create figure!")
+        logger.warning("Could not create figure!")
         return
 
     # Rendering:
@@ -2206,15 +2209,18 @@ def summary_plotter(collected_curves, cycles_to_plot=None, backend="plotly", **k
 
         if len(height_fractions) > 0:
             # Determine number of rows in the original figure
-            print("THIS IS EXPERIMENTAL")
+            logger.info("height_fractions is an experimental feature")
             number_of_rows = len([key for key in fig.layout if key.startswith("yaxis")])
             if number_of_rows == 0:
                 number_of_rows = 1  # Default to 1 if no y-axes found
 
             # Only proceed if height_fractions matches the number of rows
             if len(height_fractions) != number_of_rows:
-                print(
-                    f"Warning: height_fractions length ({len(height_fractions)}) does not match number of rows ({number_of_rows}). Ignoring height_fractions."
+                logger.warning(
+                    "height_fractions length (%s) does not match number of rows (%s). "
+                    "Ignoring height_fractions.",
+                    len(height_fractions),
+                    number_of_rows,
                 )
             else:
                 # Update subplot heights using make_subplots parameters
@@ -2264,13 +2270,13 @@ def summary_plotter(collected_curves, cycles_to_plot=None, backend="plotly", **k
             _apply_summary_y_ranges(fig, y_ranges, facet=g)
         return fig
     if backend == "seaborn":
-        print("using seaborn (experimental feature)")
+        logger.info("using seaborn (experimental feature)")
         return fig
     if backend == "matplotlib":
-        print("using matplotlib (experimental feature)")
+        logger.info("using matplotlib (experimental feature)")
         return fig
     if backend == "bokeh":
-        print("using bokeh (experimental feature)")
+        logger.info("using bokeh (experimental feature)")
         return fig
 
 
@@ -2309,7 +2315,7 @@ def cycles_plotter(
     if cycles_to_plot is not None:
         unique_cycles = list(collected_curves[_CCOLS.cycle_num].unique())
         if len(unique_cycles) > 50:
-            print(f"Too many cycles - setting it to default {DEFAULT_CYCLES}")
+            logger.warning("Too many cycles - setting it to default %s", DEFAULT_CYCLES)
             cycles_to_plot = DEFAULT_CYCLES
 
     return _cycles_plotter(
