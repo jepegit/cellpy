@@ -621,65 +621,6 @@ class SQLReader(BaseSimpleDbReader):
     def extract_date_from_cell_name(self, force=False): ...
 
 
-def _check_import_cells_from_excel_sqlite(cellpy_db_uri, sqlite_path):
-    reader = SQLReader()
-    reader.create_db(cellpy_db_uri, echo=False)
-    reader.load_excel_sqlite(sqlite_path)
-    # 2023.04.06 missing in test excel file:
-    #   {'channel', 'cell_design', 'nominal_capacity', 'loading_active', 'experiment_type'}
-    reader.import_cells_from_excel_sqlite()
-
-
-def _check_copy():
-    cellpy_db_file = r"C:\scripting\cellpy\testdata\db\cellpy.db"
-    sqlite_path = r"C:\scripting\cellpy\testdata\db\excel.db"
-    cellpy_db_uri = f"sqlite:///{cellpy_db_file}"
-
-    _check_import_cells_from_excel_sqlite(cellpy_db_uri, sqlite_path)
-    reader = SQLReader()
-    reader.open_db(cellpy_db_uri, echo=False)
-    with Session(reader.engine) as session:
-        statement = (
-            select(Cell).where(Cell.name.contains("test")).where(Cell.cell_group == 2)
-        )
-        result = session.execute(statement)
-        for cell in result.scalars().all():
-            print(cell.comment_history)
-
-
-def _check1():
-    cellpy_db_file = r"C:\scripting\cellpy\testdata\db\cellpy.db"
-    cellpy_db_uri = f"sqlite:///{cellpy_db_file}"
-    reader = SQLReader()
-    reader.open_db(cellpy_db_uri, echo=False)
-    batch = "comment_history_test_exp001"
-    n = reader.select_batch(batch)
-    print(f"batch: {batch} has these cells {n}")
-    other = "comment_history"
-    for pk in n:
-        m = reader.get_mass(pk)
-        print(f"mass: {m}")
-        c = reader.get_by_column_label(pk, other)
-        print(f"{other}: {c}")
-
-
-def _check():
-    cellpy_db_file = r"C:\scripting\cellpy\testdata\db\cellpy.db"
-    cellpy_db_uri = f"sqlite:///{cellpy_db_file}"
-    reader = SQLReader(db_connection=cellpy_db_uri)
-    print("------------------------------------------------------------")
-    print(f"{SQLReader=}")
-    # reader.open_db(cellpy_db_uri, echo=False)
-    print("------------------------------------------------------------")
-    print(f"{reader=}")
-    batch = "comment_history_test_exp001"
-    pages_dict = reader.from_batch(batch)
-    print(f"from_batch({batch}):\n{pages_dict=}")
-
-
 # TODO: add tests for the new methods
 # TODO: add method to simple db reader to get the pages_dict directly in one go
 # TODO: add better/easier methods for populating the db
-
-if __name__ == "__main__":
-    _check()
