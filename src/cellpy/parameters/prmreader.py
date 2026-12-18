@@ -5,7 +5,6 @@ import os
 import pathlib
 import warnings
 from pathlib import Path
-from pprint import pprint
 from rich import print
 import dotenv
 from dataclasses import asdict
@@ -129,17 +128,10 @@ def _write_prm_file(file_name=None):
 
 def _write_env_file(env_file_name=None):
     """writes example environment file"""
-    dev = False
     if env_file_name is None:
         env_file_name = get_env_file_name()
 
     logger.debug(f"saving environment arguments to {env_file_name}")
-    if dev:
-        print("---content----------------------------------------")
-        print("* OBS! in dev-mode, file will not be saved!")
-        print(ENVIRONMENT_EXAMPLE)
-        print("--------------------------------------------------")
-        return
 
     try:
         with open(env_file_name, "w") as env_file:
@@ -236,12 +228,6 @@ def _read_prm_file_without_updating(prm_filename):
     return prm_dict
 
 
-def __look_at(file_name):
-    with open(file_name, "r") as config_file:
-        t = yaml.load(config_file)
-    print(t)
-
-
 def _get_prm_file(file_name=None, search_order=None):
     """returns name of the prm file"""
     if file_name is not None:
@@ -302,21 +288,3 @@ def info():
         print(section.model_dump(mode="json"))
         print()
 
-
-def _main():
-    print(" STARTING THE ACTUAL SCRIPT ".center(80, "-"))
-    print("PRM FILE:")
-    f = _get_prm_file()
-    print(f)
-    print("READING:")
-    _read_prm_file(f)
-    print("PACKING:")
-    pprint(_pack_prms())
-    print("INFO:")
-    info()
-    print(prms)
-    pprint(str(config.batch.summary_plot_height_fractions), width=1)
-
-
-if __name__ == "__main__":
-    _main()
