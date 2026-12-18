@@ -3,7 +3,7 @@ import logging
 import pytest
 
 from cellpy import log
-from cellpy.utils import ica
+from cellpy import ica
 
 log.setup_logging(default_level=logging.DEBUG, testing=True)
 

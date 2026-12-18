@@ -14,7 +14,7 @@
 
 In this notebook we illustrate how to extract dQ/dV data for selected cycles.
 
-Prefer `from cellpy import ica` (`cellpy.utils.ica` is the same module). The
+Use `from cellpy import ica` (`cellpy.utils.ica` is deprecated, removed in 2.5). The
 sibling verb `ica.dvdq` does differential voltage analysis (dV/dQ). Short
 recipe: [Compute ICA / DVA](../guides/ica.md).
 
@@ -607,7 +607,7 @@ ica_curves.head(2)
 building the frame yourself:
 
 ```python
-from cellpy.utils.plotutils import ica_plot, dva_plot
+from cellpy.plotting import ica_plot, dva_plot
 
 fig = ica_plot(c, cycles=[2, 3], voltage_resolution=0.005)
 fig = dva_plot(c, cycles=2, direction="charge")

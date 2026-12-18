@@ -20,7 +20,7 @@ from cellpy.collect import collect_dva, collect_ica
 
 @pytest.mark.essential
 def test_collect_ica_forwards_the_full_recipe(populated_batch, monkeypatch):
-    from cellpy.utils import ica as ica_mod
+    from cellpy import ica as ica_mod
 
     captured: dict = {}
     original = ica_mod.dqdv
@@ -41,7 +41,7 @@ def test_collect_ica_forwards_the_full_recipe(populated_batch, monkeypatch):
 
 @pytest.mark.essential
 def test_collect_dva_forwards_the_full_recipe(populated_batch, monkeypatch):
-    from cellpy.utils import ica as ica_mod
+    from cellpy import ica as ica_mod
 
     captured: dict = {}
     original = ica_mod.dvdq
@@ -61,7 +61,7 @@ def test_collect_dva_forwards_the_full_recipe(populated_batch, monkeypatch):
 
 @pytest.mark.essential
 def test_collect_dva_keeps_dva_defaults_when_no_recipe(populated_batch, monkeypatch):
-    from cellpy.utils import ica as ica_mod
+    from cellpy import ica as ica_mod
 
     captured: dict = {}
     original = ica_mod.dvdq

@@ -1,7 +1,7 @@
 # Compute incremental capacity and differential voltage
 
-dQ/dV (ICA) and dV/dQ (DVA) both live on [`cellpy.ica`](../api/ica.md). Prefer
-`from cellpy import ica` — `cellpy.utils.ica` is the same module.
+dQ/dV (ICA) and dV/dQ (DVA) both live on [`cellpy.ica`](../api/ica.md). Use
+`from cellpy import ica` — `cellpy.utils.ica` is a deprecated alias (removed in 2.5).
 
 ## One cell
 

@@ -12,6 +12,8 @@ and they skip cleanly when the extras or the batch testdata are absent.
 
 from __future__ import annotations
 
+import warnings
+
 import pytest
 
 # Reuse the batch fixtures (clean_dir → batch_instance → populated_batch).
@@ -29,7 +31,10 @@ from cellpy.collect import (  # noqa: E402
     standard_gravimetric,
     summary_collector,
 )
-from cellpy.utils import collectors as collectors_mod  # noqa: E402
+# The shim warns on import (removed in 2.5, #1327); it is what these tests cover.
+with warnings.catch_warnings():  # noqa: E402
+    warnings.simplefilter("ignore", DeprecationWarning)
+    from cellpy.utils import collectors as collectors_mod  # noqa: E402
 
 
 def _assert_rendered(collector):
@@ -165,7 +170,7 @@ def test_select_direction_handles_both_encodings():
     """`_select_direction` is still re-exported here (owned by plotting)."""
     import pandas as pd
 
-    from cellpy.utils.collectors import _select_direction
+    _select_direction = collectors_mod._select_direction
 
     specced = pd.DataFrame(
         {"direction": ["charge", "discharge", "charge"], "v": [1, 2, 3]}

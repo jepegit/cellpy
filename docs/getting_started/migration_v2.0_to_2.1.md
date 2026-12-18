@@ -21,8 +21,10 @@ guide maps each removed surface to its replacement. What still warns (now with a
 | Batch package | `cellpy.utils.batch_tools.*` | `cellpy.batch` / `cellpy.collect` |
 | Config | `prms.Paths` / `prms.Reader` / … global-mutation shim | `cellpy.config` (or `cellpy.config.override(...)`) |
 
-`cellpy.utils.batch` and `cellpy.utils.collectors` remain as **permanent
-one-line re-export shims**, so the top-level import paths keep working.
+`cellpy.utils.batch` and `cellpy.utils.collectors` remain as thin re-export
+shims, so the top-level import paths keep working for now. Both are
+deprecated: `cellpy.utils.batch` is removed in 2.4, `cellpy.utils.collectors`
+(and `cellpy.utils.ica`) in 2.5.
 
 ## Column headers: `c.headers_*` → `c.schema.*`
 
@@ -84,7 +86,7 @@ The 1.x ICA compatibility layer is removed.
 For **multi-cell** ICA / DVA collection, prefer
 `cellpy.collect.collect_ica(batch, options=ica.IcaOptions(...), cycles=…)` /
 `collect_dva(batch, …)` (see the batch section below). One-cell plots:
-`cellpy.utils.plotutils.ica_plot` / `dva_plot`. The collect-only
+`cellpy.plotting.ica_plot` / `dva_plot`. The collect-only
 `cellpy.collect.IcaOptions` bag is deprecated; use `cellpy.ica.IcaOptions`
 plus `cycles=`.
 
@@ -104,7 +106,7 @@ Only **plotly** (default) and **matplotlib** remain. `backend="seaborn"` and
 `backend="bokeh"` now raise `ValueError`:
 
 ```python
-from cellpy.utils.plotutils import summary_plot
+from cellpy.plotting import summary_plot
 
 # 2.0: summary_plot(c, interactive=True, backend="seaborn")
 # 2.1:
@@ -115,7 +117,8 @@ fig = summary_plot(c, backend="plotly")      # or backend="matplotlib"
 
 The `cellpy.utils.batch_tools` "farm/barn" machinery is **removed**. The batch
 subsystem now lives in `cellpy.batch`, and the collectors in `cellpy.collect`.
-`cellpy.utils.batch` and `cellpy.utils.collectors` stay as thin re-exports.
+`cellpy.utils.batch` and `cellpy.utils.collectors` stay as thin re-exports
+(deprecated; removed in 2.4 and 2.5).
 
 ### Symbol map
 

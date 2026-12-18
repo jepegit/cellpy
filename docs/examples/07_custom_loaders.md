@@ -17,7 +17,8 @@
 from rich import print
 
 import cellpy
-from cellpy.utils import example_data, plotutils
+from cellpy import plotting
+from cellpy.utils import example_data
 ```
 
 Defining a simple utility-function to get a peek of the file in question:
@@ -179,7 +180,7 @@ c = cellpy.get(p_csv, instrument="custom", instrument_file=instrument_file)
 
 
 ```python
-plotutils.raw_plot(c, width=1200, height=400)
+plotting.raw_plot(c, width=1200, height=400)
 ```
 
 
@@ -354,7 +355,7 @@ c = cellpy.get(p, instrument=local_instrument)
 
 
 ```python
-plotutils.raw_plot(c, width=1200, height=400)
+plotting.raw_plot(c, width=1200, height=400)
 ```
 
 
@@ -365,7 +366,7 @@ plotutils.raw_plot(c, width=1200, height=400)
 
 
 ```python
-plotutils.summary_plot(c, width=1200, height=400)
+plotting.summary_plot(c, width=1200, height=400)
 ```
 
 

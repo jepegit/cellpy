@@ -11,7 +11,7 @@ workflow compares results against a committed baseline captured on
 | Benchmark | What it measures |
 | --- | --- |
 | `test_benchmark_single_cell_pipeline` | `from_raw` → `make_step_table` → `make_summary` (canonical Arbin `.res`) |
-| `test_benchmark_batch_summary_collection` | `concat_summaries` on 20 cells (same data path as `BatchSummaryCollector`) |
+| `test_benchmark_batch_summary_collection` | `Batch.combine_summaries` on 20 cells (the native polars collector path) |
 | `test_benchmark_v8_cellpy_file_load` | `cellpy.get()` on the v8 cellpy-file oracle |
 | `test_benchmark_get_cap_all_cycles` | `get_cap(cycle=None)` on a pre-built cell |
 | `test_benchmark_peak_rss_kib` | Peak RSS via `resource.getrusage` (Linux only; informational, not compare-gated) |
