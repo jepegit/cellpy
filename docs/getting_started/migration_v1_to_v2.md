@@ -157,7 +157,8 @@ rewrites its raw.
 
 - **`cellpy.utils.easyplot` was removed in 2.0** (#544). Use
   `cellpy.utils.plotutils` and `cellpy.collect` (`cellpy.utils.collectors` is a
-  re-export shim; its old `Batch*Collector` classes were removed in 2.1).
+  deprecated re-export shim, removed in 2.5; its old `Batch*Collector` classes
+  were removed in 2.1).
 - Prefer native x names (`x="cycle_num"`). Legacy `x="cycle_index"` is accepted
   again with a warning (#593).
 - `plotutils.summary_plot_legacy` was **removed in 2.1** — use `summary_plot`.
@@ -186,7 +187,7 @@ matrix (#594).
 
 ## ICA / DVA (#566, #591)
 
-`cellpy.ica.dqdv()` (also re-exported as `cellpy.utils.ica`) returns a **long
+`cellpy.ica.dqdv()` (also re-exported as `cellpy.utils.ica`, deprecated and removed in 2.5) returns a **long
 frame**: `cycle`, `direction`, `voltage`, `capacity`, `dqdv` (plus deprecated
 duplicate column `dq` for one release).
 

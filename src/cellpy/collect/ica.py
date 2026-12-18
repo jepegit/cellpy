@@ -63,7 +63,7 @@ def _collect_derivative(
     resolution_key: str,
 ) -> Collection:
     """Per-cell ICA/DVA collection with a shared recipe + cycle isolation."""
-    from cellpy.utils import ica as ica_mod
+    from cellpy import ica as ica_mod
 
     recipe, requested, transforms = resolve_ica_collection(
         options, overrides, default_recipe=default_recipe

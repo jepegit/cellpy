@@ -5,7 +5,7 @@ dQ/dV (ICA), or dV/dQ (DVA).
 
 `cellpy.collect` is the 2.1 collectors redesign (it replaced the
 `BatchCollector` family). `cellpy.utils.collectors` remains as a thin
-re-export. Each collector returns a [`Collection`](#the-collection-product).
+re-export; it is deprecated (warns on import) and removed in 2.5. Each collector returns a [`Collection`](#the-collection-product).
 
 ## Collectors
 

@@ -11,7 +11,12 @@ keeps the import path alive but the old entry points raise, pointing at their
 The shared figure/label/drawing helpers (``load_figure`` & friends,
 ``legend_replacer``/``remove_markers``, ``collected_plot``/``_select_direction``)
 are still re-exported from here -- they are canonical single copies owned by
-`plotting`, unrelated to the collector classes.
+`plotting`, unrelated to the collector classes. Import them from
+``cellpy.plotting`` (``cellpy.plotting.figures`` / ``.labels`` /
+``.collected``) instead.
+
+The whole module is deprecated: importing it emits a ``DeprecationWarning``
+(once per process) and it is **removed in 2.5**.
 """
 
 from __future__ import annotations
@@ -32,6 +37,15 @@ from cellpy.plotting.figures import (  # noqa: F401
     save_matplotlib_figure,
 )
 from cellpy.plotting.labels import legend_replacer, remove_markers  # noqa: F401
+
+# Module-level: the body runs once per process, so this warns once, pointing at
+# the importing line (importlib's own frames are skipped by ``warnings``).
+warn_once(
+    "cellpy.utils.collectors",
+    "cellpy.collect (collectors) / cellpy.plotting (figure and legend helpers)",
+    removal="2.5",
+    introduced="2.3",
+)
 
 __all__ = [
     # canonical re-exports (still supported)

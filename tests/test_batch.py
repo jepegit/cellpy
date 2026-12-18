@@ -692,13 +692,8 @@ def test_populated_batch_end_to_end_values(populated_batch, parameters):
 
 
 @pytest.mark.essential
-@pytest.mark.xfail(
-    reason="batch v3 plot delegation over the tidy summaries frame lands with "
-    "the collectors redesign (Epic B, #708)",
-    strict=False,
-)
 def test_issue668_batch_plot_variants(populated_batch):
-    """#668: ``b.plot(...)`` builds a figure. Full wiring is Epic B."""
+    """#668: ``b.plot(...)`` builds a figure."""
     pytest.importorskip("plotly", reason="plotting extras (batch) not installed")
     fig = populated_batch.plot(backend="plotly", show=False, ir=True, direction="discharge")
     assert fig is not None
@@ -902,19 +897,6 @@ def test_batch_plot_docstring_lists_kwargs():
     _doc_mentions(plot_cycle_life_summary_plotly, _BATCH_PLOT_PLOTLY_KWARGS)
     _doc_mentions(generate_summary_frame_for_plotting, _BATCH_PLOT_FRAME_KWARGS)
     _doc_mentions(plot_cycle_life_summary_matplotlib, _BATCH_PLOT_MPL_PARAMS)
-
-
-@pytest.mark.essential
-@pytest.mark.xfail(
-    reason="batch v3 Batch.plot returns the figure directly (no .plotter); the "
-    "tidy-frame plot path lands with the collectors redesign (Epic B, #708)",
-    strict=False,
-)
-def test_batch_plot_delegates_without_batch_plotters(populated_batch):
-    """``Batch.plot`` builds a figure via ``cellpy.plotting`` (#658)."""
-    pytest.importorskip("plotly", reason="plotting extras (batch) not installed")
-    populated_batch.plot(backend="plotly", show=False)
-    assert populated_batch.plotter.figure is not None
 
 
 BATCH_SNAPSHOT_PATH = (

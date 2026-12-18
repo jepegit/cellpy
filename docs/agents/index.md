@@ -539,8 +539,8 @@ the instruments API. Coming from cellpy 1.x:
 
 ## Recipe: incremental capacity and differential voltage
 
-Prefer `from cellpy import ica`. `cellpy.utils.ica` is a re-export of the same
-objects. Do not use the removed 1.x helpers (`Converter`, `dqdv_cycle`,
+Use `from cellpy import ica`. `cellpy.utils.ica` is a deprecated re-export
+(warns on import, removed in 2.5). Do not use the removed 1.x helpers (`Converter`, `dqdv_cycle`,
 `dqdv_cycles`, `dqdv_np`) or the old `dq` column.
 
 ```python
