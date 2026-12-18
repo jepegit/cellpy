@@ -105,3 +105,32 @@ def test_figure_functions_are_reachable_from_cellpy_plotting():
         assert name in plotting.__all__
     assert "_register_family" not in plotting.__all__
     from cellpy.plotting import summary_plot  # noqa: F401
+
+
+def test_get_configures_logging_only_when_asked(monkeypatch):
+    import cellpy
+    from cellpy import log
+
+    calls = []
+    monkeypatch.setattr(log, "setup_logging", lambda **kwargs: calls.append(kwargs))
+
+    cellpy.get()
+    assert calls == []
+
+    cellpy.get(logging_mode="INFO")
+    assert calls and calls[-1]["default_level"] == "INFO"
+
+
+def test_utils_batch_entry_points_are_deprecated_for_2_4(tmp_path):
+    import warnings
+
+    from cellpy import _deprecation
+    from cellpy.utils import batch as old_batch
+
+    _deprecation._WARNED_SITES.clear()
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", DeprecationWarning)
+        old_batch.naked(name="x", project="y")
+    messages = [str(w.message) for w in caught if issubclass(w.category, DeprecationWarning)]
+    assert any("cellpy.utils.batch.naked" in m and "2.4" in m for m in messages)
+    assert caught[0].filename == __file__  # points at the caller, not the shim

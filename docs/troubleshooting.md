@@ -29,7 +29,8 @@ c = cellpy.get("my_cell.res", mass=0.85, logging_mode="INFO")
 Use `logging_mode="DEBUG"` for the full firehose (much more output, but it
 usually names the exact point where loading gave up).
 
-**Find the log files.** cellpy also writes `cellpy_info.log`,
+**Find the log files.** Logging is opt-in: once you pass `logging_mode=` (or
+call `cellpy.log.setup_logging()`), cellpy also writes `cellpy_info.log`,
 `cellpy_debug.log` and `cellpy_errors.log`. They land in the `filelogdir`
 folder from your configuration, and in the current working directory if that
 folder does not exist:
@@ -389,7 +390,7 @@ working directory and does **not** re-read the database when it finds one. It
 warns when this happens. To force a rebuild from the database:
 
 ```python
-from cellpy.utils import batch
+from cellpy import batch
 
 b = batch.load(name="my_project", project="my_project", allow_from_journal=False)
 ```
