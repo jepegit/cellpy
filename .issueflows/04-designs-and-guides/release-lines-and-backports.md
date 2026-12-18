@@ -150,7 +150,9 @@ Items 1 to 4 are done in the follow-up PR. Items 5 to 7 are maintainer steps.
    and pass `--prerelease` for `a`/`b`/`rc`.
 5. **Labels** `affects-2.3` and `backport-2.3` (and, later, `-2.4`).
 6. **Branch protection on `v2.3.x`**: same rules and required check
-   (`essential (linux / uv)`) as `master`.
+   (`essential (linux / uv)`) as `master`. `release.yml` refuses to publish
+   from a `v2.Y.x` branch that is not protected, so this step comes before the
+   first 2.3.N release.
 7. **Create `v2.3.x`** at `v2.3.0` right after the 2.3.0 release, and update
    [`release-procedure.md`](release-procedure.md) and
    [`cellpy-v2-branching.md`](cellpy-v2-branching.md) to point here.

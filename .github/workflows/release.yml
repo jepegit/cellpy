@@ -17,6 +17,7 @@ jobs:
         env:
           TAG: ${{ github.event.release.tag_name }}
           PRERELEASE: ${{ github.event.release.prerelease }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           # Release lines: .issueflows/04-designs-and-guides/release-lines-and-backports.md
@@ -51,6 +52,13 @@ jobs:
             if on_branch master; then
               echo "TAG_ON_MASTER=true" >> "$GITHUB_ENV"
             elif [[ "$is_pre" == false ]] && on_branch "$line"; then
+              # Only a protected maintenance branch may publish: its commits
+              # went through required checks, like master's.
+              protected="$(gh api "repos/$GITHUB_REPOSITORY/branches/$line" --jq .protected)"
+              if [[ "$protected" != "true" ]]; then
+                echo "::error::$line is not a protected branch; protect it before releasing $TAG from it"
+                exit 1
+              fi
               echo "$TAG is a maintenance release from $line"
             else
               echo "::error::$TAG must point to a commit on master (pre-releases: master only) or, for a final/post release, on $line"
