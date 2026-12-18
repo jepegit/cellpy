@@ -90,7 +90,7 @@ class DataLoader(TxtLoader):
                     missing_must_have_columns.append(col)
 
         if missing_must_have_columns:
-            raise exceptions.IOError(
+            raise exceptions.CellpyIOError(
                 f"Missing needed columns: {missing_must_have_columns}\nAborting!"
             )
         return data

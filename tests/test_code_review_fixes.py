@@ -50,3 +50,18 @@ def test_ocv_fit_without_data_returns_empty_result():
     fit.run_fit()
 
     assert fit.result == []
+
+
+def test_every_cellpy_exception_is_a_cellpy_error():
+    import builtins
+    import inspect
+
+    from cellpy import exceptions
+
+    classes = [getattr(exceptions, name) for name in exceptions.__all__]
+    assert all(issubclass(cls, exceptions.CellpyError) for cls in classes if inspect.isclass(cls))
+    assert exceptions.IOError is exceptions.CellpyIOError
+    assert "IOError" not in exceptions.__all__
+    namespace = {}
+    exec("from cellpy.exceptions import *", namespace)
+    assert namespace.get("IOError", builtins.IOError) is builtins.IOError

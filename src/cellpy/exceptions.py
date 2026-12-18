@@ -3,8 +3,12 @@
 from cellpycore.exceptions import CellpyError, NoDataFound
 
 
-class Error(Exception):
-    """Base class for other exceptions (legacy; prefer `CellpyError`)."""
+class Error(CellpyError):
+    """Legacy base class, kept for compatibility.
+
+    It derives from `CellpyError`, so ``except CellpyError`` catches every
+    cellpy exception. New exceptions should derive from `CellpyError`.
+    """
 
     pass
 
@@ -39,7 +43,7 @@ class WrongFileVersion(Error):
     pass
 
 
-class CorruptCellpyFile(IOError, CellpyError):
+class CorruptCellpyFile(OSError, CellpyError):
     """Raised when a cellpy file is structurally corrupt."""
 
     pass
@@ -94,10 +98,16 @@ class ExportFailed(Error):
     pass
 
 
-class IOError(Error):
-    """Raised when exporting data failed"""
+class CellpyIOError(Error):
+    """Raised when a file cannot be read as expected (e.g. required columns are missing)."""
 
     pass
+
+
+# Old name, kept so ``cellpy.exceptions.IOError`` still works. It is left out
+# of ``__all__`` so ``from cellpy.exceptions import *`` no longer shadows the
+# builtin ``IOError``.
+IOError = CellpyIOError
 
 
 class NullData(Error):
@@ -129,7 +139,7 @@ __all__ = [
     "MixedCycleModesError",
     "DeprecatedFeature",
     "ExportFailed",
-    "IOError",
+    "CellpyIOError",
     "NullData",
     "UnderDefined",
 ]
