@@ -97,6 +97,10 @@ def build_data(source: Any, result: LoaderResult) -> Any:
     last = data.raw[datapoint].max() if datapoint in data.raw.columns and len(data.raw) else 0
     fid.last_data_point = int(last) if last and last > 0 else 0
     data.summary = pd.DataFrame()
+    # Instrument units by value, as the legacy loaders stamped them (#508).
+    from cellpy.parameters.internal_settings import merge_raw_units
+
+    data.raw_units = merge_raw_units(_units_as_dict(result.raw_units))
 
     test_meta = result.test_meta
     if result.cell_meta is not None:

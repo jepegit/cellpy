@@ -243,6 +243,11 @@ class ConfigTxtLoader:
         return params
 
     @property
+    def model(self) -> str:
+        """The configured model nick name (``instrument_config["model"]`` or the default)."""
+        return str(self.instrument_config.get("model") or self.default_model)
+
+    @property
     def raw_units(self) -> dict:
         """Raw units of the configured model (framework-facing extra)."""
         return dict(self.configuration().raw_units)
