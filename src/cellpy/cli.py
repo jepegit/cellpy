@@ -358,7 +358,11 @@ def run(
     ] = False,
     folder: Annotated[
         bool,
-        typer.Option("--folder", "-f", help="Run all batch jobs iteratively in a given folder"),
+        typer.Option(
+            "--folder",
+            "-f",
+            help="Run every journal (cellpy*.json) in the given folder, one after the other",
+        ),
     ] = False,
     cellpy_project: Annotated[
         bool,
@@ -376,7 +380,10 @@ def run(
     silent: Annotated[bool, typer.Option("--silent", "-s", help="Run in silent mode.")] = False,
     raw: Annotated[bool, typer.Option("--raw", help="Force loading raw-file(s).")] = False,
     cellpyfile: Annotated[bool, typer.Option("--cellpyfile", help="Force cellpy-file(s).")] = False,
-    minimal: Annotated[bool, typer.Option("--minimal", help="Minimal processing.")] = False,
+    minimal: Annotated[bool, typer.Option(
+            "--minimal",
+            help="Kept for compatibility; has no effect since the batch exports were removed.",
+        )] = False,
     nom_cap: Annotated[
         Optional[float],
         typer.Option("--nom-cap", help="nominal capacity (used in calculating rates etc)"),
@@ -401,6 +408,10 @@ def run(
 
            cellpy run -j my_experiment.json
 
+        run every journal in a folder
+
+           cellpy run -f path/to/journals
+
     """
     if list_:
         cli_api.list_journals(None if name == "NONE" else name, echo=_echo())
@@ -418,6 +429,9 @@ def run(
         ui = ui.with_level(cli_ui.Level.VERBOSE)
     ui.debug(f"debug mode on (running {name})")
 
+    if raw and cellpyfile:
+        raise typer.BadParameter("use either --raw or --cellpyfile, not both.")
+
     if cellpy_project:
         cli_api.run_project(name, echo=ui.as_echo())
     elif journal:
@@ -432,15 +446,18 @@ def run(
             echo=ui.as_echo(),
         )
     elif folder:
-        cli_api.run_journals(
+        results = cli_api.run_journals(
             name,
             debug=debug,
             silent=silent,
             raw=raw,
             cellpyfile=cellpyfile,
             minimal=minimal,
+            nom_cap=nom_cap,
             echo=ui.as_echo(),
         )
+        if any(isinstance(value, Exception) for value in results.values()):
+            raise typer.Exit(code=1)
     elif key:
         cli_api.run_from_db(
             name,
