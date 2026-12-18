@@ -879,8 +879,7 @@ def concatenate_summaries(
                     key_index_bounds=key_index_bounds,
                 )
             except ValueError as e:
-                print("could not make average!")
-                print(e)
+                logger.warning("could not make average: %s", e)
             else:
                 frames.append(s)
                 keys.append(cell_id)
@@ -1147,8 +1146,9 @@ def concat_summaries(
         g = pages.groupby(hdr_journal.group)
         for gno, b_sub in g:
             if len(b_sub) < 2:
-                print("Can not group with less than two cells")
-                print("Setting 'group_it' to False")
+                logger.warning(
+                    "Can not group with less than two cells; setting 'group_it' to False"
+                )
                 group_it = False
                 break
 
@@ -1260,7 +1260,7 @@ def concat_summaries(
 
                 if rate is not None:
                     if partition_by_cv:
-                        print(
+                        logger.info(
                             "partitioning by cv_step is experimental for rate selection"
                         )
 
@@ -1344,8 +1344,7 @@ def concat_summaries(
                     average_method=average_method,
                 )
             except ValueError as e:
-                print("could not make average!")
-                print(e)
+                logger.warning("could not make average: %s", e)
             else:
                 frames.append(s)
                 keys.append(cell_id)
@@ -1580,8 +1579,11 @@ def select_summary_based_on_rate(
         if fix_index:
             summary.set_index(cycle_number_header, drop=True, inplace=True)
         else:
-            print(f"{cycle_number_header} not set as index!")
-            print("Please, set the cycle index header as index before proceeding!")
+            logger.warning(
+                "%s not set as index! Please, set the cycle index header as index "
+                "before proceeding!",
+                cycle_number_header,
+            )
             return summary
 
     if on:
@@ -1642,9 +1644,12 @@ def add_normalized_capacity(
     try:
         norm_val_charge = cell.data.summary.loc[norm_cycles, col_name_charge].mean()
     except KeyError as e:
-        print("Oh no! Are you sure these cycle indexes exist?")
-        print(f"  norm_cycles: {norm_cycles}")
-        print(f"  cycle indexes: {list(cell.data.summary.index)}")
+        logger.error(
+            "Oh no! Are you sure these cycle indexes exist? "
+            "norm_cycles: %s; cycle indexes: %s",
+            norm_cycles,
+            list(cell.data.summary.index),
+        )
         raise KeyError from e
     if individual_normalization:
         norm_val_discharge = cell.data.summary.loc[
@@ -1691,10 +1696,13 @@ def load_and_save_resfile(filename, outfile=None, outdir=None, mass=1.00):
         outfile = os.path.basename(filename).split(".")[0] + ".h5"
         outfile = os.path.join(outdir, outfile)
 
-    print("filename:", filename)
-    print("outfile:", outfile)
-    print("outdir:", outdir)
-    print("mass:", mass, "mg")
+    logger.debug(
+        "filename: %s, outfile: %s, outdir: %s, mass: %s mg",
+        filename,
+        outfile,
+        outdir,
+        mass,
+    )
 
     d.from_raw(filename)
     d.mass = mass
@@ -1704,21 +1712,3 @@ def load_and_save_resfile(filename, outfile=None, outdir=None, mass=1.00):
     d.to_csv(datadir=outdir, cycles=True, raw=True, summary=True)
     return outfile
 
-
-def _check():
-    print("Testing OtherPath-connection")
-    info = check_connection()
-    # p0 = "scp://odin/home/jepe@ad.ife.no/projects"
-    # info = check_connection(p0)
-    # p1 = "scp://odin/home/jepe@ad.ife.no/this-folder-does-not-exist"
-    # info = check_connection(p1)
-    # p2 = pathlib.Path(".").resolve()
-    # info = check_connection(p2)
-    # p3 = "scp://odin/home/evil@ad.ife.no/projects"
-    # info = check_connection(p3)
-    # p4 = "scp://madmax/home/evil@ad.ife.no/projects"
-    # info = check_connection(p4)
-
-
-if __name__ == "__main__":
-    _check()
