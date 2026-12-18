@@ -37,10 +37,6 @@ Create a cell and read or write files. Most scripts use `cellpy.get` instead of 
     options:
       heading_level: 3
 
-::: cellpy.readers.cellreader.CellpyCell.loadcell
-    options:
-      heading_level: 3
-
 ::: cellpy.readers.cellreader.CellpyCell.set_instrument
     options:
       heading_level: 3
@@ -134,14 +130,6 @@ What the capacities are normalised by. After changing one, call `refresh_after`.
       heading_level: 3
 
 ::: cellpy.readers.cellreader.CellpyCell.set_mass
-    options:
-      heading_level: 3
-
-::: cellpy.readers.cellreader.CellpyCell.set_tot_mass
-    options:
-      heading_level: 3
-
-::: cellpy.readers.cellreader.CellpyCell.set_nom_cap
     options:
       heading_level: 3
 

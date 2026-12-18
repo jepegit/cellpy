@@ -119,18 +119,3 @@ def test_get_configures_logging_only_when_asked(monkeypatch):
 
     cellpy.get(logging_mode="INFO")
     assert calls and calls[-1]["default_level"] == "INFO"
-
-
-def test_utils_batch_entry_points_are_deprecated_for_2_4(tmp_path):
-    import warnings
-
-    from cellpy import _deprecation
-    from cellpy.utils import batch as old_batch
-
-    _deprecation._WARNED_SITES.clear()
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always", DeprecationWarning)
-        old_batch.naked(name="x", project="y")
-    messages = [str(w.message) for w in caught if issubclass(w.category, DeprecationWarning)]
-    assert any("cellpy.utils.batch.naked" in m and "2.4" in m for m in messages)
-    assert caught[0].filename == __file__  # points at the caller, not the shim

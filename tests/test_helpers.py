@@ -154,11 +154,6 @@ def test_remove_outliers_on_index(cell):
     assert 15 not in cycles2
 
 
-def test_concatenate_summaries(cell):
-    # the function should be moved to batch utils and the tests are in test_batch
-    pass
-
-
 def test_concat_summaries_is_deprecated():
     """concat_summaries warns (removed in 2.5, #1328) before touching the batch."""
     from cellpy._deprecation import _WARNED_SITES, get_registry

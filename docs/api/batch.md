@@ -29,7 +29,7 @@ b.result.report()   # per-cell load outcomes
 | Drop a cell | `b.drop(label)` |
 | Persist the journal | `b.save()` |
 
-`cellpy.utils.batch` is a deprecated re-export of the same entry points; it is removed in 2.4.
+`cellpy.utils.batch` (the old re-export of these entry points) was removed in 2.4; import `cellpy.batch` instead.
 
 ## Entry points
 

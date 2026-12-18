@@ -100,17 +100,6 @@ def test_direct_core_make_core_summary(cpi, parameters):
     assert h.discharge_capacity in data.summary.columns
 
 
-def test_make_summary_selector_kwargs_deprecated(cpi, parameters):
-    """The legacy selector kwargs are accepted but warn and have no effect."""
-    cpi.set_instrument("arbin_res")
-    cpi.from_raw(parameters.res_file_path)
-    cpi.mass = 1.0
-    with pytest.warns(DeprecationWarning, match="deprecated"):
-        cpi.make_summary(selector_type="non-cv")
-    assert cpi.data.summary is not None
-    assert not cpi.data.summary.empty
-
-
 # --- dependency injection (#520, V2-09 tail; see the ADR in
 # --- .issueflows/04-designs-and-guides/cellpycell-di-restructuring.md) ------
 def test_injected_core_is_used_by_pipeline(parameters):

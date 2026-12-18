@@ -1,7 +1,7 @@
 """CV-split summary partitioning (#654).
 
-``selector_type`` on ``make_summary`` is a deprecated no-op; partition helpers
-must use ``exclude_step_types=["cv_"]`` for without-CV and ``full - non_cv``
+``make_summary`` has no selector arguments (removed in 2.4); partition helpers
+use ``exclude_step_types=["cv_"]`` for without-CV and ``full - non_cv``
 for with-CV.
 """
 

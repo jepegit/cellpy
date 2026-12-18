@@ -2644,7 +2644,7 @@ def collected_plot(
         family_kind: ``summary`` | ``cycles`` | ``ica`` | ``dva`` (selects column defaults).
         layout: ``per_cell`` | ``per_cycle`` | ``summary``.
         kind: ``line`` | ``film`` | ``spread``.
-        backend: ``plotly`` (primary) or ``seaborn`` / ``matplotlib`` (best-effort).
+        backend: ``plotly`` (primary) or ``seaborn`` (best-effort).
         method / plot_type: legacy collector knobs (mapped to layout/kind).
         spread: legacy flag → ``kind="spread"``.
         **opts: forwarded to the collected renderers (cycles, labels, sizes, …).
@@ -2664,7 +2664,6 @@ def collected_plot(
     Returns:
         Backend-native figure object.
     """
-    from cellpy._deprecation import warn_once
     from cellpy.plotting.backends import get_backend
 
     layout, kind, method = resolve_collected_layout_kind(
@@ -2686,16 +2685,12 @@ def collected_plot(
 
     backend_key = (backend or "plotly").strip().lower()
     if backend_key == "matplotlib":
-        # The collected layouts have no matplotlib engine of their own; the
-        # historical seaborn path is the best-effort stand-in (#925).
-        warn_once(
-            'collected_plot(backend="matplotlib")',
-            'backend="plotly"',
-            removal="2.3",
-            introduced="2.1",
-            stacklevel=2,
+        # The collected layouts have no matplotlib engine of their own. The
+        # seaborn alias (#925) was deprecated in 2.1 and removed in 2.4.
+        raise ValueError(
+            'collected_plot(backend="matplotlib") was removed in cellpy 2.4; '
+            'use backend="plotly" (or backend="seaborn" for the best-effort static figure).'
         )
-        backend_key = "seaborn"
 
     spec = FigureSpec(
         title=opts.get("fig_title"),

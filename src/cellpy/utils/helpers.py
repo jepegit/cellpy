@@ -287,10 +287,10 @@ def add_areal_capacity(cell, cell_id, journal):
 
     loading = journal.pages.loc[cell_id, hdr_journal.loading]
 
-    cell.data.summary[hdr_summary["areal_charge_capacity"]] = (
+    cell.data.summary[f"{hdr_summary.charge_capacity}_areal"] = (
         cell.data.summary[hdr_summary.charge_capacity] * loading / 1000
     )
-    cell.data.summary[hdr_summary["areal_discharge_capacity"]] = (
+    cell.data.summary[f"{hdr_summary.discharge_capacity}_areal"] = (
         cell.data.summary[hdr_summary.discharge_capacity] * loading / 1000
     )
     return cell
@@ -575,7 +575,7 @@ def yank_outliers(
     """Remove outliers from a batch object.
 
     Args:
-        b (cellpy.utils.batch object): the batch object to perform filtering one (required).
+        b (cellpy.batch.Batch): the batch object to perform filtering one (required).
         zscore_limit (int): will filter based on z-score if given.
         low (float): low cut-off (all cycles with values below this number will be removed)
         high (float): high cut-off (all cycles with values above this number will be removed)
@@ -594,7 +594,7 @@ def yank_outliers(
             (not recommended at the moment since it then loads the full cellpyfile).
 
     Returns:
-        if keep_old: new cellpy.utils.batch object.
+        if keep_old: new cellpy.batch.Batch.
         else: dictionary of removed cycles
     """
 
@@ -693,210 +693,10 @@ def filter_cells():
         a list of cell names that passed the criteria.
     """
 
-    # TODO: refactor concatenate_summaries to use this function, then
+    # TODO: refactor concat_summaries to use this function, then
     #  allow collectors to use it as well.
 
     pass
-
-
-def concatenate_summaries(
-    b: Batch,
-    max_cycle=None,
-    rate=None,
-    on="charge",
-    columns=None,
-    column_names=None,
-    normalize_capacity_on=None,
-    scale_by=None,
-    nom_cap=None,
-    normalize_cycles=False,
-    group_it=False,
-    custom_group_labels=None,
-    rate_std=None,
-    rate_column=None,
-    inverse=False,
-    inverted=False,
-    key_index_bounds=None,
-) -> pd.DataFrame:
-    """Merge all summaries in a batch into a gigantic summary data frame.
-
-    Args:
-        b (cellpy.batch object): the batch with the cells.
-        max_cycle (int): drop all cycles above this value.
-        rate (float): filter on rate (C-rate)
-        on (str or list of str): only select cycles if based on the rate of this step-type (e.g. on="charge").
-        columns (list): selected column(s) (using cellpy attribute name) [defaults to "charge_capacity_gravimetric"]
-        column_names (list): selected column(s) (using exact column name)
-        normalize_capacity_on (list): list of cycle numbers that will be used for setting the basis of the
-            normalization (typically the first few cycles after formation)
-        scale_by (float or str): scale the normalized data with nominal capacity if "nom_cap",
-            or given value (defaults to one).
-        nom_cap (float): nominal capacity of the cell
-        normalize_cycles (bool): perform a normalization of the cycle numbers (also called equivalent cycle index)
-        group_it (bool): if True, average pr group.
-        custom_group_labels (dict): dictionary of custom labels (key must be the group number/name).
-        rate_std (float): allow for this inaccuracy when selecting cycles based on rate
-        rate_column (str): name of the column containing the C-rates.
-        inverse (bool): select steps that do not have the given C-rate.
-        inverted (bool): select cycles that do not have the steps filtered by given C-rate.
-        key_index_bounds (list): used when creating a common label for the cells by splitting and combining from
-            key_index_bound[0] to key_index_bound[1].
-
-    Returns:
-        ``pandas.DataFrame``
-    """
-
-    warnings.warn(
-        "This helper function is not maintained anymore", category=DeprecationWarning
-    )
-
-    if key_index_bounds is None:
-        key_index_bounds = [1, -2]
-
-    cell_names_nest = []
-    group_nest = []
-
-    if group_it:
-        g = b.pages.groupby(hdr_journal.group)
-        # this ensures that order is kept and grouping is correct
-        # it is therefore ok to assume from now on that all the cells within a list belongs to the same group
-        for gno, b_sub in g:
-            cell_names_nest.append(list(b_sub.index))
-            group_nest.append(gno)
-    else:
-        cell_names_nest.append(list(b.experiment.cell_names))
-        group_nest.append(b.pages.group.to_list())
-
-    default_columns = [hdr_summary["charge_capacity_gravimetric"]]
-    hdr_norm_cycle = hdr_summary.normalized_cycle_index
-
-    if columns is None:
-        columns = []
-
-    if column_names is None:
-        column_names = []
-
-    if isinstance(columns, str):
-        columns = [columns]
-
-    if isinstance(column_names, str):
-        column_names = [column_names]
-
-    columns = [hdr_summary[name] for name in columns]
-    columns += column_names
-
-    if not columns:
-        columns = default_columns
-
-    output_columns = columns.copy()
-    frames = []
-    keys = []
-
-    if normalize_cycles:
-        if hdr_norm_cycle not in columns:
-            output_columns.insert(0, hdr_norm_cycle)
-
-    if normalize_capacity_on is not None:
-        normalize_capacity_headers = [
-            hdr_summary.normalized_charge_capacity,
-            hdr_summary.normalized_discharge_capacity,
-        ]
-        output_columns = [
-            col
-            for col in output_columns
-            if col
-            not in [
-                hdr_summary.charge_capacity,
-                hdr_summary.discharge_capacity,
-            ]
-        ]
-        output_columns.extend(normalize_capacity_headers)
-
-    for gno, cell_names in zip(group_nest, cell_names_nest):
-        frames_sub = []
-        keys_sub = []
-        for cell_id in cell_names:
-            logger.debug(f"Processing [{cell_id}]")
-            group = b.pages.loc[cell_id, hdr_journal.group]
-            sub_group = b.pages.loc[cell_id, hdr_journal.sub_group]
-            try:
-                c = b.experiment.data[cell_id]
-            except KeyError as e:
-                logger.debug(f"Could not load data for {cell_id}")
-                logger.debug(f"{e}")
-                raise e
-
-            if not c.empty:
-                if max_cycle is not None:
-                    c = c.drop_from(max_cycle + 1)
-                if normalize_capacity_on is not None:
-                    if scale_by == "nom_cap":
-                        if nom_cap is None:
-                            scale_by = c.data.nom_cap
-                        else:
-                            scale_by = nom_cap
-                    elif scale_by is None:
-                        scale_by = 1.0
-
-                    c = add_normalized_capacity(
-                        c, norm_cycles=normalize_capacity_on, scale=scale_by
-                    )
-
-                if rate is not None:
-                    s = select_summary_based_on_rate(
-                        c,
-                        rate=rate,
-                        on=on,
-                        rate_std=rate_std,
-                        rate_column=rate_column,
-                        inverse=inverse,
-                        inverted=inverted,
-                    )
-
-                else:
-                    s = c.data.summary
-
-                if columns is not None:
-                    s = s.loc[:, output_columns].copy()
-
-                # somehow using normalized cycles (i.e. equivalent cycles) messes up the order of the index sometimes:
-                if normalize_cycles:
-                    s = s.reset_index()
-
-                # add group and subgroup
-                if not group_it:
-                    s = s.assign(group=group, sub_group=sub_group)
-
-                frames_sub.append(s)
-                keys_sub.append(cell_id)
-
-        if group_it:
-            try:
-                s, cell_id = _make_average_legacy(
-                    frames_sub,
-                    keys_sub,
-                    output_columns,
-                    key_index_bounds=key_index_bounds,
-                )
-            except ValueError as e:
-                logger.warning("could not make average: %s", e)
-            else:
-                frames.append(s)
-                keys.append(cell_id)
-        else:
-            frames.extend(frames_sub)
-            keys.extend(keys_sub)
-
-    if frames:
-        if len(set(keys)) != len(keys):
-            logger.info("Got several columns with same test-name")
-            logger.info("Renaming.")
-            keys = fix_group_names(keys)
-
-        return collect_frames(frames, group_it, hdr_norm_cycle, keys, normalize_cycles)
-    else:
-        logger.info("Empty - nothing to concatenate!")
-        return pd.DataFrame()
 
 
 def add_cv_step_columns(columns: list) -> list:
@@ -1672,43 +1472,3 @@ def add_normalized_capacity(
 
 def check_connection(path=None):
     return _check_connection(path)
-
-
-def load_and_save_resfile(filename, outfile=None, outdir=None, mass=1.00):
-    """Load a raw data file and save it as cellpy-file.
-
-    Args:
-        mass (float): active material mass [mg].
-        outdir (path): optional, path to directory for saving the hdf5-file.
-        outfile (str): optional, name of hdf5-file.
-        filename (str): name of the resfile.
-
-    Returns:
-        out_file_name (str): name of saved file.
-    """
-    warnings.warn(DeprecationWarning("This option will be removed in v.0.4.0"))
-    d = CellpyCell()
-
-    if not outdir:
-        outdir = config.paths.cellpydatadir
-
-    if not outfile:
-        outfile = os.path.basename(filename).split(".")[0] + ".h5"
-        outfile = os.path.join(outdir, outfile)
-
-    logger.debug(
-        "filename: %s, outfile: %s, outdir: %s, mass: %s mg",
-        filename,
-        outfile,
-        outdir,
-        mass,
-    )
-
-    d.from_raw(filename)
-    d.mass = mass
-    d.make_step_table()
-    d.make_summary()
-    d.save(filename=outfile)
-    d.to_csv(datadir=outdir, cycles=True, raw=True, summary=True)
-    return outfile
-
