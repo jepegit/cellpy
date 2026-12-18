@@ -4,7 +4,7 @@ The main reason for this repository is to let you easily create
 a structure for performing a proper `cellpy` session.
 
 The following template is suitable when processing a set of files
-using the batch utility.
+using the batch utility (`from cellpy import batch`, cellpy >= 2.2).
 
 
 ## Content
@@ -13,7 +13,7 @@ using the batch utility.
 
 cellpy_project/
 └── experiment_001
-    ├── batch_file.json
+    ├── cellpy_batch_experiment_001.json  (written by batch.load)
     ├── data
     │   ├── external
     │   ├── interim

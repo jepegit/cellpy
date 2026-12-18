@@ -10,4 +10,6 @@
 
 1. The `cellpy new` cli command uses 'cookiecutter' for generating the folders and the files from the templates.
 2. Variables/parameters you want from the user is defined in the `cookiecutter.json` file.
-3. You can then use these variables/parameters inside your notebooks by surrounding them with double squirly brackets and pre-pending with `cookiecutter`. For example, if the variable `project_name` is defined in the `cookiecutter.json` file, you can use this inside the notebook(s) by writing `{{cookiecutter.project_name}}.
+3. You can then use these variables/parameters inside your notebooks by surrounding them with double curly brackets and pre-pending with `cookiecutter`. For example, if the variable `project_name` is defined in the `cookiecutter.json` file, you can use this inside the notebook(s) by writing `{{cookiecutter.project_name}}`.
+4. `cellpy new` fills in `cellpy_version` with the installed version. The `hooks/pre_gen_project.py` script stops if it is older than the template needs (2.2 for this one, since it imports the plot functions from `cellpy.plotting`).
+5. The maintained templates live in the [cellpy_cookies](https://github.com/jepegit/cellpy_cookies) repository; look there for more complete examples.
