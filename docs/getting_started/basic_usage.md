@@ -104,7 +104,7 @@ c.to_csv("out_folder")            # one CSV per table (the folder must exist)
 ## Many cells
 
 ```python
-from cellpy.utils import batch
+from cellpy import batch
 
 b = batch.load(name="paper01", project="cool_project", batch_col="b01")
 # every row in the cellpy database sheet whose "b01" column says "paper01"

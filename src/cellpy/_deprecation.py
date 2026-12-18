@@ -152,7 +152,7 @@ def _seed_known_deprecations() -> None:
 
     # Older deprecations that warn with a plain warnings.warn(...) instead of
     # warn_once. Registered so they show up in DEPRECATIONS.md; they had no
-    # removal release, so they are listed for the next major version.
+    # removal release; they go in 2.4 (decided 2026-12-18).
     for name, replacement in (
         ("CellpyCell.loadcell", "cellpy.get"),
         ("CellpyCell.set_mass", "CellpyCell.mass = value"),
@@ -172,7 +172,25 @@ def _seed_known_deprecations() -> None:
             "cellpy.plotting.batch_summary_plot",
         ),
     ):
-        _register(name, replacement, removal="3.0", introduced="2.0")
+        _register(name, replacement, removal="2.4", introduced="2.0")
+
+    # The cellpy.utils.batch shim module goes in 2.4 too (decided 2026-12-18).
+    for name, replacement in (
+        ("init", "cellpy.batch.load"),
+        ("naked", "cellpy.batch.Batch(cellpy.batch.journal.Journal(name=..., project=...))"),
+        ("from_journal", "cellpy.batch.from_journal(...).link()"),
+        ("load", "cellpy.batch.load"),
+        ("init2", "cellpy.batch.load"),
+        ("from_journal2", "cellpy.batch.from_journal"),
+        ("load_journal", "cellpy.batch.from_journal"),
+        ("load_pages", "cellpy.batch.read_journal(...).pages"),
+        ("process_batch", "cellpy.batch.load(...)"),
+        (
+            "iterate_batches",
+            "a loop over cellpy.batch.load(...) (see the migration guide recipe)",
+        ),
+    ):
+        _register(f"cellpy.utils.batch.{name}", replacement, removal="2.4", introduced="2.2")
 
 
 if __name__ == "__main__":

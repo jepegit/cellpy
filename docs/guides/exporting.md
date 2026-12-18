@@ -163,7 +163,7 @@ cellpy can also *read* BDF files — see
 ### The combined summaries
 
 ```python
-from cellpy.utils import batch
+from cellpy import batch
 
 b = batch.load(name="paper01", project="cool_project")
 

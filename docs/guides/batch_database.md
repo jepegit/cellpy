@@ -110,7 +110,7 @@ belong to several batches at once. Put a batch name in one of them:
 Then load by naming both the batch and the column:
 
 ```python
-from cellpy.utils import batch
+from cellpy import batch
 
 b = batch.load(name="paper01", project="cool_project", batch_col="b01")
 ```
@@ -166,7 +166,7 @@ where you need to skip a data set.
 ## Loading and checking the result
 
 ```python
-from cellpy.utils import batch
+from cellpy import batch
 
 b = batch.load(name="paper01", project="cool_project", batch_col="b01")
 
