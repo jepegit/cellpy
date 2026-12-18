@@ -6403,7 +6403,10 @@ def get(
             is provided, cellpy will try to check if the raw file has been updated since the
             creation of the cellpy-file and select this instead of the raw file if cellpy thinks
             they are similar (use with care!).
-        logging_mode (str): "INFO" or "DEBUG".
+        logging_mode (str): "INFO" or "DEBUG". Logging is opt-in: cellpy sets up
+            its console and file logging only when this, ``custom_log_dir`` or
+            ``custom_log_config_path`` is given (or via
+            ``cellpy.log.setup_logging()``). It never touches the root logger.
         cycle_mode (str): the cycle mode (e.g. "anode" or "full_cell").
         cycle_opening (str): renumber the cycles so each one opens with this step
             direction, ``"charge"`` or ``"discharge"`` (default ``None``: keep the
@@ -6561,14 +6564,9 @@ def get(
     summary_kwargs.setdefault("find_ir", True)
     load_cellpy_file = False
     logging_mode = "DEBUG" if testing else logging_mode
-    # Configure cellpy's own logger (never the root logger) on the first call,
-    # or again when the caller asks for something specific.
-    if (
-        not log.is_configured()
-        or logging_mode
-        or custom_log_dir
-        or custom_log_config_path
-    ):
+    # Logging is opt-in: configure cellpy's own logger (never the root logger)
+    # only when the caller asks for it.
+    if logging_mode or custom_log_dir or custom_log_config_path:
         log.setup_logging(
             default_level=logging_mode,
             testing=testing,

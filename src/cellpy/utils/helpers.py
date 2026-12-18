@@ -21,7 +21,7 @@ from cellpy.parameters.internal_settings import (
     get_headers_normal,
 )
 from cellpy.readers.cellreader import CellpyCell
-from cellpy.utils.batch import Batch
+from cellpy.batch import Batch
 from cellpy.internals.connections import check_connection as _check_connection
 
 logger = logging.getLogger(__name__)

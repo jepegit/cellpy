@@ -413,7 +413,7 @@ and the [`[db_cols]` example](getting_started/configuration.md#example-cellpytom
 **…load a batch?**
 
 ```python
-from cellpy.utils import batch
+from cellpy import batch
 
 b = batch.load(name="paper01", project="cool_project", batch_col="b01")
 ```
