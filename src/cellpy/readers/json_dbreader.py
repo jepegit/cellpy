@@ -443,18 +443,3 @@ class CustomJSONReader(BaseJSONReader):
     @pages_dict.setter
     def pages_dict(self, value: PagesDict):
         self._pages_dict = value
-
-
-if __name__ == "__main__":
-    import pandas as pd
-
-    from pprint import pprint
-
-    pd.set_option("display.max_columns", None)
-    print(f"pandas version: {pd.__version__}")
-
-    local_dir = pathlib.Path(__file__).resolve().parents[3] / "local"
-    json_file = local_dir / "cellpy_journal_table.json"
-    reader = BatBaseJSONReader(json_file, store_raw_data=True)
-    print(80 * "=")
-    pprint(reader.pages_dict)
