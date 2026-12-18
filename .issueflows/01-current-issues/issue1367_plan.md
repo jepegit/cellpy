@@ -78,3 +78,13 @@ and the conformance kit, unchanged except where rule 1 changes the frame.
 - `native_schema=False` and `use_harmonized_raw=False` give the same frame
   (a ported loader has one path, translated to legacy names).
 - `pre_processor_hook` is ignored with a warning.
+
+## arbin_sql_csv / arbin_sql_xlsx port (step 2)
+
+- Both ported (`ArbinSqlCsvLoader`, `ArbinSqlXlsxLoader`); shared tail in
+  `instruments/porting.py` (`harmonized_result`, `native_only`).
+- New hook `hooks.backward_fill`. The legacy xlsx loader filled internal
+  resistance forward and backward; the harmonized path since P1 step 3 lost
+  that (no hooks declared). The port declares both again. csv never filled.
+- No vendor fixtures: tests write small synthetic exports
+  (`tests/test_arbin_sql_exports.py`).

@@ -64,6 +64,30 @@ def forward_fill(
     return hook
 
 
+def backward_fill(
+    *, columns: Sequence[str]
+) -> Callable[[pl.DataFrame], pl.DataFrame]:
+    """Carry the next value backward over the nulls before it.
+
+    The legacy ``arbin_sql_xlsx`` loader fills internal resistance forward
+    *and* backward (a real ``bfill``, unlike ``arbin_sql_h5``), so leading
+    rows get the first measurement. Run after `forward_fill`, only those
+    leading nulls are left to fill.
+
+    Args:
+        columns: the vendor columns to fill. Absent columns are skipped.
+    """
+
+    def hook(frame: pl.DataFrame) -> pl.DataFrame:
+        present = [column for column in columns if column in frame.columns]
+        if not present:
+            return frame
+        return frame.with_columns(pl.col(column).backward_fill() for column in present)
+
+    hook.__name__ = f"backward_fill{list(columns)}"
+    return hook
+
+
 def drop_last_row_if_worse(
     *, columns: Sequence[str]
 ) -> Callable[[pl.DataFrame], pl.DataFrame]:
