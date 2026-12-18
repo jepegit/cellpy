@@ -1,7 +1,7 @@
 """`cellpy run`: journals, folders of journals and database batches.
 
 The run commands use `cellpy.batch` directly. The end-to-end tests run a real
-journal that points at a small ``.cellpy`` test file; the rest stub
+journal that points at a small cellpy (.h5) test file; the rest stub
 ``batch.load`` and check what it was asked for.
 """
 
@@ -20,13 +20,13 @@ from cellpy.batch.journal import FILENAME
 from cellpy.parameters.internal_settings import get_headers_journal
 
 CELL = "20160805_test001_45_cc"
-CELLPY_FILE = pathlib.Path(__file__).parents[1] / "testdata" / "hdf5" / f"{CELL}.cellpy"
+CELLPY_FILE = pathlib.Path(__file__).parents[1] / "testdata" / "hdf5" / f"{CELL}.h5"
 
 
 def _write_journal(folder: pathlib.Path, name: str) -> pathlib.Path:
-    """A one-cell journal pointing at a copy of the test ``.cellpy`` file."""
+    """A one-cell journal pointing at a copy of the tracked test cellpy (.h5) file."""
     hdr = get_headers_journal()
-    cellpy_file = folder / f"{name}.cellpy"
+    cellpy_file = folder / f"{name}.h5"
     shutil.copy(CELLPY_FILE, cellpy_file)
     pages = pl.DataFrame(
         {
