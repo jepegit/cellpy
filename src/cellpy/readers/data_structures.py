@@ -944,15 +944,25 @@ class InstrumentFactory:
             instance of loader class.
         """
 
-        cls = self.loader_class(key)
+        loader_module = self._loader_module(key)
+        # A ported loader (Stage 6 P2) is a plain InstrumentLoader class named
+        # LOADER; CellpyCell reaches it through a binding with the legacy
+        # loader surface.
+        if getattr(loader_module, "LOADER", None) is not None:
+            from cellpy.readers.instruments.binding import ContractLoaderBinding
+
+            return ContractLoaderBinding(loader_module.LOADER, **kwargs)
 
         # TODO: get stored kwargs from self.__kwargs and merge them with the supplied kwargs
         #  (supplied should have preference)
 
-        return cls(**kwargs)
+        return loader_module.DataLoader(**kwargs)
 
     def loader_class(self, key: Union[str, None]) -> type:
         """The loader class registered as ``key``, without instantiating it.
+
+        For a ported module this is its ``LOADER`` (the contract class),
+        otherwise the legacy ``DataLoader``.
 
         Imports only that loader's module (for capability checks such as
         ``issubclass(cls, SupportsChunkedRead)``).
@@ -960,11 +970,19 @@ class InstrumentFactory:
         Raises:
             ValueError: ``key`` is not registered.
         """
+        loader_module = self._loader_module(key)
+        return getattr(loader_module, "LOADER", None) or loader_module.DataLoader
+
+    def _loader_module(self, key: Union[str, None]):
+        """Import the module registered as ``key``.
+
+        Raises:
+            ValueError: ``key`` is not registered.
+        """
         module_name, module_path = self._builders.get(key, (None, None))
         if not module_name:
             raise ValueError(key)
-        loader_module = self._import_loader_module(module_name, module_path)
-        return loader_module.DataLoader
+        return self._import_loader_module(module_name, module_path)
 
     @staticmethod
     def _import_loader_module(module_name: str, module_path):

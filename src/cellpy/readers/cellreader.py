@@ -1480,7 +1480,35 @@ class CellpyCell:
         _module_logger.debug("start iterating through file(s)")
         recalc = kwargs.pop("recalc", True)
 
-        if self.native_schema and getattr(config.reader, "use_harmonized_raw", True):
+        from cellpy.readers.instruments.binding import ContractLoaderBinding
+
+        ported = isinstance(self.loader_class, ContractLoaderBinding)
+        if ported and not self.native_schema:
+            # A ported loader (Stage 6 P2) has one path; translate its native
+            # frames for the legacy schema afterwards.
+            from cellpy.readers.cellpy_file import translate as cellpy_file_translate
+            from cellpycore.config import default_schema
+
+            self._from_raw_native(
+                pre_processor_hook=pre_processor_hook,
+                post_processor_hook=post_processor_hook,
+                is_a_file=is_a_file,
+                refuse_copying=refuse_copying,
+                recalc=recalc,
+                **kwargs,
+            )
+            cellpy_file_translate.to_legacy(self.data)
+            # Native-only raw columns have no legacy name; the legacy loaders
+            # never produced them, so drop them for the legacy schema.
+            native_only = [
+                c
+                for c in (default_schema().raw.epoch_time_utc, default_schema().raw.mask)
+                if c in self.data.raw.columns
+            ]
+            if native_only:
+                self.data.raw = self.data.raw.drop(columns=native_only)
+            return self
+        if ported or (self.native_schema and getattr(config.reader, "use_harmonized_raw", True)):
             # Stage 6 P1 (#1366): every raw file, single or multi-file, goes
             # through the loader contract and arrives in native names.
             return self._from_raw_native(
@@ -1623,6 +1651,7 @@ class CellpyCell:
         dialect.
         """
         from cellpy.readers.cellpy_file import translate as cellpy_file_translate
+        from cellpy.readers.instruments.binding import ContractLoaderBinding
         from cellpy.readers.instruments.harmonize import ResetGranularityWarning
         from cellpy.readers.instruments.legacy_adapter import read_legacy
         from cellpy.readers.thread_warnings import capture
@@ -1645,46 +1674,64 @@ class CellpyCell:
             # Vendor parse warnings stay silent, as before, but a rebase or a
             # suspicious reset declaration must reach the user (#989, #1290).
             with capture(record=True) as caught:
-                result, new_data = read_legacy(
-                    self.loader_class,
-                    file_name,
-                    refuse_copying=refuse_copying,
-                    pre_processor_hook=pre_processor_hook,
-                    wrap_errors=False,
-                    **kwargs,
-                )
+                if isinstance(self.loader_class, ContractLoaderBinding):
+                    # A ported loader (Stage 6 P2): one result per test.
+                    results, shells = self.loader_class.read(
+                        file_name,
+                        refuse_copying=refuse_copying,
+                        pre_processor_hook=pre_processor_hook,
+                        **kwargs,
+                    )
+                    tests = list(zip(results, shells))
+                else:
+                    tests = [
+                        read_legacy(
+                            self.loader_class,
+                            file_name,
+                            refuse_copying=refuse_copying,
+                            pre_processor_hook=pre_processor_hook,
+                            wrap_errors=False,
+                            **kwargs,
+                        )
+                    ]
             for item in caught:
                 if issubclass(item.category, ResetGranularityWarning):
                     warnings.warn(item.message, stacklevel=2)
 
-            if post_processor_hook is not None:
-                new_data = post_processor_hook(new_data)
+            # Several tests in one file are joined like continuation files
+            # (#1367): data points, cycles and test time continue.
+            for position, (result, new_data) in enumerate(tests):
+                if post_processor_hook is not None:
+                    new_data = post_processor_hook(new_data)
 
-            raw = result.raw.to_pandas()
-            if data is None:
-                data = new_data
-            else:
-                if recalc:
-                    _shift_continuation_raw(
-                        raw,
-                        last_data_point=last_data_point,
-                        last_cycle=last_cycle,
-                        diff_time=self._continuation_time_shift(
-                            data.meta_common.start_datetime,
-                            new_data.meta_common.start_datetime,
-                        ),
-                        data_point_col=s.datapoint_num,
-                        cycle_col=s.cycle_num,
-                        test_time_col=s.test_time,
-                    )
-                if not isinstance(data.loaded_from, (list, tuple)):
-                    data.loaded_from = [data.loaded_from]
-                data.loaded_from.append(new_data.loaded_from)
-                data.raw_data_files.extend(new_data.raw_data_files)
-                data.raw_data_files_length.extend(new_data.raw_data_files_length)
-            raw_frames.append(raw)
-            last_data_point = _max_or(raw, s.datapoint_num, last_data_point)
-            last_cycle = _max_or(raw, s.cycle_num, last_cycle)
+                raw = result.raw.to_pandas()
+                if data is None:
+                    data = new_data
+                else:
+                    if recalc:
+                        _shift_continuation_raw(
+                            raw,
+                            last_data_point=last_data_point,
+                            last_cycle=last_cycle,
+                            diff_time=self._continuation_time_shift(
+                                data.meta_common.start_datetime,
+                                new_data.meta_common.start_datetime,
+                            ),
+                            data_point_col=s.datapoint_num,
+                            cycle_col=s.cycle_num,
+                            test_time_col=s.test_time,
+                        )
+                    if position == 0:  # a new file, not another test in the same one
+                        if not isinstance(data.loaded_from, (list, tuple)):
+                            data.loaded_from = [data.loaded_from]
+                        data.loaded_from.append(new_data.loaded_from)
+                        data.raw_data_files.extend(new_data.raw_data_files)
+                        data.raw_data_files_length.extend(new_data.raw_data_files_length)
+                    else:
+                        data.raw_data_files_length[-1] += len(raw)
+                raw_frames.append(raw)
+                last_data_point = _max_or(raw, s.datapoint_num, last_data_point)
+                last_cycle = _max_or(raw, s.cycle_num, last_cycle)
 
         if len(raw_frames) > 1:
             raw = externals.pandas.concat(raw_frames, ignore_index=True)

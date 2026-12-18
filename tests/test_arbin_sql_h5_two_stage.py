@@ -13,7 +13,6 @@ import warnings
 import polars as pl
 import pytest
 
-from cellpy.exceptions import LoaderError
 from cellpy.readers import data_structures as ds
 
 SOURCE = "testdata/data/20200624_test001_cc_01.h5"
@@ -69,31 +68,10 @@ def test_internal_resistance_is_forward_filled_by_the_declared_hook():
 
 
 @pytest.mark.essential
-def test_declarations_before_parse_raises():
-    loader = _loader()
-    with pytest.raises(LoaderError, match="before parse"):
-        loader.declarations()
-
-
-@pytest.mark.essential
-def test_epoch_time_utc_is_the_vendor_ticks_as_absolute_utc():
-    """``epoch_time_utc`` = Arbin's integer Date_Time ticks x 100, exactly.
-
-    Arbin stores the wall-clock instant as an integer of 100 ns ticks since the
-    Unix epoch (``epoch seconds x 1e7``). The native column is that instant as
-    absolute int64 ns UTC, so ``ticks x 100`` is the whole derivation — checked
-    against the vendor frame rather than the legacy ``date_time``, which the
-    legacy path decodes host-local (``datetime.fromtimestamp``) and so differs by
-    the host offset off-UTC. This assertion is host-independent and exact.
-    """
-    from cellpy.readers.instruments.harmonize import harmonize
-
-    loader, vendor = _parsed()
-    raw = harmonize(vendor, loader.declarations(), strict=False)
-
-    ticks = vendor["Date_Time"].cast(pl.Int64) * 100
-    difference = (raw["epoch_time_utc"] - ticks).abs().max()
-    assert difference == 0, f"epoch_time_utc is not the vendor ticks: off by {difference}"
+def test_declarations_need_no_parse():
+    """The ported loader's declarations are static (Stage 6 P2, #1367)."""
+    declarations = _loader().declarations()
+    assert declarations.column_map["Voltage"] == "potential"
 
 
 # --- one read, no legacy datetime work on the success path (#902) ----------
@@ -115,25 +93,9 @@ def hdf_select_counter(monkeypatch):
     return calls
 
 
-@pytest.fixture
-def datetime_apply_spy(monkeypatch):
-    """Count ``from_arbin_to_datetime`` calls (the row-wise legacy decode)."""
-    from cellpy.readers.instruments import arbin_sql_h5
-
-    calls = []
-    original = arbin_sql_h5.from_arbin_to_datetime
-
-    def _spy(n):
-        calls.append(n)
-        return original(n)
-
-    monkeypatch.setattr(arbin_sql_h5, "from_arbin_to_datetime", _spy)
-    return calls
-
-
 @pytest.mark.essential
-def test_two_stage_load_reads_the_hdf_once(hdf_select_counter, datetime_apply_spy):
-    """parse() + loader() share one read, and no row-wise datetime decode (#902)."""
+def test_load_reads_the_hdf_once(hdf_select_counter):
+    """One read of each table per load (#902)."""
     import cellpy
 
     with warnings.catch_warnings():
@@ -149,53 +111,6 @@ def test_two_stage_load_reads_the_hdf_once(hdf_select_counter, datetime_apply_sp
     assert cell.data.raw is not None and len(cell.data.raw)
     # data_df / info_df / stat_df, once - not twice.
     assert hdf_select_counter == ["data_df", "info_df", "stat_df"], hdf_select_counter
-    # Only the single start_datetime value, never the whole column.
-    assert len(datetime_apply_spy) <= 1, len(datetime_apply_spy)
-
-
-@pytest.mark.essential
-def test_legacy_path_still_runs_the_legacy_post_process(
-    monkeypatch, datetime_apply_spy
-):
-    """On the legacy path (harmonized raw switched off) the legacy datetime decode runs.
-
-    Since Stage 6 P1 (#1366) there is no silent fallback from the contract
-    path to the legacy one; ``config.reader.use_harmonized_raw = False`` is
-    the way onto it.
-    """
-    import cellpy
-    from cellpy import config
-
-    monkeypatch.setattr(config.reader, "use_harmonized_raw", False)
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        cell = cellpy.get(
-            SOURCE,
-            instrument="arbin_sql_h5",
-            mass=1.0,
-            testing=True,
-            auto_summary=False,
-        )
-
-    assert cell.data.raw is not None and len(cell.data.raw)
-    assert len(datetime_apply_spy) > 1, "legacy _post_process did not run"
-
-
-@pytest.mark.essential
-def test_parse_honours_refuse_copying_for_a_local_file():
-    """``refuse_copying=True`` reads the file where it lies (#902)."""
-    import pathlib
-
-    loader = _loader()
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        loader.parse(SOURCE, refuse_copying=True)
-
-    assert loader.refuse_copying is True
-    assert pathlib.Path(loader.temp_file_path).resolve() == pathlib.Path(
-        SOURCE
-    ).resolve()
 
 
 @pytest.mark.essential
@@ -223,3 +138,84 @@ def test_two_stage_capacities_match_the_legacy_loader_stage_frame():
         assert difference is not None and difference < 1e-9, (
             f"{column} differs by {difference}"
         )
+
+
+# --- ported loader (Stage 6 P2, #1367) ------------------------------------------
+
+
+@pytest.mark.essential
+def test_factory_returns_a_binding_over_the_ported_loader():
+    from cellpy.readers.instruments.arbin_sql_h5 import ArbinSqlH5Loader
+    from cellpy.readers.instruments.binding import ContractLoaderBinding
+
+    loader = _loader()
+    assert isinstance(loader, ContractLoaderBinding)
+    assert isinstance(loader.loader, ArbinSqlH5Loader)
+    assert ds.generate_default_factory().loader_class("arbin_sql_h5") is ArbinSqlH5Loader
+
+
+@pytest.mark.essential
+def test_passes_the_conformance_kit():
+    from pathlib import Path
+
+    from cellpy.readers.instruments.arbin_sql_h5 import ArbinSqlH5Loader
+    from cellpy.readers.instruments.testing import check_loader
+
+    check_loader(ArbinSqlH5Loader, Path(SOURCE))
+
+
+@pytest.mark.essential
+def test_resumed_segments_are_joined():
+    """The fixture is one test resumed twice (Test_ID 1, 2, 3 in data_df).
+
+    Data points continue across the segments instead of restarting at 1;
+    Arbin's test time (already continuing), cycle and step are untouched.
+    """
+    from cellpy.readers.instruments.arbin_sql_h5 import read_h5
+
+    frames = read_h5(SOURCE)
+    assert frames["data_df"]["Test_ID"].nunique() == 3
+    _, vendor = _parsed()
+    points = vendor["Data_Point"].to_list()
+    assert points == sorted(points) and len(set(points)) == len(points)
+    raw = frames["data_df"].drop_duplicates()
+    assert vendor["Test_Time"].to_list() == raw["Test_Time"].to_list()
+    assert vendor["Cycle_Index"].to_list() == sorted(vendor["Cycle_Index"].to_list())
+
+
+@pytest.mark.essential
+def test_join_leaves_a_single_segment_alone():
+    import pandas as pd
+
+    from cellpy.readers.instruments.arbin_sql_h5 import join_resumed_segments
+
+    frame = pd.DataFrame({"Test_ID": [1, 1], "Data_Point": [1, 2], "Test_Time": [0.0, 1.0]})
+    assert join_resumed_segments(frame).equals(frame)
+
+
+@pytest.mark.essential
+def test_meta_comes_from_info_df():
+    import cellpy
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        cell = cellpy.get(SOURCE, instrument="arbin_sql_h5", testing=True, auto_summary=False)
+    meta = cell.data.meta_test_dependent
+    assert meta.test_ID == 1
+    assert meta.channel_index == 2
+    assert cell.data.meta_common.start_datetime is not None
+    assert cell.data.raw_limits["stable_charge_hard"] == 0.9
+
+
+@pytest.mark.essential
+def test_harmonized_raw_switch_does_not_change_a_ported_loader(monkeypatch):
+    """A ported loader has one path; ``use_harmonized_raw=False`` changes nothing."""
+    import cellpy
+    from cellpy import config
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        first = cellpy.get(SOURCE, instrument="arbin_sql_h5", testing=True, auto_summary=False)
+        monkeypatch.setattr(config.reader, "use_harmonized_raw", False)
+        second = cellpy.get(SOURCE, instrument="arbin_sql_h5", testing=True, auto_summary=False)
+    assert first.data.raw.equals(second.data.raw)

@@ -47,6 +47,26 @@ _REGISTRY: dict[str, type] | None = None
 _REQUIRED_CAPABILITIES = ("name", "instrument", "supported_suffixes")
 
 
+def _builtin(name: str) -> type | None:
+    """The built-in loader called ``name``, or None.
+
+    A ported module (one that defines ``LOADER``, Stage 6 P2) gives that
+    class; a module still on the legacy shell gives its face from
+    `legacy_adapter`.
+    """
+    if name in BUILTIN_LOADERS:
+        return builtin_loader(name)
+    if not name.isidentifier():
+        return None
+    import importlib
+    import importlib.util
+
+    module_name = f"cellpy.readers.instruments.{name}"
+    if importlib.util.find_spec(module_name) is None:
+        return None
+    return getattr(importlib.import_module(module_name), "LOADER", None)
+
+
 def _validate_capabilities(loader_cls: type, source: str) -> None:
     """Reject a loader the registry could not route, and say why."""
     missing = [
@@ -111,7 +131,7 @@ def _discover() -> dict[str, type]:
             continue
 
         key = loader_cls.name
-        if key in BUILTIN_LOADERS:
+        if _builtin(key) is not None:
             logger.warning(
                 "instrument loader %r from entry point %r has the name of a "
                 "built-in loader; keeping the built-in",
@@ -151,7 +171,7 @@ def register(loader_cls: type) -> None:
     declare an entry point instead so they are found without a call.
     """
     _validate_capabilities(loader_cls, "direct registration")
-    if loader_cls.name in BUILTIN_LOADERS:
+    if _builtin(loader_cls.name) is not None:
         raise LoaderError(
             f"{loader_cls!r}: {loader_cls.name!r} is the name of a built-in "
             f"loader; choose another name."
@@ -185,8 +205,10 @@ def find_loader(
     own cheap ``can_load()`` sniff. A built-in loader is found by its exact
     name only (see the module docstring).
     """
-    if instrument is not None and instrument in BUILTIN_LOADERS:
-        return builtin_loader(instrument)
+    if instrument is not None:
+        builtin = _builtin(instrument)
+        if builtin is not None:
+            return builtin
 
     registry = get_registry()
 
