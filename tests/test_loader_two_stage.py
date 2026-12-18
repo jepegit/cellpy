@@ -144,17 +144,18 @@ def test_unit_labels_override_lands_in_unit_labels_not_raw_limits():
     ``Current({{ current }})``) could not be overridden this way, while the
     unit-label strings silently polluted ``raw_limits``.
     """
-    loader = _loader("neware_txt", model="one")
-    raw_limits_before = dict(loader.config_params.raw_limits)
+    from cellpy.readers.instruments.neware_txt import NewareTxtLoader
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        # sep is given so the branch runs without touching the auto-formatter.
-        loader.parse_loader_parameters(sep="\t", unit_labels={"current": "A"})
+    loader = NewareTxtLoader(instrument_config={"model": "one"})
+    params = loader.configuration()
+    raw_limits_before = dict(params.raw_limits)
+    loader._apply_overrides(params, {"unit_labels": {"current": "A"}})
 
-    assert loader.config_params.unit_labels["current"] == "A", (
+    assert params.unit_labels["current"] == "A", (
         "unit_labels override did not reach config_params.unit_labels"
     )
-    assert dict(loader.config_params.raw_limits) == raw_limits_before, (
+    assert dict(params.raw_limits) == raw_limits_before, (
         "unit_labels override leaked into config_params.raw_limits"
     )
+    # Overrides work on a deep copy; a fresh configuration is untouched.
+    assert loader.configuration().raw_limits == raw_limits_before

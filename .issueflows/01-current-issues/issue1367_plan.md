@@ -88,3 +88,22 @@ and the conformance kit, unchanged except where rule 1 changes the frame.
   that (no hooks declared). The port declares both again. csv never filled.
 - No vendor fixtures: tests write small synthetic exports
   (`tests/test_arbin_sql_exports.py`).
+
+## maccor_txt / neware_txt port (step 3)
+
+- New `instruments/config_txt.py`: `ConfigTxtLoader`, the contract-native
+  successor of `TxtLoader` (configuration modules, formatters with
+  auto-detect, pre-processors on a temp copy, `load_since`). The delimiter
+  detection moved there from `base.py` (re-exported). `TxtLoader` stays in
+  `base.py` for `local_instrument` and `batmo_bdf` until they move.
+- `MaccorTxtLoader`, `NewareTxtLoader` subclass it. Load keywords
+  (`sep`, `skiprows`, `raw_units`, `unit_labels`, `raw_limits`, ...) update a
+  deep copy of the configuration.
+- Binding: passes `instrument_config` to loaders that take it (model is
+  needed for `raw_limits` / `raw_units`); `update()` checks the wrapped
+  loader for `SupportsIncrementalLoad`; `build_data` sets
+  `FileID.last_data_point`.
+- Legacy-schema raw (`native_schema=False`) no longer carries vendor columns
+  without a cellpy name (as the native default already did); `test_ID` is 0
+  instead of None. Goldens regenerated.
+- `maccor_txt_native` (test-only pilot) left as is; remove with P4a.

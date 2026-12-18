@@ -84,12 +84,23 @@ def build_data(source: Any, result: LoaderResult) -> Any:
     from cellpy.readers import data_structures as ds
     from cellpy.readers.test_meta import apply_test_meta_to_legacy
 
+    from cellpycore.config import default_schema
+
     data = ds.Data()
     data.loaded_from = source
-    data.raw_data_files.append(ds.FileID(source))
+    fid = ds.FileID(source)
+    data.raw_data_files.append(fid)
     data.raw = result.raw.to_pandas()
     data.raw_data_files_length.append(len(data.raw))
+    # As the legacy loaders did (identify_last_data_point): update() uses it.
+    datapoint = default_schema().raw.datapoint_num
+    last = data.raw[datapoint].max() if datapoint in data.raw.columns and len(data.raw) else 0
+    fid.last_data_point = int(last) if last and last > 0 else 0
     data.summary = pd.DataFrame()
+    # Instrument units by value, as the legacy loaders stamped them (#508).
+    from cellpy.parameters.internal_settings import merge_raw_units
+
+    data.raw_units = merge_raw_units(_units_as_dict(result.raw_units))
 
     test_meta = result.test_meta
     if result.cell_meta is not None:
@@ -98,17 +109,26 @@ def build_data(source: Any, result: LoaderResult) -> Any:
     return data
 
 
-def _instantiate(loader_cls: type) -> Any:
-    """``loader_cls(keep_passthrough=True)`` if it takes that keyword, else ``loader_cls()``."""
+def _instantiate(loader_cls: type, instrument_config: dict | None = None) -> Any:
+    """Instantiate ``loader_cls`` with the keywords it takes.
+
+    ``keep_passthrough=True`` when offered (the legacy loaders kept columns
+    without a native name), and ``instrument_config`` when offered (a
+    configuration-driven loader needs its model before any file is read,
+    for ``raw_limits`` / ``raw_units``).
+    """
     import inspect
 
     try:
         parameters = inspect.signature(loader_cls).parameters
     except (TypeError, ValueError):
         parameters = {}
+    kwargs: dict[str, Any] = {}
     if "keep_passthrough" in parameters:
-        return loader_cls(keep_passthrough=True)
-    return loader_cls()
+        kwargs["keep_passthrough"] = True
+    if "instrument_config" in parameters and instrument_config:
+        kwargs["instrument_config"] = instrument_config
+    return loader_cls(**kwargs)
 
 
 class ContractLoaderBinding:
@@ -128,8 +148,8 @@ class ContractLoaderBinding:
         # stateless by contract. Columns without a native name (the
         # ``date_time`` shim, vendor extras) are kept, as the legacy loaders
         # kept them, when the loader offers that switch.
-        self.loader = _instantiate(loader_cls)
-        self._raw_units: dict[str, str] = _units_as_dict(getattr(loader_cls, "raw_units", None))
+        self.loader = _instantiate(loader_cls, self.instrument_config)
+        self._raw_units: dict[str, str] = _units_as_dict(getattr(self.loader, "raw_units", None))
         # Read by the legacy loaders; harmless here.
         self._harmonized_prefetch_ok = False
         self.refuse_copying = False
@@ -137,7 +157,7 @@ class ContractLoaderBinding:
     def __getattr__(self, name: str) -> Any:
         # Only called for names not found on the binding: parse,
         # declarations, load_since, chunked_reader, ... come from the loader,
-        # so isinstance(binding, SupportsIncrementalLoad) sees them.
+        # (Protocol isinstance checks do not see these: check `.loader`.)
         if name in ("loader", "loader_cls"):
             raise AttributeError(name)
         return getattr(self.loader, name)
@@ -157,7 +177,7 @@ class ContractLoaderBinding:
         return getattr(self, parameter)
 
     def get_raw_limits(self) -> dict[str, float]:
-        return dict(getattr(self.loader_cls, "raw_limits", None) or DEFAULT_RAW_LIMITS)
+        return dict(getattr(self.loader, "raw_limits", None) or DEFAULT_RAW_LIMITS)
 
     def get_raw_units(self) -> dict[str, str]:
         return dict(self._raw_units)

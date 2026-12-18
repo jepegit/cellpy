@@ -137,8 +137,10 @@ def test_update_uses_full_reload_for_non_incremental_loader(live_file, full_cell
     monkeypatch.setattr(c, "_update_incremental", _no_incremental)
     # Pretend the loader lacks load_since (a fresh subclass sidesteps the ABC
     # isinstance cache): the protocol check must route to full reload.
-    not_incremental = type("NotIncremental", (type(c.loader_class),), {"load_since": None})
-    c.loader_class.__class__ = not_incremental
+    # A ported loader sits inside a binding (Stage 6 P2); the check looks at it.
+    target = getattr(c.loader_class, "loader", c.loader_class)
+    not_incremental = type("NotIncremental", (type(target),), {"load_since": None})
+    target.__class__ = not_incremental
     _grow(live_file)
     assert c.update() is True
     assert calls == []
