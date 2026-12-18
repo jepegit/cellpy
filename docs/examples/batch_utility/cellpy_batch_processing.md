@@ -12,7 +12,7 @@
 
     [:material-github: Open the notebook on GitHub](https://github.com/jepegit/cellpy/blob/master/examples/batch_utility/cellpy_batch_processing.ipynb){ .md-button } — or get every notebook and its data with `cellpy pull --examples`.
 
-The batch processing routines allow for convenient processing and comparison of multiple datasets simultaneously. These rely on a proper configuration of cellpy, including a properly working config file and a database file. A basic introduction on how to setup and use the batch processing routines is given here.
+The batch utility loads many cells as one job, so you can process and compare them together. It reads a list of cells (the *journal*) from a database, loads every cell, and keeps the result in one `Batch` object. This notebook shows how to set it up and use it with `cellpy.batch`.
 
 ## Setting up things properly
 
@@ -28,17 +28,17 @@ For more details on the config file, have a look at [Setup and configuration](..
 
 
 ### The database file
-This notebook uses the `cellpy` `batch` utility. For it to work properly (or at all) you will have to provide it with a database. Currently, `cellpy` ships with a very simple database solution that hardly justifies its name as a database. It reads an excel-file where the first row acts as column headers, the second provides the type (*e.g.* string, bool, etc), and the rest provides the necessary information for each of the cells (one row pr. cell). You can of course choose to implement a database and a loader your self.
+The batch utility needs a database that says which cells belong to a batch. `cellpy` ships with a very simple one: an Excel file where the first row holds the column headers, the second row the type (*e.g.* string, bool), and each following row describes one cell. You can also write your own database reader.
 
-A sample excel file ("db-file") is provided within the [examples folder on GitHub](https://github.com/jepegit/cellpy/tree/master/examples/cellpy%20batch%20utility). You will need fill inn values manually, one row for each cell you want to load. Then you will have to put it in the database folder (as defined in your config file where it says `db_file:` in the `Paths`-section). The name of the file must also be the same as defined in the config-file (`db_filename:`, *i.e* `cellpy_db.xlsx` in the example config file snippet above).
+A sample file (`cellpy_db.xlsx`) is in the [examples folder on GitHub](https://github.com/jepegit/cellpy/tree/master/examples/batch_utility). Fill in one row for each cell you want to load, and put the file where `config.paths.db_path` and `config.paths.db_filename` point. [Set up the cellpy database](../../guides/batch_database.md) describes the columns.
 
-When `cellpy` reads the file, it uses the batch column (see below) to select which rows (*i.e.* cells) to load. For example, if the "b01" batch column is the one you tell `cellpy` to use and you provide it with the name "casandras_experiment", it will only select the rows that has "casandras_experiment" in the "b01" column. You provide `cellpy` with the "lookup" name when you issue the `batch.init` command, for example:
+`cellpy` uses a *batch column* to pick the rows of one batch. If you load the batch named "paper01" with batch column "b01", it selects the rows that have "paper01" in the "b01" column:
 
 ```python
-b = batch.init("paper01", "cool_project", batch_col="b01")
+b = batch.load("paper01", "cool_project", batch_col="b01")
 ```
 
-You must always have the columns colored green filled out. And make sure that the `id` column (the first one in the example xlsx file) has a unique integer for each row (it is used as a "key" when looking up stuff from the file).
+Always fill in the columns coloured green, and give every row a unique integer in the `id` column (the first one); it is used as the key for each row.
 
 ### Filenames
 Make sure that the names of your experiment-files (for example your .res files) are of the form `date_something_that_describes_the_cell.res` (this is the name-format supported at the moment).
@@ -47,14 +47,11 @@ Make sure that the names of your experiment-files (for example your .res files) 
 
 
 ```python
-import numpy as np
 import matplotlib.pyplot as plt
-import plotly.express as px
 from rich import print
 
-import cellpy
 import cellpy.config as config
-from cellpy.utils import batch
+from cellpy import batch
 from cellpy.collect import summary_collector, cycles_collector, ica_collector
 ```
 
@@ -72,8 +69,8 @@ config.paths.batchfiledir = "out"
 config.paths.outdatadir = "out"
 ```
 
-### Initialising the cellpy batch object
-To create *Journal Pages*, appropriate names for the project and the experiment have to be set:
+### Loading the batch
+A batch is identified by its name, the project it belongs to, and the database column that lists it:
 
 
 ```python
@@ -82,90 +79,22 @@ name = "paper01"
 batch_col = "b01"
 ```
 
-
-```python
-print(" INITIALISATION OF BATCH ".center(80, "="))
-b = batch.init(name, project, batch_col=batch_col)
-```
-
-    =========================== INITIALISATION OF BATCH ============================
-
-
-Setting some parameters on automatic export of selected files:
+`batch.load` does the whole job in one call. It reads the rows for this batch from the database and writes them as journal pages, finds the raw files for each cell, and loads every cell. Then it saves a `.cellpy` file for each cell and the journal (`cellpy_batch_paper01.json`), here in the `out` folder:
 
 
 ```python
-b.experiment.export_raw = False
-b.experiment.export_cycles = False
-b.experiment.export_ica = False
+b = batch.load(name, project, batch_col=batch_col, journal_dir="out", progress=False)
 ```
 
-Load info from your database and write the corresponding journal pages:
+The next time you run this cell, `batch.load` reuses the saved journal and opens the `.cellpy` files instead of the raw files, which is much faster. Some useful options:
 
+- `allow_from_journal=False` builds the journal from the database again (for example after you edited the Excel file).
+- `force_raw_file=True` reads the raw files again; `force_cellpy=True` only uses the `.cellpy` files.
+- `force_recalc=True` remakes the step table and summary, which you need after changing, for example, the mass or nominal capacity in the journal.
+- `executor="threads"` reopens many local `.cellpy` files in parallel.
+- `progress=False` turns off the progress bars (used here to keep the page short).
 
-```python
-b.create_journal()
-```
-
-
-
-
-    Journal(name='paper01', project='cool_project', pages=shape: (7, 19)
-    ┌─────────────┬──────────┬──────────┬────────────┬───┬───────┬────────────┬────────────┬───────────┐
-    │ filename    ┆ argument ┆ mass     ┆ total_mass ┆ … ┆ group ┆ raw_file_n ┆ cellpy_fil ┆ sub_group │
-    │ ---         ┆ ---      ┆ ---      ┆ ---        ┆   ┆ ---   ┆ ames       ┆ e_name     ┆ ---       │
-    │ str         ┆ null     ┆ f64      ┆ f64        ┆   ┆ i64   ┆ ---        ┆ ---        ┆ i64       │
-    │             ┆          ┆          ┆            ┆   ┆       ┆ list[str]  ┆ str        ┆           │
-    ╞═════════════╪══════════╪══════════╪════════════╪═══╪═══════╪════════════╪════════════╪═══════════╡
-    │ 20180418_sf ┆ null     ┆ 0.337149 ┆ 0.56       ┆ … ┆ 1     ┆ ["C:\scrip ┆ data\cellp ┆ 1         │
-    │ 033_2_cc    ┆          ┆          ┆            ┆   ┆       ┆ ting\cellp ┆ yfiles\201 ┆           │
-    │             ┆          ┆          ┆            ┆   ┆       ┆ y-workspac ┆ 80418_sf03 ┆           │
-    │             ┆          ┆          ┆            ┆   ┆       ┆ …          ┆ …          ┆           │
-    │ 20180418_sf ┆ null     ┆ 0.343169 ┆ 0.57       ┆ … ┆ 1     ┆ ["C:\scrip ┆ data\cellp ┆ 2         │
-    │ 033_3_cc    ┆          ┆          ┆            ┆   ┆       ┆ ting\cellp ┆ yfiles\201 ┆           │
-    │             ┆          ┆          ┆            ┆   ┆       ┆ y-workspac ┆ 80418_sf03 ┆           │
-    │             ┆          ┆          ┆            ┆   ┆       ┆ …          ┆ …          ┆           │
-    │ 20180418_sf ┆ null     ┆ 0.288984 ┆ 0.48       ┆ … ┆ 1     ┆ ["C:\scrip ┆ data\cellp ┆ 3         │
-    │ 033_4_cc    ┆          ┆          ┆            ┆   ┆       ┆ ting\cellp ┆ yfiles\201 ┆           │
-    │             ┆          ┆          ┆            ┆   ┆       ┆ y-workspac ┆ 80418_sf03 ┆           │
-    │             ┆          ┆          ┆            ┆   ┆       ┆ …          ┆ …          ┆           │
-    │ 20180418_sf ┆ null     ┆ 0.295005 ┆ 0.49       ┆ … ┆ 1     ┆ ["C:\scrip ┆ data\cellp ┆ 4         │
-    │ 033_5_cc    ┆          ┆          ┆            ┆   ┆       ┆ ting\cellp ┆ yfiles\201 ┆           │
-    │             ┆          ┆          ┆            ┆   ┆       ┆ y-workspac ┆ 80418_sf03 ┆           │
-    │             ┆          ┆          ┆            ┆   ┆       ┆ …          ┆ …          ┆           │
-    │ 20180420_sf ┆ null     ┆ 0.572383 ┆ 0.95       ┆ … ┆ 2     ┆ ["C:\scrip ┆ data\cellp ┆ 1         │
-    │ 036_2_cc    ┆          ┆          ┆            ┆   ┆       ┆ ting\cellp ┆ yfiles\201 ┆           │
-    │             ┆          ┆          ┆            ┆   ┆       ┆ y-workspac ┆ 80420_sf03 ┆           │
-    │             ┆          ┆          ┆            ┆   ┆       ┆ …          ┆ …          ┆           │
-    │ 20180420_sf ┆ null     ┆ 0.716985 ┆ 1.19       ┆ … ┆ 2     ┆ ["C:\scrip ┆ data\cellp ┆ 2         │
-    │ 036_3_cc    ┆          ┆          ┆            ┆   ┆       ┆ ting\cellp ┆ yfiles\201 ┆           │
-    │             ┆          ┆          ┆            ┆   ┆       ┆ y-workspac ┆ 80420_sf03 ┆           │
-    │             ┆          ┆          ┆            ┆   ┆       ┆ …          ┆ …          ┆           │
-    │ 20180420_sf ┆ null     ┆ 0.584433 ┆ 0.97       ┆ … ┆ 2     ┆ ["C:\scrip ┆ data\cellp ┆ 3         │
-    │ 036_4_cc    ┆          ┆          ┆            ┆   ┆       ┆ ting\cellp ┆ yfiles\201 ┆           │
-    │             ┆          ┆          ┆            ┆   ┆       ┆ y-workspac ┆ 80420_sf03 ┆           │
-    │             ┆          ┆          ┆            ┆   ┆       ┆ …          ┆ …          ┆           │
-    └─────────────┴──────────┴──────────┴────────────┴───┴───────┴────────────┴────────────┴───────────┘, session={'starred': None, 'bad_cells': None, 'bad_cycles': None, 'notes': None}, meta={'name': 'paper01', 'project': 'cool_project'})
-
-
-
-Create the appropriate folders where cellpy will place the output files:
-
-
-```python
-b.paginate()
-```
-
-
-
-
-    (WindowsPath('C:/scripting/cellpy-workspace/cellpy/docs/examples/batch_utility'),
-     WindowsPath('C:/scripting/cellpy-workspace/cellpy/docs/examples/batch_utility/dump'),
-     WindowsPath('C:/scripting/cellpy-workspace/cellpy/docs/examples/batch_utility/dump/raw_data'))
-
-
-
-Have a look at the resulting dataframe:
+Have a look at the journal pages (one row per cell):
 
 
 ```python
@@ -175,33 +104,40 @@ b.pages
 
 
 
-<div class="cellpy-dataframe">
-<small>shape: (7, 19)</small><table border="1" class="dataframe"><thead><tr><th>filename</th><th>argument</th><th>mass</th><th>total_mass</th><th>nom_cap_specifics</th><th>file_name_indicator</th><th>loading</th><th>nom_cap</th><th>area</th><th>experiment</th><th>fixed</th><th>label</th><th>cell_type</th><th>instrument</th><th>comment</th><th>group</th><th>raw_file_names</th><th>cellpy_file_name</th><th>sub_group</th></tr><tr><td>str</td><td>null</td><td>f64</td><td>f64</td><td>null</td><td>str</td><td>f64</td><td>f64</td><td>f64</td><td>str</td><td>i64</td><td>str</td><td>str</td><td>str</td><td>str</td><td>i64</td><td>list[str]</td><td>str</td><td>i64</td></tr></thead><tbody><tr><td>&quot;20180418_sf033_2_cc&quot;</td><td>null</td><td>0.337149</td><td>0.56</td><td>null</td><td>&quot;20180418_sf033_2_cc&quot;</td><td>0.190787</td><td>3118.817466</td><td>1.767146</td><td>&quot;cycling&quot;</td><td>0</td><td>&quot;sf033_2&quot;</td><td>&quot;anode&quot;</td><td>&quot;arbin_res&quot;</td><td>&quot;SF12 Filter D micro-slurry&quot;</td><td>1</td><td>[&quot;C:\scripting\cellpy-workspace\cellpy\docs\examples\batch_utility\data\raw\20180418_sf033_2_cc_01.res&quot;]</td><td>&quot;data\cellpyfiles\20180418_sf03…</td><td>1</td></tr><tr><td>&quot;20180418_sf033_3_cc&quot;</td><td>null</td><td>0.343169</td><td>0.57</td><td>null</td><td>&quot;20180418_sf033_3_cc&quot;</td><td>0.194194</td><td>3118.817466</td><td>1.767146</td><td>&quot;cycling&quot;</td><td>0</td><td>&quot;sf033_3&quot;</td><td>&quot;anode&quot;</td><td>&quot;arbin_res&quot;</td><td>&quot;SF12 Filter D micro-slurry&quot;</td><td>1</td><td>[&quot;C:\scripting\cellpy-workspace\cellpy\docs\examples\batch_utility\data\raw\20180418_sf033_3_cc_01.res&quot;]</td><td>&quot;data\cellpyfiles\20180418_sf03…</td><td>2</td></tr><tr><td>&quot;20180418_sf033_4_cc&quot;</td><td>null</td><td>0.288984</td><td>0.48</td><td>null</td><td>&quot;20180418_sf033_4_cc&quot;</td><td>0.163532</td><td>3118.817466</td><td>1.767146</td><td>&quot;cycling&quot;</td><td>0</td><td>&quot;sf033_4&quot;</td><td>&quot;anode&quot;</td><td>&quot;arbin_res&quot;</td><td>&quot;SF12 Filter D micro-slurry&quot;</td><td>1</td><td>[&quot;C:\scripting\cellpy-workspace\cellpy\docs\examples\batch_utility\data\raw\20180418_sf033_4_cc_01.res&quot;]</td><td>&quot;data\cellpyfiles\20180418_sf03…</td><td>3</td></tr><tr><td>&quot;20180418_sf033_5_cc&quot;</td><td>null</td><td>0.295005</td><td>0.49</td><td>null</td><td>&quot;20180418_sf033_5_cc&quot;</td><td>0.166939</td><td>3118.817466</td><td>1.767146</td><td>&quot;cycling&quot;</td><td>0</td><td>&quot;sf033_5&quot;</td><td>&quot;anode&quot;</td><td>&quot;arbin_res&quot;</td><td>&quot;SF12 Filter D micro-slurry&quot;</td><td>1</td><td>[&quot;C:\scripting\cellpy-workspace\cellpy\docs\examples\batch_utility\data\raw\20180418_sf033_5_cc_01.res&quot;]</td><td>&quot;data\cellpyfiles\20180418_sf03…</td><td>4</td></tr><tr><td>&quot;20180420_sf036_2_cc&quot;</td><td>null</td><td>0.572383</td><td>0.95</td><td>null</td><td>&quot;20180420_sf036_2_cc&quot;</td><td>0.323902</td><td>3122.348698</td><td>1.767146</td><td>&quot;cycling&quot;</td><td>0</td><td>&quot;sf036_2&quot;</td><td>&quot;anode&quot;</td><td>&quot;arbin_res&quot;</td><td>&quot;SF12 Filter 1 micro-slurry&quot;</td><td>2</td><td>[&quot;C:\scripting\cellpy-workspace\cellpy\docs\examples\batch_utility\data\raw\20180420_sf036_2_cc_01.res&quot;]</td><td>&quot;data\cellpyfiles\20180420_sf03…</td><td>1</td></tr><tr><td>&quot;20180420_sf036_3_cc&quot;</td><td>null</td><td>0.716985</td><td>1.19</td><td>null</td><td>&quot;20180420_sf036_3_cc&quot;</td><td>0.40573</td><td>3122.348698</td><td>1.767146</td><td>&quot;cycling&quot;</td><td>0</td><td>&quot;sf036_3&quot;</td><td>&quot;anode&quot;</td><td>&quot;arbin_res&quot;</td><td>&quot;SF12 Filter 1 micro-slurry&quot;</td><td>2</td><td>[&quot;C:\scripting\cellpy-workspace\cellpy\docs\examples\batch_utility\data\raw\20180420_sf036_3_cc_01.res&quot;]</td><td>&quot;data\cellpyfiles\20180420_sf03…</td><td>2</td></tr><tr><td>&quot;20180420_sf036_4_cc&quot;</td><td>null</td><td>0.584433</td><td>0.97</td><td>null</td><td>&quot;20180420_sf036_4_cc&quot;</td><td>0.330721</td><td>3122.348698</td><td>1.767146</td><td>&quot;cycling&quot;</td><td>0</td><td>&quot;sf036_4&quot;</td><td>&quot;anode&quot;</td><td>&quot;arbin_res&quot;</td><td>&quot;SF12 Filter 1 micro-slurry&quot;</td><td>2</td><td>[&quot;C:\scripting\cellpy-workspace\cellpy\docs\examples\batch_utility\data\raw\20180420_sf036_4_cc_01.res&quot;]</td><td>&quot;data\cellpyfiles\20180420_sf03…</td><td>3</td></tr></tbody></table>
-</div>
+<div><style>
+.dataframe > thead > tr,
+.dataframe > tbody > tr {
+  text-align: right;
+  white-space: pre-wrap;
+}
+</style>
+<small>shape: (7, 20)</small><table border="1" class="dataframe"><thead><tr><th>filename</th><th>argument</th><th>mass</th><th>total_mass</th><th>nom_cap_specifics</th><th>file_name_indicator</th><th>loading</th><th>nom_cap</th><th>area</th><th>experiment</th><th>fixed</th><th>label</th><th>cell_type</th><th>instrument</th><th>comment</th><th>group</th><th>raw_file_names</th><th>cellpy_file_name</th><th>group_label</th><th>sub_group</th></tr><tr><td>str</td><td>object</td><td>f64</td><td>f64</td><td>str</td><td>str</td><td>f64</td><td>f64</td><td>f64</td><td>str</td><td>i64</td><td>str</td><td>str</td><td>str</td><td>str</td><td>i64</td><td>list[str]</td><td>str</td><td>null</td><td>i64</td></tr></thead><tbody><tr><td>&quot;20180418_sf033_2_cc&quot;</td><td>{}</td><td>0.337149</td><td>0.56</td><td>&quot;gravimetric&quot;</td><td>&quot;20180418_sf033_2_cc&quot;</td><td>0.190787</td><td>3118.817466</td><td>1.767146</td><td>&quot;cycling&quot;</td><td>0</td><td>&quot;sf033_2&quot;</td><td>&quot;anode&quot;</td><td>&quot;arbin_res&quot;</td><td>&quot;SF12 Filter D micro-slurry&quot;</td><td>1</td><td>[&quot;data/raw/20180418_sf033_2_cc_01.res&quot;]</td><td>&quot;data/cellpyfiles/20180418_sf03…</td><td>null</td><td>1</td></tr><tr><td>&quot;20180418_sf033_3_cc&quot;</td><td>{}</td><td>0.343169</td><td>0.57</td><td>&quot;gravimetric&quot;</td><td>&quot;20180418_sf033_3_cc&quot;</td><td>0.194194</td><td>3118.817466</td><td>1.767146</td><td>&quot;cycling&quot;</td><td>0</td><td>&quot;sf033_3&quot;</td><td>&quot;anode&quot;</td><td>&quot;arbin_res&quot;</td><td>&quot;SF12 Filter D micro-slurry&quot;</td><td>1</td><td>[&quot;data/raw/20180418_sf033_3_cc_01.res&quot;]</td><td>&quot;data/cellpyfiles/20180418_sf03…</td><td>null</td><td>2</td></tr><tr><td>&quot;20180418_sf033_4_cc&quot;</td><td>{}</td><td>0.288984</td><td>0.48</td><td>&quot;gravimetric&quot;</td><td>&quot;20180418_sf033_4_cc&quot;</td><td>0.163532</td><td>3118.817466</td><td>1.767146</td><td>&quot;cycling&quot;</td><td>0</td><td>&quot;sf033_4&quot;</td><td>&quot;anode&quot;</td><td>&quot;arbin_res&quot;</td><td>&quot;SF12 Filter D micro-slurry&quot;</td><td>1</td><td>[&quot;data/raw/20180418_sf033_4_cc_01.res&quot;]</td><td>&quot;data/cellpyfiles/20180418_sf03…</td><td>null</td><td>3</td></tr><tr><td>&quot;20180418_sf033_5_cc&quot;</td><td>{}</td><td>0.295005</td><td>0.49</td><td>&quot;gravimetric&quot;</td><td>&quot;20180418_sf033_5_cc&quot;</td><td>0.166939</td><td>3118.817466</td><td>1.767146</td><td>&quot;cycling&quot;</td><td>0</td><td>&quot;sf033_5&quot;</td><td>&quot;anode&quot;</td><td>&quot;arbin_res&quot;</td><td>&quot;SF12 Filter D micro-slurry&quot;</td><td>1</td><td>[&quot;data/raw/20180418_sf033_5_cc_01.res&quot;]</td><td>&quot;data/cellpyfiles/20180418_sf03…</td><td>null</td><td>4</td></tr><tr><td>&quot;20180420_sf036_2_cc&quot;</td><td>{}</td><td>0.572383</td><td>0.95</td><td>&quot;gravimetric&quot;</td><td>&quot;20180420_sf036_2_cc&quot;</td><td>0.323902</td><td>3122.348698</td><td>1.767146</td><td>&quot;cycling&quot;</td><td>0</td><td>&quot;sf036_2&quot;</td><td>&quot;anode&quot;</td><td>&quot;arbin_res&quot;</td><td>&quot;SF12 Filter 1 micro-slurry&quot;</td><td>2</td><td>[&quot;data/raw/20180420_sf036_2_cc_01.res&quot;]</td><td>&quot;data/cellpyfiles/20180420_sf03…</td><td>null</td><td>1</td></tr><tr><td>&quot;20180420_sf036_3_cc&quot;</td><td>{}</td><td>0.716985</td><td>1.19</td><td>&quot;gravimetric&quot;</td><td>&quot;20180420_sf036_3_cc&quot;</td><td>0.40573</td><td>3122.348698</td><td>1.767146</td><td>&quot;cycling&quot;</td><td>0</td><td>&quot;sf036_3&quot;</td><td>&quot;anode&quot;</td><td>&quot;arbin_res&quot;</td><td>&quot;SF12 Filter 1 micro-slurry&quot;</td><td>2</td><td>[&quot;data/raw/20180420_sf036_3_cc_01.res&quot;]</td><td>&quot;data/cellpyfiles/20180420_sf03…</td><td>null</td><td>2</td></tr><tr><td>&quot;20180420_sf036_4_cc&quot;</td><td>{}</td><td>0.584433</td><td>0.97</td><td>&quot;gravimetric&quot;</td><td>&quot;20180420_sf036_4_cc&quot;</td><td>0.330721</td><td>3122.348698</td><td>1.767146</td><td>&quot;cycling&quot;</td><td>0</td><td>&quot;sf036_4&quot;</td><td>&quot;anode&quot;</td><td>&quot;arbin_res&quot;</td><td>&quot;SF12 Filter 1 micro-slurry&quot;</td><td>2</td><td>[&quot;data/raw/20180420_sf036_4_cc_01.res&quot;]</td><td>&quot;data/cellpyfiles/20180420_sf03…</td><td>null</td><td>3</td></tr></tbody></table></div>
 
 
 
-**Note:** You can of course also create this dataframe yourself without loading from the .xlsx database file.
+**Note:** you can also make the pages yourself without the database, from a dataframe: `batch.load(name, project, frame=my_dataframe)`.
 
-### Loading data into the initialised batch object
-
-Now that everything is set up `b.update()` loads the data (and exports the corresponding .csv-files if export_(raw/cycles/ica) = True). Depending on the size of your datafiles, this might take some time:
-
+### The same thing, step by step
+If you want to look at or edit the journal before loading any data, do the steps yourself:
 
 ```python
-b.update()
+b = batch.Batch.from_db(name, project, batch_col=batch_col)  # read the database
+b.pages                                                      # check (or edit) the journal pages
+b.paginate()                                                 # make the output folders
+b.update()                                                   # load the cells
+b.save("out/cellpy_batch_paper01.json")                      # save the journal
 ```
 
+A saved journal can also be run from the command line, for example from a scheduler:
 
-
-
-    BatchResult(results=[CellResult(label='20180418_sf033_2_cc', outcome=<CellOutcome.LOADED: 'loaded'>, cell=<CellpyCell> (id=0x221eaec9be0) [name=20180418_sf033_2_cc_01], source='raw', seconds=5.4500465000164695, error=None), CellResult(label='20180418_sf033_3_cc', outcome=<CellOutcome.LOADED: 'loaded'>, cell=<CellpyCell> (id=0x22252bd0830) [name=20180418_sf033_3_cc_01], source='raw', seconds=3.83964950000518, error=None), CellResult(label='20180418_sf033_4_cc', outcome=<CellOutcome.LOADED: 'loaded'>, cell=<CellpyCell> (id=0x22252bd1550) [name=20180418_sf033_4_cc_01], source='raw', seconds=3.574297299986938, error=None), CellResult(label='20180418_sf033_5_cc', outcome=<CellOutcome.LOADED: 'loaded'>, cell=<CellpyCell> (id=0x221ece58440) [name=20180418_sf033_5_cc_01], source='raw', seconds=4.090850799984764, error=None), CellResult(label='20180420_sf036_2_cc', outcome=<CellOutcome.LOADED: 'loaded'>, cell=<CellpyCell> (id=0x221ece58590) [name=20180420_sf036_2_cc_01], source='raw', seconds=4.030073800007813, error=None), CellResult(label='20180420_sf036_3_cc', outcome=<CellOutcome.LOADED: 'loaded'>, cell=<CellpyCell> (id=0x221ece58050) [name=20180420_sf036_3_cc_01], source='raw', seconds=3.3505931999825407, error=None), CellResult(label='20180420_sf036_4_cc', outcome=<CellOutcome.LOADED: 'loaded'>, cell=<CellpyCell> (id=0x221ece58830) [name=20180420_sf036_4_cc_01], source='raw', seconds=3.0614136999938637, error=None)])
-
-
+```console
+cellpy run -j out/cellpy_batch_paper01.json
+cellpy run -f out          # every journal in the folder
+```
 
 ## Exploring batch data
 
-The `report()` method creates a report/summary on all the cells in your cellpy batch object:
+`report()` gives an overview of all the cells in the batch:
 
 
 ```python
@@ -211,9 +147,14 @@ b.report()
 
 
 
-<div class="cellpy-dataframe">
-<small>shape: (7, 11)</small><table border="1" class="dataframe"><thead><tr><th>cell</th><th>empty</th><th>n_raw</th><th>n_steps</th><th>n_summary</th><th>n_cycles</th><th>max_cap</th><th>min_cap</th><th>avg_cap</th><th>std_cap</th><th>pass</th></tr><tr><td>str</td><td>bool</td><td>i64</td><td>i64</td><td>i64</td><td>i64</td><td>f64</td><td>f64</td><td>f64</td><td>f64</td><td>bool</td></tr></thead><tbody><tr><td>&quot;20180418_sf033_2_cc&quot;</td><td>false</td><td>160059</td><td>1578</td><td>304</td><td>304</td><td>2079.481739</td><td>0.0</td><td>1567.198001</td><td>209.150717</td><td>true</td></tr><tr><td>&quot;20180418_sf033_3_cc&quot;</td><td>false</td><td>160980</td><td>1587</td><td>304</td><td>304</td><td>2103.339517</td><td>0.0</td><td>1597.665927</td><td>205.046181</td><td>true</td></tr><tr><td>&quot;20180418_sf033_4_cc&quot;</td><td>false</td><td>155754</td><td>1567</td><td>304</td><td>304</td><td>1952.530597</td><td>0.0</td><td>1493.788287</td><td>189.297846</td><td>true</td></tr><tr><td>&quot;20180418_sf033_5_cc&quot;</td><td>false</td><td>169567</td><td>1588</td><td>304</td><td>304</td><td>2302.442797</td><td>0.0</td><td>1741.579324</td><td>227.149486</td><td>true</td></tr><tr><td>&quot;20180420_sf036_2_cc&quot;</td><td>false</td><td>157750</td><td>1586</td><td>304</td><td>304</td><td>2319.709751</td><td>0.0</td><td>1479.043916</td><td>474.42122</td><td>true</td></tr><tr><td>&quot;20180420_sf036_3_cc&quot;</td><td>false</td><td>134496</td><td>1571</td><td>304</td><td>304</td><td>2323.285459</td><td>0.0</td><td>1062.506245</td><td>622.550951</td><td>true</td></tr><tr><td>&quot;20180420_sf036_4_cc&quot;</td><td>false</td><td>128547</td><td>1561</td><td>304</td><td>304</td><td>2608.773865</td><td>0.0</td><td>880.014288</td><td>889.235451</td><td>true</td></tr></tbody></table>
-</div>
+<div><style>
+.dataframe > thead > tr,
+.dataframe > tbody > tr {
+  text-align: right;
+  white-space: pre-wrap;
+}
+</style>
+<small>shape: (7, 11)</small><table border="1" class="dataframe"><thead><tr><th>cell</th><th>empty</th><th>n_raw</th><th>n_steps</th><th>n_summary</th><th>n_cycles</th><th>max_cap</th><th>min_cap</th><th>avg_cap</th><th>std_cap</th><th>pass</th></tr><tr><td>str</td><td>bool</td><td>i64</td><td>i64</td><td>i64</td><td>i64</td><td>f64</td><td>f64</td><td>f64</td><td>f64</td><td>bool</td></tr></thead><tbody><tr><td>&quot;20180418_sf033_2_cc&quot;</td><td>false</td><td>160059</td><td>1578</td><td>304</td><td>304</td><td>2079.481739</td><td>0.0</td><td>1567.198001</td><td>209.150717</td><td>true</td></tr><tr><td>&quot;20180418_sf033_3_cc&quot;</td><td>false</td><td>160980</td><td>1587</td><td>304</td><td>304</td><td>2103.339517</td><td>0.0</td><td>1597.665927</td><td>205.046181</td><td>true</td></tr><tr><td>&quot;20180418_sf033_4_cc&quot;</td><td>false</td><td>155754</td><td>1567</td><td>304</td><td>304</td><td>1952.530597</td><td>0.0</td><td>1493.788287</td><td>189.297846</td><td>true</td></tr><tr><td>&quot;20180418_sf033_5_cc&quot;</td><td>false</td><td>169567</td><td>1588</td><td>304</td><td>304</td><td>2302.442797</td><td>0.0</td><td>1741.579324</td><td>227.149486</td><td>true</td></tr><tr><td>&quot;20180420_sf036_2_cc&quot;</td><td>false</td><td>157750</td><td>1586</td><td>304</td><td>304</td><td>2319.709751</td><td>0.0</td><td>1479.043916</td><td>474.42122</td><td>true</td></tr><tr><td>&quot;20180420_sf036_3_cc&quot;</td><td>false</td><td>134496</td><td>1571</td><td>304</td><td>304</td><td>2323.285459</td><td>0.0</td><td>1062.506245</td><td>622.550951</td><td>true</td></tr><tr><td>&quot;20180420_sf036_4_cc&quot;</td><td>false</td><td>128547</td><td>1561</td><td>304</td><td>304</td><td>2608.773865</td><td>0.0</td><td>880.014288</td><td>889.235451</td><td>true</td></tr></tbody></table></div>
 
 
 
@@ -226,7 +167,7 @@ b.plot(rate=True)
 
 
     
-![png](cellpy_batch_processing_files/cellpy_batch_processing_28_0.png)
+![png](cellpy_batch_processing_files/cellpy_batch_processing_22_0.png)
     
 
 
@@ -258,7 +199,7 @@ discharge_cap_summaries_full.plot(spread=True, height=600)
 
 
     
-![png](cellpy_batch_processing_files/cellpy_batch_processing_31_0.png)
+![png](cellpy_batch_processing_files/cellpy_batch_processing_25_0.png)
     
 
 
@@ -285,9 +226,14 @@ discharge_capacity.head()
 
 
 
-<div class="cellpy-dataframe">
-<small>shape: (5, 8)</small><table border="1" class="dataframe"><thead><tr><th>cycle_num</th><th>20180418_sf033_2_cc</th><th>20180418_sf033_3_cc</th><th>20180418_sf033_4_cc</th><th>20180418_sf033_5_cc</th><th>20180420_sf036_2_cc</th><th>20180420_sf036_3_cc</th><th>20180420_sf036_4_cc</th></tr><tr><td>i64</td><td>f64</td><td>f64</td><td>f64</td><td>f64</td><td>f64</td><td>f64</td><td>f64</td></tr></thead><tbody><tr><td>1</td><td>2410.344052</td><td>2470.919948</td><td>2319.703848</td><td>2738.528722</td><td>2741.669006</td><td>2716.346428</td><td>3025.053861</td></tr><tr><td>2</td><td>2084.742948</td><td>2113.488897</td><td>1991.10792</td><td>2351.284743</td><td>2359.465284</td><td>2365.12461</td><td>2631.741818</td></tr><tr><td>3</td><td>2063.335009</td><td>2089.558613</td><td>1975.797964</td><td>2328.242558</td><td>2359.648097</td><td>2348.338226</td><td>2612.730491</td></tr><tr><td>4</td><td>1963.377783</td><td>1987.847841</td><td>1879.833318</td><td>2215.186859</td><td>2251.088259</td><td>2235.185286</td><td>2475.062489</td></tr><tr><td>5</td><td>1940.375824</td><td>1959.532358</td><td>1864.076532</td><td>2190.237154</td><td>2199.538629</td><td>2186.971316</td><td>2423.963912</td></tr></tbody></table>
-</div>
+<div><style>
+.dataframe > thead > tr,
+.dataframe > tbody > tr {
+  text-align: right;
+  white-space: pre-wrap;
+}
+</style>
+<small>shape: (5, 8)</small><table border="1" class="dataframe"><thead><tr><th>cycle_num</th><th>20180418_sf033_2_cc</th><th>20180418_sf033_3_cc</th><th>20180418_sf033_4_cc</th><th>20180418_sf033_5_cc</th><th>20180420_sf036_2_cc</th><th>20180420_sf036_3_cc</th><th>20180420_sf036_4_cc</th></tr><tr><td>i64</td><td>f64</td><td>f64</td><td>f64</td><td>f64</td><td>f64</td><td>f64</td><td>f64</td></tr></thead><tbody><tr><td>1</td><td>2410.344052</td><td>2470.919948</td><td>2319.703848</td><td>2738.528722</td><td>2741.669006</td><td>2716.346428</td><td>3025.053861</td></tr><tr><td>2</td><td>2084.742948</td><td>2113.488897</td><td>1991.10792</td><td>2351.284743</td><td>2359.465284</td><td>2365.12461</td><td>2631.741818</td></tr><tr><td>3</td><td>2063.335009</td><td>2089.558613</td><td>1975.797964</td><td>2328.242558</td><td>2359.648097</td><td>2348.338226</td><td>2612.730491</td></tr><tr><td>4</td><td>1963.377783</td><td>1987.847841</td><td>1879.833318</td><td>2215.186859</td><td>2251.088259</td><td>2235.185286</td><td>2475.062489</td></tr><tr><td>5</td><td>1940.375824</td><td>1959.532358</td><td>1864.076532</td><td>2190.237154</td><td>2199.538629</td><td>2186.971316</td><td>2423.963912</td></tr></tbody></table></div>
 
 
 
@@ -312,7 +258,7 @@ ax2.set_ylabel("coulombic efficiency (%)")
 
 
     
-![png](cellpy_batch_processing_files/cellpy_batch_processing_37_1.png)
+![png](cellpy_batch_processing_files/cellpy_batch_processing_31_1.png)
     
 
 
@@ -327,7 +273,7 @@ cells_collected.plot()
 
 
     
-![png](cellpy_batch_processing_files/cellpy_batch_processing_39_0.png)
+![png](cellpy_batch_processing_files/cellpy_batch_processing_33_0.png)
     
 
 
@@ -343,7 +289,7 @@ cycles_collected.plot(layout="per_cycle")
 
 
     
-![png](cellpy_batch_processing_files/cellpy_batch_processing_40_0.png)
+![png](cellpy_batch_processing_files/cellpy_batch_processing_34_0.png)
     
 
 
@@ -358,30 +304,33 @@ icas_collected.plot()
 
 
     
-![png](cellpy_batch_processing_files/cellpy_batch_processing_42_0.png)
+![png](cellpy_batch_processing_files/cellpy_batch_processing_36_0.png)
     
 
 
 ## Looking at individual cells in a batch
-The batch object is in principle a collection of several CellpyCell objects. Those can of course be selected and looked at individually.
+A batch is a collection of `CellpyCell` objects, and you can pick one out and look at it on its own.
 
-To check which cells are contained within your batch, you can simply print the cell names:
+The cell names are in `b.cell_names`:
 
 
 ```python
-cell_labels = b.experiment.cell_names
+cell_labels = b.cell_names
 print(cell_labels)
 ```
 
-    [
-        '20180418_sf033_2_cc',
-        '20180418_sf033_3_cc',
-        '20180418_sf033_4_cc',
-        '20180418_sf033_5_cc',
-        '20180420_sf036_2_cc',
-        '20180420_sf036_3_cc',
-        '20180420_sf036_4_cc'
-    ]
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"><span style="font-weight: bold">[</span>
+    <span style="color: #008000; text-decoration-color: #008000">'20180418_sf033_2_cc'</span>,
+    <span style="color: #008000; text-decoration-color: #008000">'20180418_sf033_3_cc'</span>,
+    <span style="color: #008000; text-decoration-color: #008000">'20180418_sf033_4_cc'</span>,
+    <span style="color: #008000; text-decoration-color: #008000">'20180418_sf033_5_cc'</span>,
+    <span style="color: #008000; text-decoration-color: #008000">'20180420_sf036_2_cc'</span>,
+    <span style="color: #008000; text-decoration-color: #008000">'20180420_sf036_3_cc'</span>,
+    <span style="color: #008000; text-decoration-color: #008000">'20180420_sf036_4_cc'</span>
+<span style="font-weight: bold">]</span>
+</pre>
+
 
 
 Select one cell to look at:
@@ -389,7 +338,7 @@ Select one cell to look at:
 
 ```python
 label = cell_labels[0]
-c = b.experiment.data[label]
+c = b.cells[label]
 ```
 
 Now that you have selected one cell, you can use all the standard cellpy routines available for CellpyCells, e.g. view the available info on this cell:
@@ -410,7 +359,20 @@ cap.head(2)
 
 
 
-<div class="cellpy-dataframe">
+<div>
+<style scoped>
+    .dataframe tbody tr th:only-of-type {
+        vertical-align: middle;
+    }
+
+    .dataframe tbody tr th {
+        vertical-align: top;
+    }
+
+    .dataframe thead th {
+        text-align: right;
+    }
+</style>
 <table border="1" class="dataframe">
   <thead>
     <tr style="text-align: right;">
@@ -449,7 +411,7 @@ ax.set_ylabel("voltage");
 
 
     
-![png](cellpy_batch_processing_files/cellpy_batch_processing_51_0.png)
+![png](cellpy_batch_processing_files/cellpy_batch_processing_45_0.png)
     
 
 
@@ -486,11 +448,14 @@ ax.legend();
 
 
     
-![png](cellpy_batch_processing_files/cellpy_batch_processing_53_0.png)
+![png](cellpy_batch_processing_files/cellpy_batch_processing_47_0.png)
     
 
 
+## Removing cells from a batch
+If a cell is bad, you can remove it from the batch now with `b.drop(label)`. To leave it out of later loads as well, mark it and save the journal; the next `batch.load` drops it before loading:
 
 ```python
-
+b.mark_as_bad("20180418_sf033_2_cc")
+b.save()
 ```
