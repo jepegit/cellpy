@@ -554,16 +554,6 @@ def rename_columns(
     return df.rename(columns=col_name_mapper)
 
 
-def _create_dummy_summary(columns):
-    df = externals.pandas.DataFrame(
-        data=externals.numpy.random.rand(5, len(columns) - 1),
-        index=range(1, 6),
-        columns=columns[1:],
-    )
-    df.index.name = columns[0]
-    return df
-
-
 # Use this as inspiration if you want to implement translation of step table headers:
 # HEADERS_KEYS_STEP_TABLE_EXTENDED = [
 #     "point",
@@ -653,23 +643,3 @@ def _create_dummy_summary(columns):
 #     # check(new_data_sets)
 #     return new_data_sets
 
-
-def _check():
-    old = HeadersSummaryV6()
-    new = HeadersSummaryV7()
-    df = _create_dummy_summary(columns=old.keys())
-    remove_missing_in_new = False
-    populate_missing_in_old = True
-
-    df = rename_columns(
-        df,
-        old,
-        new,
-        remove_missing_in_new=remove_missing_in_new,
-        populate_missing_in_old=populate_missing_in_old,
-    )
-    print(df.head())
-
-
-if __name__ == "__main__":
-    _check()

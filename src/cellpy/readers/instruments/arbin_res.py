@@ -402,7 +402,7 @@ class DataLoader(BaseLoader):
                 driver = drivers[0]
 
             except AttributeError as e:
-                print("ODBC drivers not found.")
+                logger.warning("ODBC drivers not found: %s", e)
 
             except IndexError as e:
                 logger.debug("Unfortunately, it seems the list of drivers is emtpy.")
@@ -412,25 +412,16 @@ class DataLoader(BaseLoader):
                     driver = "/usr/local/lib/libmdbodbc.dylib"
                 else:
                     if not driver:
-                        print(
-                            "\nCould not find any odbc-drivers suitable "
-                            "for .res-type files. "
-                            "Check out the homepage of pydobc for info on "
-                            "installing drivers"
-                        )
-                        print(
-                            "One solution that might work is downloading "
-                            "the Microsoft Access database engine (in correct"
-                            " bytes (32 or 64)) "
-                            "from:\n"
+                        logger.warning(
+                            "Could not find any odbc-drivers suitable for .res-type "
+                            "files. Check out the homepage of pyodbc for info on "
+                            "installing drivers. One solution that might work is "
+                            "downloading the Microsoft Access database engine (in "
+                            "correct bytes (32 or 64)) from: "
                             "https://www.microsoft.com/en-us/download/"
-                            "details.aspx?id=13255"
+                            "details.aspx?id=13255 . Or install mdbtools and set it "
+                            "up (check the cellpy docs for help)."
                         )
-                        print(
-                            "Or install mdbtools and set it up "
-                            "(check the cellpy docs for help)"
-                        )
-                        print("\n")
                     else:
                         logger.debug("Using driver dll from config file")
                         logger.debug(f"driver dll: {driver}")
@@ -1481,63 +1472,3 @@ class DataLoader(BaseLoader):
             normal_df = pd.DataFrame(columns=default_headers)
         return length_of_test, normal_df
 
-
-def _check_loader_aux():
-    from pathlib import Path
-
-    from cellpy import log
-
-    log.setup_logging(default_level="CRITICAL")
-    p = Path(r"C:\scripts\cellpy_dev_resources\2020_jinpeng_aux_temperature")
-    f1 = p / "BIT_LFP5p12s_Pack02_CAP_Cyc200_T25_Nov23.res"
-    f2 = p / "BIT_LFP50_12S1P_SOP_0_97_T5_cyc200_3500W_20191231.res"
-    f3 = p / "TJP_LR1865SZ_OCV_19_Cyc150_T25_201105.res"
-
-    n = DataLoader().loader(f1)
-    print(n[0].raw.tail())
-
-
-def _check_loader_empty_normal():
-    from cellpy import log
-
-    log.setup_logging(default_level="CRITICAL")
-
-    a = DataLoader()
-    cols = a.arbin_headers_normal
-    df = pd.DataFrame(columns=cols.values())
-    print(df)
-    print(df.empty)
-
-
-def _check_multi():
-    import pathlib
-    import cellpy
-
-    f = r"C:\scripting\cellpy_dev_resources\dev_data\arbin_multi\20230531_NG27_02_cc_01.res"
-    out = r"C:\scripting\cellpy_dev_resources\dev_data\arbin_multi\20230531_NG27_02_cc_01.xlsx"
-    p = pathlib.Path(f)
-    c = cellpy.get(p)
-    c.to_excel(out, raw=True)
-
-
-def _noodle():
-    import pandas as pd
-
-    df = pd.DataFrame(
-        {
-            "a": [1, 2, 3, 4, 5],
-            "b": [1, 2, 3, 4, 5],
-            "c": [1, 1, 1, 1, 2],
-        }
-    )
-    print(df)
-
-    df2 = df[df["c"].isin([1])]
-    print(" new ".center(80, "-"))
-    print(df2)
-
-
-if __name__ == "__main__":
-    print(" arbin-res-py ".center(80, "="))
-    _noodle()
-    print(" finished ".center(80, "="))

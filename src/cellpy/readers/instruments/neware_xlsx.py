@@ -279,8 +279,10 @@ class DataLoader(BaseLoader):
             data.raw[hdr_ir] = data.raw[hdr_ir].bfill()
 
         if recalc_capacity:
-            print("Not implemented yet - do it yourself")
-            print("recalculating capacity: cap = current * time")
+            logger.warning(
+                "recalc_capacity (cap = current * time) is not implemented yet "
+                "- do it yourself"
+            )
 
         # hdr_date_time = self.arbin_headers_normal.datetime_txt
         # TODO: convert to datetime:
@@ -339,8 +341,12 @@ class DataLoader(BaseLoader):
                 file_name, engine=engine, sheet_name=unit_sheet, header=None
             )
         except ValueError as e:
-            print(f"could not parse {unit_sheet} in file: {e}")
-            print("most likely this file is not appropriate for cellpy")
+            logger.warning(
+                "could not parse %s in file: %s (most likely this file is not "
+                "appropriate for cellpy)",
+                unit_sheet,
+                e,
+            )
 
         else:
             try:
@@ -356,15 +362,19 @@ class DataLoader(BaseLoader):
                 meta_dict["units"] = unit_sub_frame.set_index("name").to_dict()["value"]
 
             except Exception as e:
-                print(f"could not parse unit sheet: {e}")
+                logger.warning("could not parse unit sheet: %s", e)
 
         try:
             test_frame = pd.read_excel(
                 file_name, engine=engine, sheet_name=test_sheet, header=None
             )
         except ValueError as e:
-            print(f"could not parse {test_sheet} in file: {e}")
-            print("It is very likely that this file is not appropriate for cellpy!")
+            logger.warning(
+                "could not parse %s in file: %s (it is very likely that this file "
+                "is not appropriate for cellpy)",
+                test_sheet,
+                e,
+            )
         else:
             try:
                 meta_dict["start_step_id"] = test_frame.iloc[1, 2]
@@ -391,14 +401,14 @@ class DataLoader(BaseLoader):
                 meta_dict["barcode"] = test_frame.iloc[6, 8]
 
             except Exception as e:
-                print(f"could not parse test sheet: {e}")
+                logger.warning("could not parse test sheet: %s", e)
 
         # -------------- raw data --------------
         try:
             step_frame = pd.read_excel(file_name, engine=engine, sheet_name=step_sheet)
             data_frame = pd.read_excel(file_name, engine=engine, sheet_name=data_sheet)
         except ValueError as e:
-            print(f"could not parse file: {e}")
+            logger.debug("could not parse file: %s", e)
             raise WrongFileVersion(f"could not parse file: {e}")
 
         # combining the step and data frames

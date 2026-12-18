@@ -58,7 +58,7 @@ def _user_examples_dir():
     examples_dir = Path(config.paths.examplesdir)
     if not examples_dir.is_dir():
         warnings.warn(f"Could not find {examples_dir}")
-        print(_example_data_download_help)
+        logger.warning("%s", _example_data_download_help)
         return None
     return examples_dir / "data"
 
@@ -131,7 +131,7 @@ def _download_if_missing(filename: str) -> Path:
             raise e
         except Exception as e:
             warnings.warn(f"Could not download {filename}: {e}")
-            print(_example_data_download_error_help)
+            logger.warning("%s", _example_data_download_error_help)
             raise e
     return p
 

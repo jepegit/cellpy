@@ -1,1 +1,1 @@
-{"error": null, "figure": {"kind": "none"}, "stdout": "Backend 'bokeh' not supported - supported backends: ['plotly', 'seaborn']\n", "warnings": []}
+{"error": null, "figure": {"kind": "none"}, "stdout": "", "warnings": []}

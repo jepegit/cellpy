@@ -310,8 +310,10 @@ class DataLoader(BaseLoader):
             data.raw[hdr_ir] = data.raw[hdr_ir].ffill()
 
         if recalc_capacity:
-            print("Not implemented yet - do it yourself")
-            print("recalculating capacity: cap = current * time")
+            logger.warning(
+                "recalc_capacity (cap = current * time) is not implemented yet "
+                "- do it yourself"
+            )
 
         hdr_date_time = self.arbin_headers_normal.datetime_txt
         start = data.raw[hdr_date_time].iat[0]

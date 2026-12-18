@@ -243,8 +243,7 @@ def extract_steps_from_cellpy_file(
             _module_logger.debug(f"upgrading from {old} to {new}")
             data.steps = rename_step_columns(data.steps, old, new)
     except Exception as e:
-        print(e)
-        _module_logger.debug("could not get steps from cellpy-file")
+        _module_logger.debug("could not get steps from cellpy-file: %s", e)
         data.steps = externals.pandas.DataFrame()
         warnings.warn(f"Unhandled exception raised: {e}")
 
@@ -278,7 +277,6 @@ def extract_meta_from_cellpy_file(
 ) -> None:
     if upgrade_from_to is not None:
         old, new = upgrade_from_to
-        print(f"upgrading meta from {old} to {new}")
         _module_logger.debug(f"upgrading meta from {old} to {new}")
 
     data.loaded_from = str(filename)

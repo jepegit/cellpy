@@ -501,6 +501,8 @@ class DataLoader(BaseLoader):
 
 
 def _process_fastnda_data(raw_data):
-    print("PROCESSING FASTNDA DATA FROM NON-LOCALFASTNDA LIBRARY".center(100, "="))
-    print(".... not needed yet (still in sync)?")
+    logger.debug(
+        "processing fastnda data from non-local fastnda library "
+        "(not needed yet, still in sync?)"
+    )
     return raw_data
