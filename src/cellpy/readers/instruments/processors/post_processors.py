@@ -23,6 +23,8 @@ from cellpy.parameters.prms import _minimum_columns_to_keep_for_raw_if_exists
 from cellpy.readers.data_structures import Data
 from cellpy.readers.instruments.configurations import ModelParameters
 
+logger = logging.getLogger(__name__)
+
 ORDERED_POST_PROCESSING_STEPS = [
     "update_headers_with_units",
     "get_column_names",  # not implemented yet
@@ -63,18 +65,18 @@ def _convert_units(data: Data, config_params: ModelParameters) -> Data:
     raise Exception("THIS FUNCTION NEEDS TO BE UPDATED")
     # TODO: implement all
     if x := config_params.raw_units.get("voltage", None):
-        logging.debug(f"converting voltage ({x})")
+        logger.debug(f"converting voltage ({x})")
         data.raw[headers_normal.voltage_txt] = data.raw[headers_normal.voltage_txt] * x
 
     if config_params.raw_units.get("current", None):
-        logging.debug("converting current - not implemented yet")
+        logger.debug("converting current - not implemented yet")
 
     if config_params.raw_units.get("charge", None):
-        logging.debug("converting charge - not implemented yet")
+        logger.debug("converting charge - not implemented yet")
 
     # TODO: add time as raw unit
     if config_params.raw_units.get("time", None):
-        logging.debug("converting time - not implemented yet")
+        logger.debug("converting time - not implemented yet")
 
     return data
 
@@ -190,7 +192,7 @@ def convert_step_time_to_timedelta(data: Data, config_params: ModelParameters) -
     """Convert step_time to timedelta."""
     hdr_step_time = headers_normal.step_time_txt
     if data.raw[hdr_step_time].dtype == "datetime64[ns]":
-        logging.debug("already datetime64[ns] - need to convert to back first")
+        logger.debug("already datetime64[ns] - need to convert to back first")
         data.raw[hdr_step_time] = data.raw[hdr_step_time].astype("int64")
         data.raw[hdr_step_time] = (
             data.raw[hdr_step_time] - data.raw[hdr_step_time].iloc[0]
@@ -206,7 +208,7 @@ def convert_test_time_to_timedelta(data: Data, config_params: ModelParameters) -
     """Convert test_time to timedelta."""
     hdr_test_time = headers_normal.test_time_txt
     if data.raw[hdr_test_time].dtype == "datetime64[ns]":
-        logging.debug("already datetime64[ns] - need to convert to back first")
+        logger.debug("already datetime64[ns] - need to convert to back first")
         data.raw[hdr_test_time] = data.raw[hdr_test_time].astype("int64")
         data.raw[hdr_test_time] = (
             data.raw[hdr_test_time] - data.raw[hdr_test_time].iloc[0]
@@ -294,8 +296,8 @@ def rename_headers(data: Data, config_params: ModelParameters) -> Data:
         datetime_hdr = renaming_dict["datetime_txt"]
         test_time_hdr = renaming_dict["test_time_txt"]
         if datetime_hdr == test_time_hdr:
-            logging.debug("both test_time and datetime assigned to same column")
-            logging.debug("duplicating the column")
+            logger.debug("both test_time and datetime assigned to same column")
+            logger.debug("duplicating the column")
             new_test_time_hdr = (
                 f"_{test_time_hdr}_cellpy_temporary_col_name_for_test_time"
             )
@@ -432,11 +434,11 @@ def _state_splitter(
             # TypeError on every cycle) look like a data quirk for a whole
             # release.
             bad_cycles.append(i)
-            logging.debug("state splitting failed for cycle %s: %r", i, exc)
+            logger.debug("state splitting failed for cycle %s: %r", i, exc)
             last_error = exc
 
     if bad_cycles:
-        logging.critical(f"The data contains bad cycles: {bad_cycles}")
+        logger.critical(f"The data contains bad cycles: {bad_cycles}")
     if bad_cycles and not good_cycles:
         # Every single cycle failed. That is not bad data, that is broken code
         # or a mis-declared configuration — say so instead of returning a

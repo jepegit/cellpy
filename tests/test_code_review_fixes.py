@@ -65,3 +65,32 @@ def test_every_cellpy_exception_is_a_cellpy_error():
     namespace = {}
     exec("from cellpy.exceptions import *", namespace)
     assert namespace.get("IOError", builtins.IOError) is builtins.IOError
+
+
+def test_cellpy_logging_setup_leaves_the_root_logger_alone():
+    import logging
+
+    from cellpy import log
+
+    root = logging.getLogger()
+    handlers_before = list(root.handlers)
+    level_before = root.level
+
+    log.setup_logging(default_level="INFO", testing=True)
+
+    assert root.handlers == handlers_before
+    assert root.level == level_before
+    cellpy_logger = logging.getLogger("cellpy")
+    assert {h.name for h in cellpy_logger.handlers} >= {"console", "debug_file_handler"}
+    assert log.is_configured()
+
+
+def test_modules_log_under_the_cellpy_logger(caplog):
+    import logging
+
+    from cellpy.readers import cellreader
+
+    assert cellreader._module_logger.name == "cellpy.readers.cellreader"
+    with caplog.at_level(logging.DEBUG, logger="cellpy"):
+        cellreader._module_logger.debug("hello from cellreader")
+    assert any(r.name == "cellpy.readers.cellreader" for r in caplog.records)

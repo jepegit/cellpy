@@ -39,6 +39,8 @@ from typing import Any, Callable, Optional, Union
 from cellpy._version import __version__ as VERSION
 from cellpy.utils.template_registry import REGISTERED_TEMPLATES
 
+logger = logging.getLogger(__name__)
+
 PathLike = Union[str, pathlib.Path]
 Echo = Callable[[str], None]
 
@@ -453,7 +455,7 @@ def open_db_editor(
     system = platform.system()
     if not silent:
         say(f"opening {db_path}")
-    logging.debug("open_db_editor on %s (debug=%s)", system, debug)
+    logger.debug("open_db_editor on %s (debug=%s)", system, debug)
 
     if system == "Windows":
         import os
@@ -579,7 +581,7 @@ def _create_dir(path, confirm=True, parents=True, exist_ok=True):
                 ui.warn("directory", f"{o} is not available")
             except Exception as e:
                 ui.warn("directory", f"could not create {o}", hint="continuing anyway")
-                logging.debug(e)
+                logger.debug(e)
         else:
             ui.warn("directory", f"not created: {o}")
     return o
@@ -1084,7 +1086,7 @@ def _check_import_pyodbc():
         return _CheckOutcome(True, driver)
 
     except (IndexError, AttributeError, TypeError):
-        logging.debug(" Unfortunately, it seems the list of drivers is emtpy.")
+        logger.debug(" Unfortunately, it seems the list of drivers is emtpy.")
         _debug(
             "\n Could not find any odbc-drivers suitable for .res-type files. "
             "Check out the homepage of pydobc for info on installing drivers"
@@ -1460,7 +1462,7 @@ def _get_default_template():
     try:
         template = config.batch.template
     except Exception:
-        logging.debug("You dont have any default template defined in you .conf file")
+        logger.debug("You dont have any default template defined in you .conf file")
     return template
 
 
@@ -1482,7 +1484,7 @@ def _read_local_templates(local_templates_path=None):
     for p in list(local_templates_path.rglob("cellpy_cookie*.zip")):
         label = p.stem.strip()[len("cellpy_cookie_") :]
         templates[label] = (str(p), None)
-    logging.debug(f"Found the following templates: {templates}")
+    logger.debug(f"Found the following templates: {templates}")
     return templates
 
 # -- _new through _serve --
@@ -1592,7 +1594,7 @@ def _new(
         return
 
     if directory is None:
-        logging.debug("no dir given")
+        logger.debug("no dir given")
         directory = config.paths.notebookdir
 
     if not os.path.isdir(directory):
@@ -1724,7 +1726,7 @@ def _get_author_name():
 
         author_name = getpass.getuser()
     except Exception as e:
-        logging.debug("could not get the author name: %s", e)
+        logger.debug("could not get the author name: %s", e)
         author_name = "unknown"
     return author_name
 

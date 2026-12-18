@@ -24,6 +24,8 @@ from cellpy.readers.cellpy_file.read import (
 )
 from cellpy.readers.cellpy_file.selectors import LoadLimits
 
+logger = logging.getLogger(__name__)
+
 if TYPE_CHECKING:
     from cellpy.readers.data_structures import Data
 
@@ -35,7 +37,7 @@ def extract_meta_from_old_cellpy_file_max_v7(
     upgrade_from_to: tuple,
 ) -> None:
     old, new = upgrade_from_to
-    logging.debug(f"upgrading meta from {old} to {new}")
+    logger.debug(f"upgrading meta from {old} to {new}")
     if old > 7:
         raise IOError("using this method for processing v>7 is not allowed!")
 
@@ -47,7 +49,7 @@ def extract_meta_from_old_cellpy_file_max_v7(
             v = meta_dict.pop(h5_key)
             data.raw_units[key] = v[0]
         except KeyError:
-            logging.debug(f"missing key in meta_table: {h5_key}")
+            logger.debug(f"missing key in meta_table: {h5_key}")
 
     for key in data.raw_units:
         h5_key = f"{prms._cellpyfile_raw_unit_pre_id}{key}"
@@ -55,18 +57,18 @@ def extract_meta_from_old_cellpy_file_max_v7(
             v = meta_dict.pop(h5_key)
             v = v[0]
             if not isinstance(v, str):
-                logging.debug(f"{v} is not of type string")
+                logger.debug(f"{v} is not of type string")
                 v = ds.convert_from_simple_unit_label_to_string_unit_label(key, v)
             data.raw_units[key] = v
         except KeyError:
-            logging.critical(f"missing key in meta_table: {h5_key}")
+            logger.critical(f"missing key in meta_table: {h5_key}")
 
     meta_dict = data.meta_common.digest(as_list=False, **meta_dict)
     data.meta_test_dependent.update(as_list=True, **meta_dict)
 
 
 def load_v7(filename, selector=None) -> tuple["Data", LoadLimits]:
-    logging.debug("--- loading v7")
+    logger.debug("--- loading v7")
     fmt = FORMAT_V7
     parent_level = fmt.root
     limits = LoadLimits()
@@ -108,7 +110,7 @@ def load_v7(filename, selector=None) -> tuple["Data", LoadLimits]:
 
 
 def load_v6(filename, selector=None) -> tuple["Data", LoadLimits]:
-    logging.critical("--- loading v6")
+    logger.critical("--- loading v6")
     fmt = FORMAT_V6
     parent_level = fmt.root
     limits = LoadLimits()
@@ -153,12 +155,12 @@ def load_v6(filename, selector=None) -> tuple["Data", LoadLimits]:
         data, meta_table, filename, upgrade_from_to=upgrade
     )
     _assign_fids_from_table(data, fid_table, fid_table_selected)
-    logging.debug("loaded new test")
+    logger.debug("loaded new test")
     return data, limits
 
 
 def load_v5(filename, selector=None) -> tuple["Data", LoadLimits]:
-    logging.critical("--- loading v5")
+    logger.critical("--- loading v5")
     fmt = FORMAT_V5
     parent_level = fmt.root
     limits = LoadLimits()
@@ -203,12 +205,12 @@ def load_v5(filename, selector=None) -> tuple["Data", LoadLimits]:
         data, meta_table, filename, upgrade_from_to=upgrade
     )
     _assign_fids_from_table(data, fid_table, fid_table_selected)
-    logging.debug("loaded new test")
+    logger.debug("loaded new test")
     return data, limits
 
 
 def load_v3_to_v4(filename, selector=None) -> tuple["Data", LoadLimits]:
-    logging.critical("--- loading v < 5")
+    logger.critical("--- loading v < 5")
     fmt = FORMAT_V4
     parent_level = fmt.root
     limits = LoadLimits()

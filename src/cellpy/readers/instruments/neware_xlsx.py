@@ -15,6 +15,8 @@ from cellpy.readers.data_structures import Data
 from cellpy.readers.instruments.base import BaseLoader
 from cellpy.readers.instruments.processors import post_processors as pp
 
+logger = logging.getLogger(__name__)
+
 DEBUG_MODE = config.reader.diagnostics  # not used
 ALLOW_MULTI_TEST_FILE = prms._allow_multi_test_file  # not used
 DATE_TIME_FORMAT = prms._date_time_format  # not used
@@ -144,7 +146,7 @@ class DataLoader(BaseLoader):
         """
         # self.name = name
         # self.copy_to_temporary()
-        logging.critical("Experimental loader for neware xlsx files")
+        logger.critical("Experimental loader for neware xlsx files")
         data_df, meta = self._query()
 
         self.normal_headers_renaming_dict = self.get_normal_headers_renaming_dict()
@@ -171,14 +173,14 @@ class DataLoader(BaseLoader):
 
             if start_time := meta.get("start_time"):
                 # TODO: implement conversion to datetime
-                logging.debug(f"start_time: {start_time}")
+                logger.debug(f"start_time: {start_time}")
 
             if end_time := meta.get("end_time"):
                 # TODO: implement conversion to datetime
-                logging.debug(f"end-time: {end_time}")
+                logger.debug(f"end-time: {end_time}")
             if units := meta.get("units"):
                 # TODO: implement handling of units and updating get_raw_units
-                logging.debug(f"units: {units}")
+                logger.debug(f"units: {units}")
 
             # TODO: implement handling of the rest of the meta data
 
@@ -223,7 +225,7 @@ class DataLoader(BaseLoader):
             data.raw.rename(index=str, columns=new_aux_headers, inplace=True)
 
         if time_to_sec:
-            logging.debug("converting time to seconds")
+            logger.debug("converting time to seconds")
             hdr_step_time = self.cellpy_headers_normal.step_time_txt
             hdr_test_time = self.cellpy_headers_normal.test_time_txt
             if hdr_step_time in data.raw:
@@ -236,7 +238,7 @@ class DataLoader(BaseLoader):
                 ).dt.total_seconds()
 
         if split_the_capacity:
-            logging.debug("splitting capacity")
+            logger.debug("splitting capacity")
             data = pp.split_capacity(data, self.config_params)
 
         if fix_datetime:
@@ -246,11 +248,11 @@ class DataLoader(BaseLoader):
                 data.summary[h_datetime] = data.summary[h_datetime].apply(to_datetime)
 
         if set_dtypes:
-            logging.debug("setting data types")
+            logger.debug("setting data types")
             # test_time_txt = self.cellpy_headers_normal.test_time_txt
             # step_time_txt = self.cellpy_headers_normal.step_time_txt
             date_time_txt = self.cellpy_headers_normal.datetime_txt
-            logging.debug("converting to datetime format")
+            logger.debug("converting to datetime format")
             try:
                 # data.raw[test_time_txt] = pd.to_timedelta(data.raw[test_time_txt])  # cellpy is not ready for this
                 # data.raw[step_time_txt] = pd.to_timedelta(data.raw[step_time_txt])  # cellpy is not ready for this
@@ -258,7 +260,7 @@ class DataLoader(BaseLoader):
                     data.raw[date_time_txt], format=DATE_TIME_FORMAT
                 )
             except ValueError:
-                logging.debug("could not convert to datetime format")
+                logger.debug("could not convert to datetime format")
 
         if set_index:
             hdr_data_point = self.cellpy_headers_normal.data_point_txt
@@ -268,12 +270,12 @@ class DataLoader(BaseLoader):
                 )  # TODO: check if this is standard
 
         if forward_fill_ir:
-            logging.debug("forward filling ir")
+            logger.debug("forward filling ir")
             hdr_ir = self.cellpy_headers_normal.internal_resistance_txt
             data.raw[hdr_ir] = data.raw[hdr_ir].ffill()
 
         if backward_fill_ir:
-            logging.debug("forward filling ir")
+            logger.debug("forward filling ir")
             hdr_ir = self.cellpy_headers_normal.internal_resistance_txt
             data.raw[hdr_ir] = data.raw[hdr_ir].bfill()
 
@@ -316,14 +318,14 @@ class DataLoader(BaseLoader):
 
         if file_format == "xls":
             engine = "xlrd"
-            logging.debug(
+            logger.debug(
                 f"parsing with pandas.read_excel using {engine} (old format): {self.name}"
             )
             raise WrongFileVersion("reading old xls not implemented yet")
 
         elif file_format == "xlsx":
             engine = "openpyxl"
-            logging.critical(
+            logger.critical(
                 f"parsing with pandas.read_excel using {engine}: {self.name}"
             )
 

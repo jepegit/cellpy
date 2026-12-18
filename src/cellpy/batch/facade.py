@@ -364,7 +364,7 @@ class Batch:
                     cell.data.external_links = {}
                 cell.data.external_links[link.source_name] = link
             except Exception as exc:  # noqa: BLE001 - never fail a load over a link
-                logging.debug("from_source: could not stamp link on %r: %s", label, exc)
+                _log.debug("from_source: could not stamp link on %r: %s", label, exc)
 
     def load(self, **overrides) -> BatchResult:
         """Load cells (alias of `update`, kept for the legacy surface).

@@ -16,6 +16,8 @@ from cellpy.readers.data_structures import (
 from cellpy.readers.instruments.base import BaseLoader
 from cellpy.readers.instruments.arbin_sql_config import arbin_sql_value
 
+logger = logging.getLogger(__name__)
+
 # TODO: @muhammad - get more meta data from the SQL db
 # TODO: @jepe - update the batch functionality (including filefinder)
 # TODO: @muhammad - make routine for "setting up the SQL Server" so that it is accessible and document it
@@ -368,11 +370,11 @@ class DataLoader(BaseLoader):
                 new_header = self.cellpy_headers_normal[key]
                 if old_header:
                     columns[old_header] = new_header
-                logging.debug(
+                logger.debug(
                     f"processing cellpy normal header key '{key}':"
                     f" old_header='{old_header}' -> new_header='{new_header}'"
                 )
-            logging.debug(f"renaming dict: {columns}")
+            logger.debug(f"renaming dict: {columns}")
             data.raw.rename(index=str, columns=columns, inplace=True)
             try:
                 columns = {}
@@ -383,7 +385,7 @@ class DataLoader(BaseLoader):
                         columns[old_header] = old_header.lower()
                 data.summary.rename(index=str, columns=columns, inplace=True)
             except Exception as e:
-                logging.debug(f"Could not rename summary df ::\n{e}")
+                logger.debug(f"Could not rename summary df ::\n{e}")
 
         if fix_datetime:
             h_datetime = self.cellpy_headers_normal.datetime_txt
@@ -404,11 +406,11 @@ class DataLoader(BaseLoader):
             data.start_datetime = parse(data.raw[hdr_date_time].iat[0][:-7])
 
         if set_dtypes:
-            logging.debug("setting data types")
+            logger.debug("setting data types")
             # test_time_txt = self.cellpy_headers_normal.test_time_txt
             # step_time_txt = self.cellpy_headers_normal.step_time_txt
             date_time_txt = self.cellpy_headers_normal.datetime_txt
-            logging.debug("converting to datetime format")
+            logger.debug("converting to datetime format")
             try:
                 # data.raw[test_time_txt] = pd.to_timedelta(data.raw[test_time_txt])  # cellpy is not ready for this
                 # data.raw[step_time_txt] = pd.to_timedelta(data.raw[step_time_txt])  # cellpy is not ready for this
@@ -416,7 +418,7 @@ class DataLoader(BaseLoader):
                     data.raw[date_time_txt], format=DATE_TIME_FORMAT
                 )
             except ValueError:
-                logging.debug("could not convert to datetime format")
+                logger.debug("could not convert to datetime format")
 
         return data
 

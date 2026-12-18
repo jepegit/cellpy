@@ -25,6 +25,8 @@ from cellpy.readers.instruments.configurations import (
     register_local_configuration_from_yaml_file,
 )
 
+logger = logging.getLogger(__name__)
+
 
 class DataLoader(AutoLoader, ABC):
     """Class for loading data from txt files."""
@@ -34,7 +36,7 @@ class DataLoader(AutoLoader, ABC):
 
     def __init__(self, instrument_file=None, **kwargs):
         if instrument_file is None:
-            logging.debug("No instrument_file provided - checking default for one")
+            logger.debug("No instrument_file provided - checking default for one")
             # currently using the name custom_instrument_definitions_file for this also
             # consider adding a separate config parameter for the default instrument file
             # e.g. local_instrument_default_file
@@ -47,16 +49,16 @@ class DataLoader(AutoLoader, ABC):
         if not Path(instrument_file).is_file():
             # searching in the Instruments folder:
             instrument_dir = Path(config.paths.instrumentdir)
-            logging.debug(f"Looking for file in {instrument_dir}")
+            logger.debug(f"Looking for file in {instrument_dir}")
             instrument_file_in_instrument_dir = instrument_dir / instrument_file
             if not instrument_file_in_instrument_dir.is_file():
-                logging.debug(f"Could not find {instrument_file_in_instrument_dir}")
+                logger.debug(f"Could not find {instrument_file_in_instrument_dir}")
                 raise FileExistsError(
                     f"Instrument definition file not found! ({instrument_file})"
                 )
             instrument_file = instrument_file_in_instrument_dir
 
-        logging.debug(f"Instrument definition file: {instrument_file}")
+        logger.debug(f"Instrument definition file: {instrument_file}")
         self.local_instrument_file = instrument_file
         super().__init__()
 
@@ -163,7 +165,7 @@ class DataLoader(AutoLoader, ABC):
         self.skiprows = first_index - 1  # consider adding a find_rows_to_skip function
         self.header = 0  # consider adding a find_header function
 
-        logging.critical(
+        logger.critical(
             f"auto-formatting:\n  {self.sep=}\n  {self.skiprows=}\n  {self.header=}\n  {self.encoding=}\n"
         )
 
@@ -172,8 +174,8 @@ class DataLoader(AutoLoader, ABC):
 
         # rewrite this on a later stage to use functions and dict lookup instead of if - else
         if self.file_format == "csv":
-            logging.debug(f"parsing with pandas.read_csv: {name}")
-            logging.critical(
+            logger.debug(f"parsing with pandas.read_csv: {name}")
+            logger.critical(
                 f"{self.sep=}, {self.skiprows=}, {self.header=}, {self.encoding=}, {self.decimal=}"
             )
             data_df = pd.read_csv(
@@ -186,7 +188,7 @@ class DataLoader(AutoLoader, ABC):
                 thousands=self.thousands,
             )
         elif self.file_format == "xls":
-            logging.debug(
+            logger.debug(
                 f"parsing with pandas.read_excel using xlrd (old format): {name}"
             )
             sheet_name = self.table_name
@@ -198,20 +200,20 @@ class DataLoader(AutoLoader, ABC):
             raise IOError(f"Could not find the sheet {sheet_name} in {name}")
 
         elif self.file_format == "xlsx":
-            logging.debug(f"parsing with pandas.read_excel: {name}")
+            logger.debug(f"parsing with pandas.read_excel: {name}")
             sheet_name = self.table_name
             raw_frame = pd.read_excel(
                 name, engine="openpyxl", sheet_name=None
             )  # TODO: replace this with pd.ExcelReader
             matching = [s for s in raw_frame.keys() if s.startswith(sheet_name)]
             if matching:
-                logging.debug(f"read sheet: {sheet_name}")
+                logger.debug(f"read sheet: {sheet_name}")
                 return raw_frame[matching[0]]
             raise IOError(f"Could not find the sheet {sheet_name} in {name}")
 
         elif self.file_format == "parquet":
-            logging.debug(f"parsing with pandas.read_parquet: {name}")
-            logging.critical(f"{self.engine=}")
+            logger.debug(f"parsing with pandas.read_parquet: {name}")
+            logger.critical(f"{self.engine=}")
             data_df = pd.read_parquet(
                 path=name,
                 engine=self.engine,

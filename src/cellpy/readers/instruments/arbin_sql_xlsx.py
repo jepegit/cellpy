@@ -15,6 +15,8 @@ from cellpy.parameters.internal_settings import HeaderDict, get_headers_normal
 from cellpy.readers.data_structures import Data, FileID
 from cellpy.readers.instruments.base import BaseLoader
 
+logger = logging.getLogger(__name__)
+
 headers_normal = get_headers_normal()
 
 DEBUG_MODE = config.reader.diagnostics  # not used
@@ -255,12 +257,12 @@ class DataLoader(BaseLoader):
                 )  # TODO: check if this is standard
 
         if forward_fill_ir:
-            logging.debug("forward filling ir")
+            logger.debug("forward filling ir")
             hdr_ir = self.cellpy_headers_normal.internal_resistance_txt
             data.raw[hdr_ir] = data.raw[hdr_ir].ffill()
 
         if backward_fill_ir:
-            logging.debug("forward filling ir")
+            logger.debug("forward filling ir")
             hdr_ir = self.cellpy_headers_normal.internal_resistance_txt
             data.raw[hdr_ir] = data.raw[hdr_ir].bfill()
 
@@ -288,7 +290,7 @@ class DataLoader(BaseLoader):
             )
 
         if len(sheet_names) > 1:
-            logging.critical(
+            logger.critical(
                 f"Found several matching sheet-names: {sheet_names} - will perform a simple merge"
             )
 

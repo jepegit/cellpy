@@ -344,7 +344,7 @@ class SummaryPlotDataPreparer:
             y.startswith("fullcell_standard_")
             or y.endswith("_split_constant_voltage")
         ):
-            logging.warning(
+            logger.warning(
                 "summary_plot: hover_columns is currently only supported for "
                 "standard plot types; ignoring for y=%r",
                 y,
@@ -439,7 +439,7 @@ class SummaryPlotDataPreparer:
 
         # Reset losses if requested
         if config.reset_losses:
-            logging.debug("Resetting losses")
+            logger.debug("Resetting losses")
             first_values = (
                 s[s["variable"].str.contains(r"cumulated.*loss")]
                 .groupby("variable")["value"]
@@ -450,7 +450,7 @@ class SummaryPlotDataPreparer:
 
         # Apply normalization if requested
         if config.fullcell_standard_normalization_type is not False:
-            logging.debug("Applying normalization")
+            logger.debug("Applying normalization")
             s, max_val_normalized_col = self._apply_normalization(
                 s, y, y_trans, config, self.row
             )
@@ -520,7 +520,7 @@ class SummaryPlotDataPreparer:
         if hover_cols:
             missing = [h for h in hover_cols if h not in summary.columns]
             if missing:
-                logging.warning(
+                logger.warning(
                     "summary_plot: dropping unknown hover_columns %s "
                     "(available: %s)",
                     missing,
@@ -575,12 +575,12 @@ class SummaryPlotDataPreparer:
         # TODO: check if this is really needed!!
         # Determine normalization factor if not provided
         if normalization_factor is None:
-            logging.debug(
+            logger.debug(
                 f"No normalization factor provided for {y}, using {normalization_type}"
             )
 
         if y.startswith("fullcell_standard_cumloss_") and normalization_type != "max":
-            logging.debug("only allowing for 'max' for cumloss plots")
+            logger.debug("only allowing for 'max' for cumloss plots")
             normalization_type = "max"
 
         if normalization_type in ["on-cycles", "on-cycle"]:
@@ -675,7 +675,7 @@ class SummaryPlotDataPreparer:
             hdr = c.schema.summary
             old_nom_cap = getattr(c.data, "nom_cap", None)
             if old_nom_cap in (None, 0):
-                logging.warning(
+                logger.warning(
                     "summary_plot: nominal_capacity override requested but "
                     "cell.data.nom_cap is %r; skipping rate rescale.",
                     old_nom_cap,
@@ -685,7 +685,7 @@ class SummaryPlotDataPreparer:
                 for col in (hdr.charge_c_rate, hdr.discharge_c_rate):
                     if col in out.columns:
                         out[col] = out[col] * scale
-                logging.debug(
+                logger.debug(
                     "summary_plot: rescaled rate columns by %.6g "
                     "(old nom_cap=%s, new=%s)",
                     scale,
@@ -711,7 +711,7 @@ class SummaryPlotDataPreparer:
                     )
             before = len(out)
             out = filter_summary(out, **filter_kwargs)
-            logging.debug(
+            logger.debug(
                 "summary_plot: filters %s reduced rows %d -> %d",
                 filter_kwargs,
                 before,

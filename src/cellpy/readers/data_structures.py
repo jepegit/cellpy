@@ -234,7 +234,7 @@ class FileID:
         make_defaults = True
         if filename is not None:
             if not isinstance(filename, OtherPath):
-                logging.debug("filename is not an OtherPath object")
+                logger.debug("filename is not an OtherPath object")
                 filename = OtherPath(filename)
 
             if filename.is_file():
@@ -308,7 +308,7 @@ class FileID:
             filename (str, OtherPath): name of the file.
         """
         if not isinstance(filename, OtherPath):
-            logging.debug("filename is not an OtherPath object")
+            logger.debug("filename is not an OtherPath object")
             filename = OtherPath(filename)
 
         if filename.is_file():
@@ -614,7 +614,7 @@ class Data:
     @tot_mass.setter
     def tot_mass(self, n):
         if n < self.meta_common.mass:
-            logging.debug(
+            logger.debug(
                 f"POSSIBLE BUG: TOTAL MASS LESS THAN MASS ({n} < {self.meta_common.mass})."
             )
             n = self.meta_common.mass
@@ -686,7 +686,7 @@ class Data:
         collection.add(test_meta_helpers.build_active_test_meta(self))
         for test_id, record in self._extra_tests.items():
             if test_id == active_id:
-                logging.warning(
+                logger.warning(
                     f"dropping stale extra TestMeta record for test_id={test_id} "
                     f"(collides with the active test)"
                 )
@@ -752,21 +752,21 @@ class Data:
         """Populate the data object with default values."""
 
         # modify this method upon need
-        logging.debug("checking and populating defaults for the cell")
+        logger.debug("checking and populating defaults for the cell")
 
         if not self.active_electrode_area:
             self.active_electrode_area = 1.0
-            logging.debug(
+            logger.debug(
                 f"active_electrode_area not set -> setting to: {self.active_electrode_area}"
             )
 
         if not self.mass:
             self.mass = 1.0
-            logging.debug(f"mass not set -> setting to: {self.mass}")
+            logger.debug(f"mass not set -> setting to: {self.mass}")
 
         if not self.tot_mass:
             self.tot_mass = self.mass
-            logging.debug(
+            logger.debug(
                 f"total mass not set -> setting to same as mass: {self.tot_mass}"
             )
 
@@ -841,7 +841,7 @@ class InstrumentFactory:
                defaults to the builders to allow for using .query).
         """
 
-        logging.debug(f"Registering instrument {key}")
+        logger.debug(f"Registering instrument {key}")
         self._builders[key] = builder
         self._kwargs[key] = kwargs
 
@@ -851,7 +851,7 @@ class InstrumentFactory:
         Args:
             key: instrument id
         """
-        logging.debug(f"Unregistering instrument {key}")
+        logger.debug(f"Unregistering instrument {key}")
         self._builders.pop(key, None)
         self._kwargs.pop(key, None)
 
@@ -929,7 +929,7 @@ class InstrumentFactory:
             return models
 
         except Exception as e:
-            logging.debug(f"COULD NOT RETRIEVE supported_models for {loader}: {e}")
+            logger.debug(f"COULD NOT RETRIEVE supported_models for {loader}: {e}")
 
         return
 
@@ -1016,14 +1016,14 @@ class InstrumentFactory:
         loader = self.create(key)
         try:
             value = loader.get_params(variable)
-            logging.debug(f"GOT {variable}={value} for {key}")
+            logger.debug(f"GOT {variable}={value} for {key}")
             return value
 
         except (AttributeError, NotImplementedError, KeyError):
-            logging.debug(f"COULD NOT RETRIEVE {variable} for {key}")
+            logger.debug(f"COULD NOT RETRIEVE {variable} for {key}")
 
         except Exception as e:
-            logging.debug(f"COULD NOT RETRIEVE {variable} for {key}: {e}")
+            logger.debug(f"COULD NOT RETRIEVE {variable} for {key}: {e}")
 
         return
 
@@ -1309,7 +1309,7 @@ def find_all_instruments(
     import cellpy.readers.instruments as hard_coded_instruments_site
 
     instruments_found = {}
-    logging.debug("Searching for modules in base instrument folder:")
+    logger.debug("Searching for modules in base instrument folder:")
 
     hard_coded_instruments_site = pathlib.Path(
         hard_coded_instruments_site.__file__
@@ -1328,29 +1328,29 @@ def find_all_instruments(
 
     for module_path in modules_in_hard_coded_instruments_site:
         module_name = module_path.name.rstrip(".py")
-        logging.debug(module_name)
+        logger.debug(module_name)
         instruments_found[module_name] = (
             module_name,
             module_path,
         )
-        logging.debug(" -> added")
+        logger.debug(" -> added")
 
-    logging.debug("Searching for module configurations in user instrument folder:")
+    logger.debug("Searching for module configurations in user instrument folder:")
     # These are only yaml-files and should ideally import the appropriate
     #    custom loader class
     # Might not be needed.
-    logging.debug("- Not implemented yet")
+    logger.debug("- Not implemented yet")
 
-    logging.debug("Searching for modules through plug-ins:")
+    logger.debug("Searching for modules through plug-ins:")
     # Not sure how to do this yet. Probably also some importlib trick.
-    logging.debug("- Not implemented yet")
+    logger.debug("- Not implemented yet")
     return instruments_found
 
 
 def identify_last_data_point(data):
     """Find the last data point and store it in the fid instance"""
 
-    logging.debug("searching for last data point")
+    logger.debug("searching for last data point")
     hdr_data_point = get_headers_normal().data_point_txt
     try:
         if hdr_data_point in data.raw.columns:
@@ -1358,12 +1358,12 @@ def identify_last_data_point(data):
         else:
             last_data_point = data.raw.index.max()
     except AttributeError:
-        logging.debug("AttributeError - setting last data point to 0")
+        logger.debug("AttributeError - setting last data point to 0")
         last_data_point = 0
     if not last_data_point > 0:
         last_data_point = 0
     data.raw_data_files[0].last_data_point = last_data_point
-    logging.debug(f"last data point: {last_data_point}")
+    logger.debug(f"last data point: {last_data_point}")
     return data
 
 
@@ -1446,7 +1446,7 @@ def xldate_as_datetime(xldate, datemode=0, option="to_datetime"):
                 date_format = "%Y-%m-%d %H:%M:%S"  # without microseconds
                 d = d.strftime(date_format)
         except TypeError:
-            logging.info(f"The date is not of correct type [{xldate}]")
+            logger.info(f"The date is not of correct type [{xldate}]")
             d = xldate
     return d
 
@@ -1487,11 +1487,11 @@ def collect_capacity_curves(
     #  The cycle keyword will not break the method but raise a warning:
     for arg in kwargs:
         if arg in ["cycle", "cycles"]:
-            logging.warning(
+            logger.warning(
                 f"{arg} is not implemented yet, but might exist in newer versions of cellpy."
             )
         else:
-            logging.warning(
+            logger.warning(
                 f"collect_capacity_curve received unknown key-word argument: {arg=}"
             )
 
@@ -1528,7 +1528,7 @@ def collect_capacity_curves(
                 )
 
         except NullData as e:
-            logging.warning(e)
+            logger.warning(e)
             d = externals.pandas.DataFrame()
             d.name = cycle
             charge_list.append(d)
@@ -1608,8 +1608,8 @@ def interpolate_y_on_x(
     else:
         # TODO: @jepe - make this better (and safer)
         if isinstance(new_x, tuple):
-            logging.critical("EXPERIMENTAL FEATURE - USE WITH CAUTION")
-            logging.critical(f"start, end, number_of_points = {new_x}")
+            logger.critical("EXPERIMENTAL FEATURE - USE WITH CAUTION")
+            logger.critical(f"start, end, number_of_points = {new_x}")
             _x_min, _x_max, _number_of_points = new_x
             new_x = externals.numpy.linspace(
                 _x_min, _x_max, _number_of_points, dtype=float
@@ -1802,7 +1802,7 @@ def group_by_interpolate(
     if not generate_new_x:
         # check if it makes sense
         if (not tidy) and (not individual_x_cols):
-            logging.warning("Unlogical condition")
+            logger.warning("Unlogical condition")
             generate_new_x = True
 
     new_x = None
@@ -1844,7 +1844,7 @@ def group_by_interpolate(
             new_df = new_df.pivot(index=x, columns=group_by[0], values=y)
 
     time_01 = time.time() - time_00
-    logging.debug(f"duration: {time_01} seconds")
+    logger.debug(f"duration: {time_01} seconds")
     return new_df
 
 

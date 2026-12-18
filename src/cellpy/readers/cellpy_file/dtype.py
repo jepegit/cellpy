@@ -7,6 +7,8 @@ import logging
 from cellpy.readers import externals
 from cellpy.parameters.internal_settings import get_headers_step_table
 
+logger = logging.getLogger(__name__)
+
 
 def fix_dtype_step_table(dataset):
     # used when saving to cellpy format
@@ -14,7 +16,7 @@ def fix_dtype_step_table(dataset):
     try:
         cols = dataset.steps.columns
     except AttributeError:
-        logging.info("Could not extract columns from steps")
+        logger.info("Could not extract columns from steps")
         return
     for col in cols:
         if col not in [hst.cycle, hst.sub_step, hst.info]:

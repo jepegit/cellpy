@@ -12,6 +12,8 @@ from cellpy.parameters.internal_settings import HeaderDict, get_headers_normal
 from cellpy.readers.data_structures import Data
 import cellpy.config as config
 
+logger = logging.getLogger(__name__)
+
 headers_normal = get_headers_normal()
 
 """Neware NDA (or NDAX) data"""
@@ -203,7 +205,7 @@ def split_to_charge_discharge(
             for capacity and energy, not for power.
     """
     if original_col not in df.columns:
-        logging.debug(f"Original column {original_col} not found in dataframe")
+        logger.debug(f"Original column {original_col} not found in dataframe")
         return df
 
     df.rename(columns={original_col: "_cap"}, inplace=True)
@@ -414,7 +416,7 @@ class DataLoader(BaseLoader):
             data.raw = data.raw.drop_duplicates()
 
         if split_capacity:
-            logging.debug("splitting capacity is not implemented yet")
+            logger.debug("splitting capacity is not implemented yet")
 
         if rename_headers:
             columns = {}
@@ -428,11 +430,11 @@ class DataLoader(BaseLoader):
             data.raw.rename(index=str, columns=new_aux_headers, inplace=True)
 
         if set_dtypes:
-            logging.debug("setting data types")
+            logger.debug("setting data types")
             # test_time_txt = self.cellpy_headers_normal.test_time_txt
             # step_time_txt = self.cellpy_headers_normal.step_time_txt
             date_time_txt = self.cellpy_headers_normal.datetime_txt
-            logging.debug("converting to datetime format")
+            logger.debug("converting to datetime format")
             try:
                 # data.raw[test_time_txt] = pd.to_timedelta(data.raw[test_time_txt])  # cellpy is not ready for this
                 # data.raw[step_time_txt] = pd.to_timedelta(data.raw[step_time_txt])  # cellpy is not ready for this
@@ -441,7 +443,7 @@ class DataLoader(BaseLoader):
                 )
 
             except ValueError:
-                logging.debug("could not convert to datetime format")
+                logger.debug("could not convert to datetime format")
 
         if set_index:
             hdr_data_point = self.cellpy_headers_normal.data_point_txt

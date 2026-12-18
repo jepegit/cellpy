@@ -15,6 +15,8 @@ from __future__ import annotations
 import importlib.util
 import logging
 
+logger = logging.getLogger(__name__)
+
 plotly_available = importlib.util.find_spec("plotly") is not None
 
 #: Look of the default cellpy axis template.
@@ -36,7 +38,7 @@ def make_plotly_template(name: str = "axis"):
         The template, or ``None`` when plotly is not installed.
     """
     if not plotly_available:
-        logging.warning("plotly is not available; no template registered")
+        logger.warning("plotly is not available; no template registered")
         return None
 
     import plotly.graph_objects as go
@@ -117,7 +119,7 @@ def make_collector_templates(register: bool = True) -> dict | None:
         ``{name: template}``, or ``None`` when plotly is not installed.
     """
     if not plotly_available:
-        logging.warning("plotly is not available; no collector templates built")
+        logger.warning("plotly is not available; no collector templates built")
         return None
 
     import plotly.graph_objects as go

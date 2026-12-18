@@ -33,6 +33,8 @@ from typing import Iterable
 from cellpy.exceptions import LoaderError
 from cellpy.readers.instruments.contract import InstrumentLoader
 
+logger = logging.getLogger(__name__)
+
 ENTRY_POINT_GROUP = "cellpy.loaders"
 
 _REGISTRY: dict[str, type] | None = None
@@ -91,7 +93,7 @@ def _discover() -> dict[str, type]:
         except Exception as exc:
             # A third-party package we cannot import must not break cellpy for
             # everything else; make it visible and carry on.
-            logging.warning(
+            logger.warning(
                 "could not load instrument loader %r from %s: %s",
                 entry_point.name,
                 getattr(entry_point, "value", "?"),
@@ -102,12 +104,12 @@ def _discover() -> dict[str, type]:
         try:
             _validate_capabilities(loader_cls, f"entry point {entry_point.name!r}")
         except LoaderError as exc:
-            logging.warning("%s", exc)
+            logger.warning("%s", exc)
             continue
 
         key = loader_cls.name
         if key in found:
-            logging.warning(
+            logger.warning(
                 "instrument loader %r declared more than once; keeping %r",
                 key,
                 found[key],
@@ -197,5 +199,5 @@ def find_loader(
                 return cls
         except Exception as exc:
             # A misbehaving sniff disqualifies its loader, nothing more.
-            logging.warning("can_load() failed for %r: %s", cls, exc)
+            logger.warning("can_load() failed for %r: %s", cls, exc)
     return None

@@ -43,6 +43,8 @@ from cellpy.readers.instruments.hooks import (
     state_splitter,
 )
 
+logger = logging.getLogger(__name__)
+
 #: Native columns whose reset granularity a vendor could plausibly differ on.
 #: Defaulted to the harmonized-raw target (cycle-cumulative per direction);
 #: a configuration that knows better overrides it explicitly.
@@ -114,7 +116,7 @@ def derive_column_maps(
             continue
 
         if vendor in claimed:
-            logging.warning(
+            logger.warning(
                 "vendor column %r is claimed by both %r and %r; keeping %r "
                 "(the first declaration) — the configuration should name one",
                 vendor,
@@ -362,7 +364,7 @@ def _state_splitting(
         # vendor columns onto one native column.
         for vendor, target in list(column_map.items()):
             if target in (charge_target, discharge_target):
-                logging.debug(
+                logger.debug(
                     "split_capacity supersedes the direct mapping %r -> %r "
                     "(the legacy post-processor overwrote it too)",
                     vendor,
@@ -455,7 +457,7 @@ def declarations_from_configuration(
 
     column_map, passthrough, unknown = derive_column_maps(renaming)
     if unknown:
-        logging.debug(
+        logger.debug(
             "%s declares legacy attributes with no native or legacy column: %s",
             _config_name(config),
             sorted(unknown),

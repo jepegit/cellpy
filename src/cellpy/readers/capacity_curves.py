@@ -21,6 +21,8 @@ from . import externals as externals
 from cellpy.readers import data_structures as ds
 from cellpy.exceptions import NullData
 
+logger = logging.getLogger(__name__)
+
 # Native curve-frame column names (cellpycore #118). get_cap and the
 # single-branch charge/discharge extractors emit these unconditionally on the
 # v2 line (#540): potential/cycle_num replace the legacy voltage/cycle;
@@ -216,7 +218,7 @@ def get_cap(
 
     if usteps is None:
         usteps = cell._using_usteps()
-        logging.debug(
+        logger.debug(
             f"Since usteps is None, it is set automatically (usteps={usteps})"
         )
 
@@ -264,28 +266,28 @@ def get_cap(
 
     converter_kwargs = dict()
     if mass is not None:
-        logging.info(
+        logger.info(
             f"mass of {mass} {cell.cellpy_units['mass']} given - using gravimetric mode"
         )
         converter_kwargs["value"] = mass
         mode = "gravimetric"
 
     if area is not None:
-        logging.info(
+        logger.info(
             f"area of {area} {cell.cellpy_units['area']} given - using areal mode"
         )
         converter_kwargs["value"] = area
         mode = "areal"
 
     if volume is not None:
-        logging.info(
+        logger.info(
             f"volume of {volume} {cell.cellpy_units['volume']} given - using volumetric mode"
         )
         converter_kwargs["value"] = volume
         mode = "volumetric"
 
     if mode == "absolute":
-        logging.info("absolute mode - no conversion")
+        logger.info("absolute mode - no conversion")
 
     capacity = None
     voltage = None
@@ -312,9 +314,9 @@ def get_cap(
 
         except NullData as e:
             error = True
-            logging.info(e)
+            logger.info(e)
             if not ignore_errors:
-                logging.debug("breaking out of loop")
+                logger.debug("breaking out of loop")
                 break
 
         try:
@@ -328,17 +330,17 @@ def get_cap(
 
         except NullData as e:
             error = True
-            logging.info(e)
+            logger.info(e)
             if not ignore_errors:
-                logging.debug("breaking out of loop")
+                logger.debug("breaking out of loop")
                 break
 
         if not error or experimental:
             if cc.empty:
-                logging.debug("get_ccap returns empty cc Series")
+                logger.debug("get_ccap returns empty cc Series")
 
             if dc.empty:
-                logging.debug("get_ccap returns empty dc Series")
+                logger.debug("get_ccap returns empty dc Series")
 
             if initial:
                 prev_end = shift
@@ -371,7 +373,7 @@ def get_cap(
                     _last_step_c = _last - _last_step_c + prev_end
 
                 else:
-                    logging.info("no last charge step found")
+                    logger.info("no last charge step found")
 
                 if _first_step_c is not None:
                     _first = first(_first_step_c)
@@ -379,7 +381,7 @@ def get_cap(
                     _new_first = first(_first_step_c)
 
                 else:
-                    logging.info("probably empty (_first_step_c is None)")
+                    logger.info("probably empty (_first_step_c is None)")
                 prev_end = last(_last_step_c)
 
             elif method == "forth":
@@ -387,11 +389,11 @@ def get_cap(
                 if _last_step_c is not None:
                     _last_step_c += _last + prev_end
                 else:
-                    logging.debug("no last charge step found")
+                    logger.debug("no last charge step found")
                 if _first_step_c is not None:
                     _first_step_c += prev_end
                 else:
-                    logging.debug("no first charge step found")
+                    logger.debug("no first charge step found")
 
                 if inter_cycle_shift:
                     prev_end = last(_last_step_c)
@@ -402,11 +404,11 @@ def get_cap(
                 if _last_step_c is not None:
                     _last_step_c += shift
                 else:
-                    logging.debug("no last charge step found")
+                    logger.debug("no last charge step found")
                 if _first_step_c is not None:
                     _first_step_c += shift
                 else:
-                    logging.debug("no first charge step found")
+                    logger.debug("no first charge step found")
 
             if return_dataframe:
                 x_col = _CCOLS.potential
@@ -471,7 +473,7 @@ def get_cap(
                             _last_df = _last_df.loc[::-1].reset_index(drop=True)
 
                 except AttributeError:
-                    logging.info(f"Could not extract cycle {current_cycle}")
+                    logger.info(f"Could not extract cycle {current_cycle}")
                 else:
                     c = externals.pandas.concat([_first_df, _last_df], axis=0)
                     if label_cycle_number:
@@ -489,7 +491,7 @@ def get_cap(
                     new_cols.extend(cols)
                     cycle_df = cycle_df[new_cols]
             else:
-                logging.warning("returning non-dataframe")
+                logger.warning("returning non-dataframe")
                 _non_empty_c = []
                 _non_empty_v = []
                 if not _first_step_c.empty:
@@ -566,7 +568,7 @@ def _get_cap(
                     _t.append(selected[cell.schema.raw.test_time])
                     _p.append(selected[cell.schema.raw.datapoint_num])
             else:
-                logging.debug(f"Steps {steps} is empty")
+                logger.debug(f"Steps {steps} is empty")
         else:
             for step in sorted(steps):
                 selected_step = cell._select_step(cycle, step)
@@ -577,7 +579,7 @@ def _get_cap(
                         _t.append(selected_step[cell.schema.raw.test_time])
                         _p.append(selected_step[cell.schema.raw.datapoint_num])
                 else:
-                    logging.debug(f"Step {step} is empty")
+                    logger.debug(f"Step {step} is empty")
         try:
             voltage = externals.pandas.concat(_v, axis=0)
             cap = externals.pandas.concat(_c, axis=0)
@@ -585,7 +587,7 @@ def _get_cap(
                 test_time = externals.pandas.concat(_t, axis=0)
                 data_points = externals.pandas.concat(_p, axis=0)
         except Exception:
-            logging.debug("could not find any steps for this cycle")
+            logger.debug("could not find any steps for this cycle")
             raise NullData(f"no steps found (c:{cycle} s:{steps} type:{cap_type})")
     else:
         # get all the discharge cycles

@@ -40,6 +40,8 @@ from cellpy.exceptions import LoaderError
 from cellpy.readers.instruments.declarations import LoaderDeclarations, ResetGranularity
 from cellpy.readers.instruments.step_counters import cumulate_per_step
 
+logger = logging.getLogger(__name__)
+
 _NS_PER_SECOND = 1_000_000_000
 
 #: Forgotten-reset guard: a cycle whose first cumulative value exceeds this
@@ -404,7 +406,7 @@ def _convert_timestamps(
                 # and a CI runner. Still a warning, because it is an assumption
                 # about someone else's data; silence a loader that knows better
                 # by declaring ``timezone``.
-                logging.warning(
+                logger.warning(
                     "naive timestamps interpreted as UTC; declare a timezone in "
                     "the loader declarations if the cycler's local zone is known"
                 )
@@ -526,7 +528,7 @@ def _cast_to_schema(raw: pl.DataFrame) -> pl.DataFrame:
             damaged.append(_describe(name, lost))
 
     if damaged:
-        logging.warning(
+        logger.warning(
             "casting to the schema dtypes produced nulls: %s; the affected "
             "values could not be read as the native dtype",
             ", ".join(sorted(damaged)),
@@ -603,7 +605,7 @@ def harmonize(
     }
     missing = [vendor for vendor in mapping if vendor not in raw.columns]
     if missing:
-        logging.debug("declared vendor columns absent from this file: %s", missing)
+        logger.debug("declared vendor columns absent from this file: %s", missing)
 
     # Unknown vendor columns are warn + drop (#560 decision, 2026-07-20):
     # dropping keeps the harmonized frame on-spec, warning keeps it honest.
@@ -615,7 +617,7 @@ def harmonize(
         if column not in mapping and column not in declarations.dropped
     ]
     if unrecognised:
-        logging.warning(
+        logger.warning(
             "dropping vendor column(s) the loader does not recognise: %s "
             "(declare them - or list them in LoaderDeclarations.dropped if "
             "they are deliberate discards - to silence this)",
@@ -637,7 +639,7 @@ def harmonize(
     except Exception as exc:
         if strict:
             raise LoaderError(f"harmonized frame failed validation: {exc}") from exc
-        logging.warning("harmonized frame failed validation (warn-only): %s", exc)
+        logger.warning("harmonized frame failed validation (warn-only): %s", exc)
 
     return raw
 

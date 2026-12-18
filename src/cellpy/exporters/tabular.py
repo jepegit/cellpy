@@ -25,6 +25,8 @@ from cellpycore.config import CurveCols
 from cellpy.exceptions import NoDataFound
 from cellpy.readers import externals
 
+logger = logging.getLogger(__name__)
+
 # get_cap emits native CurveCols names (#540): potential/cycle_num, not
 # voltage/cycle.
 _CCOLS = CurveCols()
@@ -44,7 +46,7 @@ def export_cycles(
     last_cycle=None,
 ):
     """Export voltage-capacity curves to a .csv file."""
-    logging.debug("START exporing cycles")
+    logger.debug("START exporing cycles")
     time_00 = time.time()
     lastname = "_cycles.csv"
     if sep is None:
@@ -52,13 +54,13 @@ def export_cycles(
     if outname is None:
         outname = setname + lastname
 
-    logging.debug(f"outname: {outname}")
+    logger.debug(f"outname: {outname}")
 
     list_of_cycles = cell.get_cycle_numbers()
     if last_cycle is not None:
         list_of_cycles = [c for c in list_of_cycles if c <= int(last_cycle)]
-        logging.debug(f"only processing up to cycle {last_cycle}")
-        logging.debug(f"you have {len(list_of_cycles)}cycles to process")
+        logger.debug(f"only processing up to cycle {last_cycle}")
+        logger.debug(f"you have {len(list_of_cycles)}cycles to process")
     out_data = []
     c = None
     if not method:
@@ -67,7 +69,7 @@ def export_cycles(
         method = "back-and-forth"
         shift = 0.0
         _last = 0.0
-    logging.debug(f"number of cycles: {len(list_of_cycles)}")
+    logger.debug(f"number of cycles: {len(list_of_cycles)}")
     for cycle in list_of_cycles:
         try:
             if shifted and c is not None:
@@ -75,7 +77,7 @@ def export_cycles(
                 # print(f"shifted = {shift}, first={_first}")
             df = cell.get_cap(cycle, method=method, shift=shift)
             if df.empty:
-                logging.debug("NoneType from get_cap")
+                logger.debug("NoneType from get_cap")
             else:
                 c = df[_CCOLS.capacity]
                 v = df[_CCOLS.potential]
@@ -95,20 +97,20 @@ def export_cycles(
                 # logging.debug(txt)
         except IndexError as e:
             txt = "Could not extract cycle %i" % cycle
-            logging.info(txt)
-            logging.debug(e)
+            logger.info(txt)
+            logger.debug(e)
 
     # Saving cycles in one .csv file (x,y,x,y,x,y...)
     # print "saving the file with delimiter '%s' " % (sep)
-    logging.debug("writing cycles to file")
+    logger.debug("writing cycles to file")
     with open(outname, "w", newline="") as f:
         writer = csv.writer(f, delimiter=sep)
         writer.writerows(itertools.zip_longest(*out_data))
         # star (or asterix) means transpose (writing cols instead of rows)
 
-    logging.info(f"The file {outname} was created")
-    logging.debug(f"(dt: {(time.time() - time_00):4.2f}s)")
-    logging.debug("END exporting cycles")
+    logger.info(f"The file {outname} was created")
+    logger.debug(f"(dt: {(time.time() - time_00):4.2f}s)")
+    logger.debug("END exporting cycles")
 
 
 def export_normal(cell: "CellpyCell", data, setname=None, sep=None, outname=None):
@@ -125,10 +127,10 @@ def export_normal(cell: "CellpyCell", data, setname=None, sep=None, outname=None
         txt += " OK"
     except Exception as e:
         txt += " Could not save it!"
-        logging.debug(e)
+        logger.debug(e)
         warnings.warn(f"Unhandled exception raised: {e}")
-    logging.info(txt)
-    logging.debug(f"(dt: {(time.time() - time_00):4.2f}s)")
+    logger.info(txt)
+    logger.debug(f"(dt: {(time.time() - time_00):4.2f}s)")
 
 
 def export_stats(cell: "CellpyCell", data, setname=None, sep=None, outname=None):
@@ -145,10 +147,10 @@ def export_stats(cell: "CellpyCell", data, setname=None, sep=None, outname=None)
         txt += " OK"
     except Exception as e:
         txt += " Could not save it!"
-        logging.debug(e)
+        logger.debug(e)
         warnings.warn(f"Unhandled exception raised: {e}")
-    logging.info(txt)
-    logging.debug(f"(dt: {(time.time() - time_00):4.2f}s)")
+    logger.info(txt)
+    logger.debug(f"(dt: {(time.time() - time_00):4.2f}s)")
 
 
 def export_steptable(cell: "CellpyCell", data, setname=None, sep=None, outname=None):
@@ -166,10 +168,10 @@ def export_steptable(cell: "CellpyCell", data, setname=None, sep=None, outname=N
         txt += " OK"
     except Exception as e:
         txt += " Could not save it!"
-        logging.debug(e)
+        logger.debug(e)
         warnings.warn(f"Unhandled exception raised: {e}")
-    logging.info(txt)
-    logging.debug(f"(dt: {(time.time() - time_00):4.2f}s)")
+    logger.info(txt)
+    logger.debug(f"(dt: {(time.time() - time_00):4.2f}s)")
 
 
 def to_excel(
@@ -225,7 +227,7 @@ def to_excel(
         pre = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
         filename = f"{pre}_cellpy.xlsx"
         filename = Path(filename).resolve()
-        logging.critical(f"generating filename: {filename}")
+        logger.critical(f"generating filename: {filename}")
 
     summary_frame = cell.data.summary
     meta_common_frame = cell.data.meta_common.to_frame()
@@ -251,13 +253,13 @@ def to_excel(
         if raw:
             # TODO: raw-table has two columns called "data_point" at the moment,
             #  so this should be fixed (probably the .set_index("data_point") should be checked)
-            logging.debug("exporting raw data")
+            logger.debug("exporting raw data")
             raw = cell.data.raw
             max_len = 1_048_576
             if len(raw) < max_len:
                 raw.to_excel(writer, sheet_name="raw", **to_excel_method_kwargs)
             else:
-                logging.warning(
+                logger.warning(
                     "Raw data is too large to fit in one sheet. "
                     "Splitting raw data into chunks. This is not tested yet"
                 )
@@ -268,7 +270,7 @@ def to_excel(
                     )
 
         if steps:
-            logging.debug("exporting steps")
+            logger.debug("exporting steps")
             # TODO: step-table has a columns called "index" at the moment,
             #  so setting index=False for dataframe.to_excel
             #  Maybe best to make sure that step table does not have a column called "index" in the future?
@@ -276,7 +278,7 @@ def to_excel(
                 writer, sheet_name="steps", index=False, header=True
             )
         if cycles:
-            logging.debug("exporting cycles")
+            logger.debug("exporting cycles")
             if cycles is True:
                 cycles = cell.get_cycle_numbers()
             for cycle in cycles:
@@ -289,7 +291,7 @@ def to_excel(
                         header=True,
                     )
                 except Exception as e:
-                    logging.debug(f"Could not export cycle {cycle}: {e}")
+                    logger.debug(f"Could not export cycle {cycle}: {e}")
                     continue
         if nice:
             for sheet in writer.sheets.values():
@@ -352,19 +354,19 @@ def to_csv(
     if sep is None:
         sep = cell.sep
 
-    logging.debug("saving to csv")
+    logger.debug("saving to csv")
 
     try:
         data = cell.data
     except NoDataFound:
-        logging.info("to_csv -")
-        logging.info("NoDataFound: not saved!")
+        logger.info("to_csv -")
+        logger.info("NoDataFound: not saved!")
         return
 
     if isinstance(data.loaded_from, (list, tuple)):
         txt = "merged file"
         txt += "using first file as basename"
-        logging.debug(txt)
+        logger.debug(txt)
         no_merged_sets = len(data.loaded_from)
         no_merged_sets = "_merged_" + str(no_merged_sets).zfill(3)
         filename = data.loaded_from[0]
@@ -384,7 +386,7 @@ def to_csv(
             outname_steps = firstname + "_steps.csv"
             cell._export_steptable(data, outname=outname_steps, sep=sep)
         else:
-            logging.debug("steps_made is not True")
+            logger.debug("steps_made is not True")
 
     if summary:
         outname_stats = firstname + "_stats.csv"
@@ -428,7 +430,7 @@ def cap_mod_summary(cell: "CellpyCell", summary, capacity_modifier="reset"):
     else:
         raise NotImplementedError
 
-    logging.debug(f"(dt: {(time.time() - time_00):4.2f}s)")
+    logger.debug(f"(dt: {(time.time() - time_00):4.2f}s)")
     return summary
 
 
@@ -438,7 +440,7 @@ def cap_mod_normal(cell: "CellpyCell", capacity_modifier="reset", allctypes=True
     # Why did I make this method?
     # OBS! modifies the normal table
     time_00 = time.time()
-    logging.debug("Not properly checked yet! Use with caution!")
+    logger.debug("Not properly checked yet! Use with caution!")
 
     cycle_index_header = cell.schema.raw.cycle_num
     step_index_header = cell.schema.raw.step_num
@@ -462,7 +464,7 @@ def cap_mod_normal(cell: "CellpyCell", capacity_modifier="reset", allctypes=True
 
             steps = discharge_cycles[j]
             txt = "Cycle  %i (discharge):  " % j
-            logging.debug(txt)
+            logger.debug(txt)
             # TODO: @jepe - use externals.pandas.loc[row,column] e.g. externals.pandas.loc[:,"charge_cap"]
             # for col or externals.pandas.loc[(externals.pandas.["step"]==1),"x"]
             selection = (raw[cycle_index_header] == j) & (
@@ -481,7 +483,7 @@ def cap_mod_normal(cell: "CellpyCell", capacity_modifier="reset", allctypes=True
             )
             steps = charge_cycles[j]
             txt = "Cycle  %i (charge):  " % j
-            logging.debug(txt)
+            logger.debug(txt)
 
             selection = (raw[cycle_index_header] == j) & (
                 raw[step_index_header].isin(steps)
@@ -492,4 +494,4 @@ def cap_mod_normal(cell: "CellpyCell", capacity_modifier="reset", allctypes=True
                 e0 = raw[selection].iloc[0][e_header]
                 raw.loc[selection, cap_header] = raw.loc[selection, cap_header] - c0
                 raw.loc[selection, e_header] = raw.loc[selection, e_header] - e0
-    logging.debug(f"(dt: {(time.time() - time_00):4.2f}s)")
+    logger.debug(f"(dt: {(time.time() - time_00):4.2f}s)")

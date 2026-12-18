@@ -18,6 +18,8 @@ from cellpy.readers.data_structures import (
 from cellpy.readers.instruments.base import BaseLoader
 from cellpy.readers.instruments.arbin_sql_config import arbin_sql_value
 
+logger = logging.getLogger(__name__)
+
 # TODO: @muhammad - get more meta data from the SQL db
 # TODO: @jepe - update the batch functionality (including filefinder)
 # TODO: @muhammad - make routine for "setting up the SQL Server" so that it is accessible and document it
@@ -321,7 +323,7 @@ class DataLoader(BaseLoader):
 
     def _post_process(self, data, **kwargs):
         # TODO: move this to parent
-        logging.debug(f"{kwargs=}")
+        logger.debug(f"{kwargs=}")
         fix_datetime = kwargs.pop("fix_datetime", True)
         set_index = kwargs.pop("set_index", True)
         rename_headers = kwargs.pop("rename_headers", True)
@@ -334,18 +336,18 @@ class DataLoader(BaseLoader):
         #   it is not set.
 
         if rename_headers:
-            logging.debug("rename headers: True")
+            logger.debug("rename headers: True")
             columns = {}
             for key in self.arbin_headers_normal:
                 old_header = normal_headers_renaming_dict.get(key, None)
                 new_header = self.cellpy_headers_normal[key]
                 if old_header:
                     columns[old_header] = new_header
-                logging.debug(
+                logger.debug(
                     f"processing cellpy normal header key '{key}':"
                     f" old_header='{old_header}' -> new_header='{new_header}'"
                 )
-            logging.debug(f"renaming dict: {columns}")
+            logger.debug(f"renaming dict: {columns}")
             data.raw.rename(index=str, columns=columns, inplace=True)
             try:
                 columns = {}
@@ -356,12 +358,12 @@ class DataLoader(BaseLoader):
                         columns[old_header] = old_header.lower()
                 data.summary.rename(index=str, columns=columns, inplace=True)
             except Exception as e:
-                logging.debug(f"Could not rename summary df ::\n{e}")
+                logger.debug(f"Could not rename summary df ::\n{e}")
 
         if fix_datetime:
-            logging.debug("fix date_time: true")
+            logger.debug("fix date_time: true")
             h_datetime = self.cellpy_headers_normal.datetime_txt
-            logging.debug("converting to datetime format")
+            logger.debug("converting to datetime format")
 
             data.raw[h_datetime] = data.raw[h_datetime].apply(from_arbin_to_datetime)
 

@@ -5,6 +5,8 @@ from typing import Dict, List, Tuple
 from .. import externals as externals
 from cellpy.parameters.internal_settings import BaseHeaders, HDF5_FILE_VERSION
 
+logger = logging.getLogger(__name__)
+
 HEADERS_KEYS_STEP_TABLE_EXTENDED = [
     "point",
     "test_time",
@@ -414,7 +416,7 @@ def rename_step_columns(
     new_version: int = HDF5_FILE_VERSION,
     **kwargs,
 ) -> "externals.pandas.DataFrame":
-    logging.debug("renaming headers")
+    logger.debug("renaming headers")
     old = summary_header_versions.get(old_version)
     new = summary_header_versions.get(new_version)
     steps = rename_columns(
@@ -432,7 +434,7 @@ def rename_raw_columns(
     new_version: int = HDF5_FILE_VERSION,
     **kwargs,
 ) -> "externals.pandas.DataFrame":
-    logging.debug("renaming headers")
+    logger.debug("renaming headers")
     old = raw_header_versions.get(old_version)
     new = raw_header_versions.get(new_version)
     raw = rename_columns(
@@ -463,7 +465,7 @@ def rename_summary_columns(
     Returns:
         summary (pandas.DataFrame) with column headers in the new format.
     """
-    logging.debug("renaming headers")
+    logger.debug("renaming headers")
     old = summary_header_versions.get(old_version)
     new = summary_header_versions.get(new_version)
     summary = rename_columns(
@@ -481,8 +483,8 @@ def rename_fid_columns(
     new_version: int = HDF5_FILE_VERSION,
     **kwargs,
 ) -> "externals.pandas.DataFrame":
-    logging.debug("renaming headers")
-    logging.critical(
+    logger.debug("renaming headers")
+    logger.critical(
         "RENAMING NOT IMPLEMENTED YET -> Please, create an issue on Github"
     )
     return fid_table

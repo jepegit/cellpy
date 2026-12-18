@@ -29,6 +29,8 @@ from upath import UPath
 
 from cellpy.exceptions import UnderDefined
 
+logger = logging.getLogger(__name__)
+
 
 def _as_epoch_seconds(value: Any) -> int:
     """Normalize fsspec/paramiko timestamps to int epoch seconds."""
@@ -140,7 +142,7 @@ def _expand_ssh_includes(text: str, *, depth: int = 0) -> str:
     A pattern that matches nothing is skipped.
     """
     if depth >= _MAX_SSH_INCLUDES:
-        logging.debug("SSH config Include depth exceeded; stopping")
+        logger.debug("SSH config Include depth exceeded; stopping")
         return text
     out: List[str] = []
     for line in text.splitlines():
@@ -164,7 +166,7 @@ def _ssh_include_lines(spec: str, depth: int) -> List[str]:
         try:
             child_text = child.read_text(encoding="utf-8")
         except OSError as exc:
-            logging.debug("Could not read SSH config Include %s: %s", child, exc)
+            logger.debug("Could not read SSH config Include %s: %s", child, exc)
             continue
         expanded = _expand_ssh_includes(child_text, depth=depth + 1)
         lines.extend(expanded.splitlines())
@@ -185,10 +187,10 @@ def _ssh_config_for_host(host: str) -> SshConfigHint:
         parsed.parse(io.StringIO(_expand_ssh_includes(text)))
         found = parsed.lookup(host)
     except ConfigParseError as exc:
-        logging.warning("Could not parse SSH config %s: %s", path, exc)
+        logger.warning("Could not parse SSH config %s: %s", path, exc)
         return SshConfigHint(config_path=str(path), error=str(exc))
     except OSError as exc:
-        logging.debug("Could not read SSH config %s: %s", path, exc)
+        logger.debug("Could not read SSH config %s: %s", path, exc)
         return SshConfigHint(config_path=str(path), error=str(exc))
 
     hostname = str(found.get("hostname") or "").strip()
@@ -255,7 +257,7 @@ def _resolved_authority(location: str) -> Tuple[str, SshConfigHint]:
     resolved_port = port if port is not None else hint.port
     resolved = _join_authority(resolved_user, resolved_host, resolved_port)
     if resolved != location:
-        logging.debug("SSH config rewrote %s -> %s", location, resolved)
+        logger.debug("SSH config rewrote %s -> %s", location, resolved)
     return resolved, hint
 
 
@@ -463,7 +465,7 @@ class OtherPath:
     @property
     def parents(self):
         if self.is_external:
-            logging.warning("Cannot run `parents` yet for external paths! Returning None.")
+            logger.warning("Cannot run `parents` yet for external paths! Returning None.")
             return None
         return self._upath.parents
 
@@ -610,7 +612,7 @@ class OtherPath:
                     st_ctime=None,
                 )
             except (UnderDefined, FileNotFoundError, OSError) as exc:
-                logging.debug("Remote stat failed (%s); returning zeros.", exc)
+                logger.debug("Remote stat failed (%s); returning zeros.", exc)
                 return ExternalStatResult()
         return self._upath.stat()
 
@@ -737,7 +739,7 @@ class OtherPath:
             out = stdout.read()
             err = stderr.read()
         except (OSError, AttributeError, TypeError, ValueError) as exc:
-            logging.debug("Remote find -L failed for %s: %s", root, exc)
+            logger.debug("Remote find -L failed for %s: %s", root, exc)
             return None
         if isinstance(out, (bytes, bytearray)):
             text = out.decode("utf-8", errors="replace")
@@ -749,7 +751,7 @@ class OtherPath:
             if path:
                 paths.append(path)
         if exit_status not in (0, None):
-            logging.debug(
+            logger.debug(
                 "Remote find -L exit %s for %s (%s paths listed): %s",
                 exit_status,
                 root,
@@ -807,7 +809,7 @@ class OtherPath:
         if files_only:
             bulk_matches = self._remote_rglob_from_find(glob_str, fs=fs, root=root)
             if bulk_matches is not None:
-                logging.debug(
+                logger.debug(
                     "Remote rglob used find -L fast path (%s paths) under %s",
                     len(bulk_matches),
                     root,
@@ -850,7 +852,7 @@ class OtherPath:
             try:
                 entries = fs.ls(dir_path, detail=True)
             except (FileNotFoundError, OSError, PermissionError) as exc:
-                logging.debug("Remote ls failed for %s: %s", dir_path, exc)
+                logger.debug("Remote ls failed for %s: %s", dir_path, exc)
                 return
 
             for entry in entries:

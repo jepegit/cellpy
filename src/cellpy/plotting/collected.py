@@ -369,7 +369,7 @@ def _select_direction(curves, direction, direction_col="direction"):
         return curves
 
     if direction_col not in curves.columns:
-        logging.debug(
+        logger.debug(
             "no %r column in the collected frame - direction filter skipped",
             direction_col,
         )
@@ -476,10 +476,10 @@ def sequence_plotter(
     Returns:
         figure object
     """
-    logging.debug("running sequence plotter")
+    logger.debug("running sequence plotter")
 
     for k in kwargs:
-        logging.debug(f"keyword argument sent to the backend: {k}")
+        logger.debug(f"keyword argument sent to the backend: {k}")
     if backend not in supported_backends:
         print(f"Backend '{backend}' not supported", end="")
         print(f" - supported backends: {supported_backends}")
@@ -555,7 +555,7 @@ def sequence_plotter(
             curves = collected_curves
         # Line + film honour direction (#821); film used to be the only path.
         curves = _select_direction(curves, direction, direction_col)
-        logging.debug(f"filtered_curves:\n{curves}")
+        logger.debug(f"filtered_curves:\n{curves}")
 
         if method == "film":
             # scaling (assuming 'y' is the "value" axis):
@@ -630,7 +630,7 @@ def sequence_plotter(
         elif method == "fig_pr_cycle":
             if palette_discrete is not None:
                 # plotly_arguments["color_discrete_sequence"] = getattr(px.colors.sequential, palette_discrete)
-                logging.debug(
+                logger.debug(
                     f"palette_discrete is not implemented yet ({palette_discrete})"
                 )
 
@@ -644,7 +644,7 @@ def sequence_plotter(
             )
 
         elif method == "summary":
-            logging.info("sequence-plotter - summary plotly")
+            logger.info("sequence-plotter - summary plotly")
 
         # Must not reach px.line / spread_plot (unknown kwarg).
         y_ranges = kwargs.pop("y_ranges", None) or {}
@@ -670,8 +670,8 @@ def sequence_plotter(
         ):
             plotly_arguments["line_dash"] = direction_col
 
-        logging.debug(f"{plotly_arguments=}")
-        logging.debug(f"{kwargs=}")
+        logger.debug(f"{plotly_arguments=}")
+        logger.debug(f"{kwargs=}")
 
         fig = None
         if method in ["fig_pr_cycle", "fig_pr_cell"]:
@@ -692,7 +692,7 @@ def sequence_plotter(
                         title=z_label,
                     )
                 except (TypeError, ValueError) as e:
-                    logging.debug(f"sequence_plotter - no cycle colorbar: {e}")
+                    logger.debug(f"sequence_plotter - no cycle colorbar: {e}")
                 else:
                     fig.update_traces(showlegend=False)
 
@@ -724,7 +724,7 @@ def sequence_plotter(
 
         elif method == "summary":
             if spread:
-                logging.info(
+                logger.info(
                     "using spread is an experimental feature and might not work as expected"
                 )
                 fig = spread_plot(
@@ -1534,7 +1534,7 @@ def _cycles_plotter(
         styled figure object
     """
     # --- pre-processing ---
-    logging.debug("picking kwargs for current level - rest goes to sequence_plotter")
+    logger.debug("picking kwargs for current level - rest goes to sequence_plotter")
     share_y = kwargs.pop("share_y", None)
     if share_y is not None:
         match_axes = bool(share_y)
@@ -1727,7 +1727,7 @@ def summary_plotter(collected_curves, cycles_to_plot=None, backend="plotly", **k
     )
     if y_ranges:
         if share_y_resolved:
-            logging.info(
+            logger.info(
                 "summary_plotter: y_ranges is set; forcing independent y-axes "
                 "(share_y=False)"
             )

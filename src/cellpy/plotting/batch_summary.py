@@ -14,6 +14,8 @@ import logging
 import warnings
 from typing import Any, Optional
 
+logger = logging.getLogger(__name__)
+
 try:
     import matplotlib.pyplot as plt
 except ImportError:
@@ -191,12 +193,12 @@ def batch_summary_plot(
                 experiment.journal.pages, experiment, **kwargs
             )
         except KeyError as e:
-            logging.info("could not process the summaries (%s)", e)
+            logger.info("could not process the summaries (%s)", e)
             return None
         try:
             canvas = plot_cycle_life_summary_plotly(frame, **kwargs)
         except Exception as e:
-            logging.info("could not generate summary plots (%s)", e)
+            logger.info("could not generate summary plots (%s)", e)
             return None
         if show is None:
             show = True
@@ -219,7 +221,7 @@ def batch_summary_plot(
             experiment.memory_dumped["summary_engine"], keys=keys, axis=1
         )
     except KeyError:
-        logging.info("could not parse the summaries for matplotlib batch plot")
+        logger.info("could not parse the summaries for matplotlib batch plot")
         return None
     return plot_cycle_life_summary_matplotlib(
         experiment.journal.pages,
@@ -234,7 +236,7 @@ def batch_summary_plot(
 def create_legend(info, c, option="clean", use_index=False):
     """creating more informative legends"""
 
-    logging.debug("    - creating legends")
+    logger.debug("    - creating legends")
     mass, loading, label = info.loc[
         c, [hdr_journal.mass, hdr_journal.loading, hdr_journal.label]
     ]
@@ -244,7 +246,7 @@ def create_legend(info, c, option="clean", use_index=False):
         label = "_".join(label[1:])
 
     if option == "clean":
-        logging.debug(f"label: {label}")
+        logger.debug(f"label: {label}")
         return label
 
     if option == "mass":
@@ -253,12 +255,12 @@ def create_legend(info, c, option="clean", use_index=False):
         label = f"{label} ({loading:.2f} mg/cm2)"
     elif option == "all":
         label = f"{label} ({mass:.2f} mg) ({loading:.2f} mg/cm2)"
-    logging.debug(f"advanced label: {label}")
+    logger.debug(f"advanced label: {label}")
     return label
 
 
 def look_up_group(info, c):
-    logging.debug("    - looking up groups")
+    logger.debug("    - looking up groups")
     g, sg = info.loc[c, [hdr_journal.group, hdr_journal.sub_group]]
     return int(g), int(sg)
 
@@ -274,7 +276,7 @@ def create_plot_option_dicts(
     Returns: group_styles (dict), sub_group_styles (dict)
     """
 
-    logging.debug("    - creating plot-options-dict")
+    logger.debug("    - creating plot-options-dict")
     if palette is None:
         palette = {
             1: ["k"],
@@ -370,7 +372,7 @@ def generate_summary_frame_for_plotting(pages, experiment, **kwargs) -> pd.DataF
 
     if only_selected:
         if hdr_journal_selected not in pages.columns:
-            logging.critical("no 'selected' column in pages")
+            logger.critical("no 'selected' column in pages")
             only_selected = False
         else:
             selected = pages.loc[pages[hdr_journal_selected] > 0, :].index
@@ -417,7 +419,7 @@ def generate_summary_frame_for_plotting(pages, experiment, **kwargs) -> pd.DataF
     try:
         summaries = summaries.loc[:, _required_summaries]
     except KeyError as e:
-        logging.critical(f"could not get the required summaries ({type(e)}: {e})")
+        logger.critical(f"could not get the required summaries ({type(e)}: {e})")
         raise e
     id_var = summaries.columns[0]
     summaries = summaries.melt(
@@ -451,11 +453,11 @@ def generate_summary_frame_for_plotting(pages, experiment, **kwargs) -> pd.DataF
                 ],
             ]
         except KeyError as e:
-            logging.debug(f"could not trim pages ({e})")
+            logger.debug(f"could not trim pages ({e})")
     try:
         summaries = summaries.merge(pages, on="cell")
     except Exception as e:
-        logging.debug(f"could not merge summaries and pages ({e})")
+        logger.debug(f"could not merge summaries and pages ({e})")
     return summaries
 
 
@@ -548,7 +550,7 @@ def plot_cycle_life_summary_plotly(summaries: pd.DataFrame, **kwargs):
         if hasattr(px.colors.qualitative, color_map):
             color_map = getattr(px.colors.qualitative, color_map)
         else:
-            logging.warning(f"could not find color map {color_map}")
+            logger.warning(f"could not find color map {color_map}")
 
     ce_range = kwargs.pop("ce_range", None)
     min_cycle = kwargs.pop("min_cycle", None)
@@ -606,7 +608,7 @@ def plot_cycle_life_summary_plotly(summaries: pd.DataFrame, **kwargs):
         if hdr_rate in available_summaries:
             selected_summaries.append(hdr_rate)
         else:
-            logging.debug("no rate data available")
+            logger.debug("no rate data available")
 
     plotted_summaries = selected_summaries[1:]
 
@@ -639,16 +641,16 @@ def plot_cycle_life_summary_plotly(summaries: pd.DataFrame, **kwargs):
 
     # TODO: consider performing a sanity check here
 
-    logging.debug(f"number of cells: {number_of_cells}")
-    logging.debug(f"number of rows: {number_of_rows}")
-    logging.debug(f"data shape: {summaries.shape}")
-    logging.debug(f"data columns: {summaries.columns}")
-    logging.debug(f"x and x range: {hdr_cycle}, {x_range}")
-    logging.debug(f"color and symbol selectors: {color_selector}, {symbol_selector}")
-    logging.debug(f"labels: {labels}")
-    logging.debug(f"total height: {total_height}")
-    logging.debug(f"width: {width}")
-    logging.debug(f"plotted summaries (category_orders): {plotted_summaries}")
+    logger.debug(f"number of cells: {number_of_cells}")
+    logger.debug(f"number of rows: {number_of_rows}")
+    logger.debug(f"data shape: {summaries.shape}")
+    logger.debug(f"data columns: {summaries.columns}")
+    logger.debug(f"x and x range: {hdr_cycle}, {x_range}")
+    logger.debug(f"color and symbol selectors: {color_selector}, {symbol_selector}")
+    logger.debug(f"labels: {labels}")
+    logger.debug(f"total height: {total_height}")
+    logger.debug(f"width: {width}")
+    logger.debug(f"plotted summaries (category_orders): {plotted_summaries}")
 
     try:
         canvas = px.line(
@@ -668,11 +670,11 @@ def plot_cycle_life_summary_plotly(summaries: pd.DataFrame, **kwargs):
             range_x=x_range,
         )
     except Exception as e:
-        logging.critical(f"could not create plotly plot ({e})")
+        logger.critical(f"could not create plotly plot ({e})")
         raise e
 
-    logging.debug("plotly plot created")
-    logging.debug(f"canvas: {canvas}")
+    logger.debug("plotly plot created")
+    logger.debug(f"canvas: {canvas}")
 
     adjust_row_heights = True
     if number_of_rows == 1:
@@ -773,9 +775,9 @@ def plot_cycle_life_summary_matplotlib(
         category=DeprecationWarning,
     )
 
-    logging.debug(f"   * stacking and plotting")
-    logging.debug(f"      backend: {config.batch.backend}")
-    logging.debug(f"      received kwargs: {kwargs}")
+    logger.debug(f"   * stacking and plotting")
+    logger.debug(f"      backend: {config.batch.backend}")
+    logger.debug(f"      received kwargs: {kwargs}")
 
     # Not used (yet?) - requires a more advanced generation of sub-plots
     if height_fractions is None:
@@ -859,7 +861,7 @@ def plot_cycle_life_summary_matplotlib(
                 charge_capacity[label], label=name, color=c, marker=m, markerfacecolor=c
             )
         except Exception as e:
-            logging.debug(f"Could not plot charge capacity for {label} ({e})")
+            logger.debug(f"Could not plot charge capacity for {label} ({e})")
         try:
             ax_cap.plot(
                 discharge_capacity[label],
@@ -869,7 +871,7 @@ def plot_cycle_life_summary_matplotlib(
                 markerfacecolor=f,
             )
         except Exception as e:
-            logging.debug(f"Could not plot discharge capacity for {label} ({e})")
+            logger.debug(f"Could not plot discharge capacity for {label} ({e})")
 
         ax_ce.plot(
             coulombic_efficiency[label],
@@ -885,7 +887,7 @@ def plot_cycle_life_summary_matplotlib(
                     ir_frame[label], color=c, label=name, marker=m, markerfacecolor=c
                 )
             except Exception as e:
-                logging.debug(f"Could not plot IR for {label} ({e})")
+                logger.debug(f"Could not plot IR for {label} ({e})")
 
     ax_all = [ax_cap, ax_ce]
     ax_ce.set_ylabel("Coulombic\nEfficiency (%)")

@@ -124,8 +124,8 @@ class BatBaseJSONReader(BaseJSONReader):
             unit = self._clean_unit(unit)
             value = core.Q(value, unit).to(cellpy_units["nominal_capacity"]).m
         except Exception as e:
-            logging.error(f"Error converting nominal capacity unit: {e}")
-            logging.error(f"Using original value: {value}")
+            logger.error(f"Error converting nominal capacity unit: {e}")
+            logger.error(f"Using original value: {value}")
         return value
 
     def _specific_fixer(self, x: str) -> str:

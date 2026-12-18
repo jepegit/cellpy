@@ -21,6 +21,8 @@ from typing import Any, Mapping
 
 from cellpy.parameters.internal_settings import get_headers_journal
 
+logger = logging.getLogger(__name__)
+
 #: journal column -> CellMeta field. Only columns that genuinely describe the
 #: cell are mapped: `filename`, `group`, `sub_group`, `selected` and friends are
 #: batch bookkeeping and have no business in metadata.
@@ -98,7 +100,7 @@ def _extract(
             continue
         extracted[meta_field] = value
 
-    logging.debug("journal layer contributed: %s", sorted(extracted))
+    logger.debug("journal layer contributed: %s", sorted(extracted))
     return extracted
 
 
@@ -121,5 +123,5 @@ def journal_row_for(pages: Any, cell_id: Any) -> dict[str, Any] | None:
             if len(matches):
                 return matches.iloc[0].to_dict()
     except Exception as exc:  # pragma: no cover - defensive
-        logging.debug("could not read journal row for %r: %s", cell_id, exc)
+        logger.debug("could not read journal row for %r: %s", cell_id, exc)
     return None

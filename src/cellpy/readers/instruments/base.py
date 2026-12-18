@@ -28,6 +28,8 @@ from cellpy.readers.instruments.processors.post_processors import (
     ORDERED_POST_PROCESSING_STEPS,
 )
 
+logger = logging.getLogger(__name__)
+
 MINIMUM_SELECTION = [
     "Data_Point",
     "Test_Time",
@@ -85,7 +87,7 @@ def find_delimiter_and_start(
 
     if separators is None:
         separators = [";", "\t", "|", ","]
-    logging.debug(f"checking internals of the file {file_name}")
+    logger.debug(f"checking internals of the file {file_name}")
 
     encoding = None
 
@@ -129,11 +131,11 @@ def find_delimiter_and_start(
         )
 
     if separator == "\t":
-        logging.debug("seperator = TAB")
+        logger.debug("seperator = TAB")
     elif separator == " ":
-        logging.debug("seperator = SPACE")
+        logger.debug("seperator = SPACE")
     else:
-        logging.debug(f"seperator = {separator}")
+        logger.debug(f"seperator = {separator}")
 
     first_index = _find_first_line_whit_delimiter(
         checking_length_header, lines, number_of_hits, separator
@@ -144,7 +146,7 @@ def find_delimiter_and_start(
             f"locate the header row within the first {checking_length_header} "
             "lines"
         )
-    logging.debug(f"First line with delimiter: {first_index}")
+    logger.debug(f"First line with delimiter: {first_index}")
     return separator, first_index, encoding
 
 
@@ -175,7 +177,7 @@ def _find_separator(lines, separators, checking_length_header):
 
     Returns ``(None, None)`` when no candidate qualifies.
     """
-    logging.debug("searching for separators")
+    logger.debug("searching for separators")
     n = len(lines)
 
     # reserve up to checking_length_header leading lines as a possible header,
@@ -224,14 +226,14 @@ def query_csv(
         pandas.DataFrame
 
     """
-    logging.debug(f"parsing with pandas.read_csv: {name}")
+    logger.debug(f"parsing with pandas.read_csv: {name}")
     sep = sep or self.sep
     skiprows = skiprows or self.skiprows
     header = header or self.header
     encoding = encoding or self.encoding
     decimal = decimal or self.decimal
     thousands = thousands or self.thousands
-    logging.critical(f"{sep=}, {skiprows=}, {header=}, {encoding=}, {decimal=}")
+    logger.critical(f"{sep=}, {skiprows=}, {header=}, {encoding=}, {decimal=}")
     data_df = pd.read_csv(
         name,
         sep=sep,
@@ -285,7 +287,7 @@ class AtomicLoad:
     def name(self, value):
         """The name of the file to be loaded"""
         if not self.is_db and not isinstance(value, cellpy.internals.connections.OtherPath):
-            logging.debug("converting to OtherPath")
+            logger.debug("converting to OtherPath")
             value = cellpy.internals.connections.OtherPath(value)
         self._name = value
 
@@ -322,12 +324,12 @@ class AtomicLoad:
     def copy_to_temporary(self):
         """Copy file to a temporary file"""
 
-        logging.debug(f"external file received? {self.name.is_external=}")
+        logger.debug(f"external file received? {self.name.is_external=}")
         if self.name is None:
             raise ValueError("no file name given to loader class (self.name is None)")
 
         if self._refuse_copying:
-            logging.debug("refusing copying")
+            logger.debug("refusing copying")
             self._temp_file_path = self.name
             return
 
@@ -589,7 +591,7 @@ class AutoLoader(BaseLoader):
         for processor_name in self.pre_processors:
             if self.pre_processors[processor_name]:
                 if hasattr(pre_processors, processor_name):
-                    logging.critical(f"running pre-processor: {processor_name}")
+                    logger.critical(f"running pre-processor: {processor_name}")
                     processor = getattr(pre_processors, processor_name)
                     self.temp_file_path = processor(self.temp_file_path)
                 else:
@@ -694,7 +696,7 @@ class AutoLoader(BaseLoader):
             data_df = self.query_file(self.temp_file_path)
 
         if pre_processor_hook is not None:
-            logging.debug("running pre-processing-hook")
+            logger.debug("running pre-processing-hook")
             data_df = pre_processor_hook(data_df)
 
         data = core.Data()
@@ -735,13 +737,13 @@ class AutoLoader(BaseLoader):
     def validate(self, data: core.Data) -> core.Data:
         """Validation of the loaded data, should raise an appropriate exception if it fails."""
 
-        logging.debug("no validation of defined in this sub-class of TxtLoader")
+        logger.debug("no validation of defined in this sub-class of TxtLoader")
         return data
 
     def parse_meta(self) -> dict:
         """Method that parses the data for meta-data (e.g. start-time, channel number, ...)"""
 
-        logging.debug(
+        logger.debug(
             "no parsing method for meta-data defined in this sub-class of TxtLoader"
         )
         return dict()
@@ -759,7 +761,7 @@ class AutoLoader(BaseLoader):
                 try:
                     data = self._perform_post_process_step(data, processor_name)
                 except Exception as e:
-                    logging.error(f"failed to run {processor_name}: {e}")
+                    logger.error(f"failed to run {processor_name}: {e}")
                     raise WrongFileVersion(f"failed to run {processor_name}: {e}")
 
         # non-ordered post-processing steps
@@ -768,14 +770,14 @@ class AutoLoader(BaseLoader):
                 try:
                     data = self._perform_post_process_step(data, processor_name)
                 except Exception as e:
-                    logging.error(f"failed to run {processor_name}: {e}")
+                    logger.error(f"failed to run {processor_name}: {e}")
                     raise WrongFileVersion(f"failed to run {processor_name}: {e}")
         return data
 
     def _perform_post_process_step(self, data, processor_name):
         if self.post_processors[processor_name]:
             if hasattr(post_processors, processor_name):
-                logging.critical(f"running post-processor: {processor_name}")
+                logger.critical(f"running post-processor: {processor_name}")
                 processor = getattr(post_processors, processor_name)
                 data = processor(data, self.config_params)
                 if hasattr(self, f"_post_{processor_name}"):  # internal addon-function
@@ -838,10 +840,10 @@ class TxtLoader(AutoLoader, ABC):
     def parse_formatter_parameters(self, **kwargs):
         """Parse the formatter parameters."""
 
-        logging.debug(f"model: {self.model}")
+        logger.debug(f"model: {self.model}")
         if not self.config_params.formatters:
             # Setting defaults if formatter is not loaded
-            logging.debug("No formatter given - using default values.")
+            logger.debug("No formatter given - using default values.")
             self.sep = kwargs.pop("sep", None)
             self.skiprows = kwargs.pop("skiprows", 0)
             self.header = kwargs.pop("header", 0)
@@ -866,10 +868,10 @@ class TxtLoader(AutoLoader, ABC):
             self.thousands = kwargs.pop(
                 "thousands", self.config_params.formatters["thousands"]
             )
-        logging.debug(
+        logger.debug(
             f"Formatters: self.sep={self.sep} self.skiprows={self.skiprows} self.header={self.header} self.encoding={self.encoding}"
         )
-        logging.debug(
+        logger.debug(
             f"Formatters (cont.): self.decimal={self.decimal} self.thousands={self.thousands}"
         )
 
@@ -892,39 +894,39 @@ class TxtLoader(AutoLoader, ABC):
                 self._auto_formatter()
 
         if raw_units := kwargs.get("raw_units", None):
-            logging.critical(f"overriding raw_units: {raw_units}")
+            logger.critical(f"overriding raw_units: {raw_units}")
             self.config_params.raw_units.update(raw_units)
 
         if unit_labels := kwargs.get("unit_labels", None):
-            logging.critical(f"overriding unit_labels: {unit_labels}")
+            logger.critical(f"overriding unit_labels: {unit_labels}")
             self.config_params.unit_labels.update(unit_labels)
 
         if raw_limits := kwargs.get("raw_limits", None):
-            logging.critical(f"overriding raw_limits: {raw_limits}")
+            logger.critical(f"overriding raw_limits: {raw_limits}")
             self.config_params.raw_limits.update(raw_limits)
 
         if encoding := kwargs.get("encoding", None):
-            logging.critical(f"overriding encoding: {encoding}")
+            logger.critical(f"overriding encoding: {encoding}")
             self.encoding = encoding
 
         if decimal := kwargs.get("decimal", None):
-            logging.critical(f"overriding decimal: {decimal}")
+            logger.critical(f"overriding decimal: {decimal}")
             self.decimal = decimal
 
         if thousands := kwargs.get("thousands", None):
-            logging.critical(f"overriding thousands: {thousands}")
+            logger.critical(f"overriding thousands: {thousands}")
             self.thousands = thousands
 
         if skiprows := kwargs.get("skiprows", None):
-            logging.critical(f"overriding skiprows: {skiprows}")
+            logger.critical(f"overriding skiprows: {skiprows}")
             self.skiprows = skiprows
 
         if header := kwargs.get("header", None):
-            logging.critical(f"overriding header: {header}")
+            logger.critical(f"overriding header: {header}")
             self.header = header
 
         if sep := kwargs.get("sep", None):
-            logging.critical(f"overriding sep: {sep}")
+            logger.critical(f"overriding sep: {sep}")
             self.sep = sep
 
     def _auto_formatter(self):
@@ -939,7 +941,7 @@ class TxtLoader(AutoLoader, ABC):
         self.skiprows = first_index - 1
         self.header = 0
 
-        logging.critical(
+        logger.critical(
             f"auto-formatting: {self.sep=}, {self.skiprows=}, {self.header=}, {self.encoding=}, {self.decimal=}"
         )
 
@@ -956,8 +958,8 @@ class TxtLoader(AutoLoader, ABC):
         """
         if skiprows is None:
             skiprows = self.skiprows
-        logging.critical(f"parsing with pandas.read_csv: {name}")
-        logging.critical(
+        logger.critical(f"parsing with pandas.read_csv: {name}")
+        logger.critical(
             f"parameters: {self.sep=}, {skiprows=}, {self.header=}, {self.encoding=}, {self.decimal=}"
         )
         data_df = pd.read_csv(

@@ -28,6 +28,8 @@ from cellpy.readers.instruments.loader_specific_modules.biologic_file_format imp
     mpr_label,
 )
 
+logger = logging.getLogger(__name__)
+
 OLE_TIME_ZERO = datetime.datetime(1899, 12, 30, 0, 0, 0)
 SEEK_SET = 0  # from start
 SEEK_CUR = 1  # from current position
@@ -64,7 +66,7 @@ MINIMUM_SELECTION = [
 
 def _read_modules(fileobj):
     module_magic = fileobj.read(len(b"MODULE"))
-    logging.debug(f"-")
+    logger.debug(f"-")
     hdr_bytes = fileobj.read(hdr_dtype.itemsize)
     hdr = np.frombuffer(hdr_bytes, dtype=hdr_dtype, count=1)
     hdr_dict = dict(((n, hdr[n][0]) for n in hdr_dtype.names))
@@ -289,7 +291,7 @@ class DataLoader(BaseLoader):
             # parse() already loaded + renamed; reuse for the Data shell
             # (#560 Phase C — avoid a second mpr decode).
             length_of_test = self.mpr_data.shape[0]
-            logging.debug(f"length of test (from parse cache): {length_of_test}")
+            logger.debug(f"length of test (from parse cache): {length_of_test}")
         else:
             self.mpr_data = None
             self.mpr_log = None
@@ -299,7 +301,7 @@ class DataLoader(BaseLoader):
             self._load_mpr_data(temp_filename, bad_steps)
 
             length_of_test = self.mpr_data.shape[0]
-            logging.debug(f"length of test: {length_of_test}")
+            logger.debug(f"length of test: {length_of_test}")
 
             self.logger.debug("renaming columns")
             self._rename_headers()
@@ -310,7 +312,7 @@ class DataLoader(BaseLoader):
             txt = "\nCould not find any summary (stats-file)!"
             txt += " (summary_df.empty = True)"
             txt += "\n -> issue make_summary(use_cellpy_stat_file=False)"
-            logging.debug(txt)
+            logger.debug(txt)
 
         data.summary = summary_df
         data.raw = self.mpr_data
@@ -321,7 +323,7 @@ class DataLoader(BaseLoader):
 
     def _parse_mpr_log_data(self):
         if not self.mpr_log:
-            logging.debug("OBS! No mpr_log!")
+            logger.debug("OBS! No mpr_log!")
 
         log_data = self.mpr_log.get("data")
         if log_data is not None:
@@ -375,7 +377,7 @@ class DataLoader(BaseLoader):
         #     return np.array(self.mpr_data['flags2'] & mask, dtype=dtype)
         else:
             # raise AttributeError("Flag '%s' not present" % flag_name)
-            logging.info(f"Flag {flag_name} not present")
+            logger.info(f"Flag {flag_name} not present")
 
     def _load_mpr_data(self, filename, bad_steps):
         if bad_steps is not None:
@@ -428,10 +430,10 @@ class DataLoader(BaseLoader):
         n_columns = np.frombuffer(data_module["data"][4:5], dtype="u1")
         n_columns = n_columns[0]
 
-        logging.debug(f"data (points, cols): {n_data_points}, {n_columns}")
+        logger.debug(f"data (points, cols): {n_data_points}, {n_columns}")
 
         if data_version == 0:
-            logging.debug("data version 0")
+            logger.debug("data version 0")
             column_types = np.frombuffer(
                 data_module["data"][5:], dtype="u1", count=n_columns
             )
@@ -443,7 +445,7 @@ class DataLoader(BaseLoader):
             # Version 3 is the version-2 layout plus one byte (0x01) before
             # the data array. Galvani (echemdata/galvani#36) reads that byte
             # as a prefix and starts the records at offset 406.
-            logging.debug("data version %s", data_version)
+            logger.debug("data version %s", data_version)
             column_types = np.frombuffer(data_module["data"][5:], dtype="<u2", count=n_columns)
             data_start = 406 if data_version == 3 else 405
             main_data = data_module["data"][data_start:]
@@ -488,7 +490,7 @@ class DataLoader(BaseLoader):
         mpr_log = dict()
         if log_module is None:
             txt = "WARNING - no log module found!"
-            logging.info(txt)
+            logger.info(txt)
         else:
             end_date = dateparser.parse(log_module["date"].decode())
             mpr_log["end_date"] = end_date
@@ -557,7 +559,7 @@ class DataLoader(BaseLoader):
             ).astype(int) + 1
             return
 
-        logging.debug("No Ns - must generate from flags")
+        logger.debug("No Ns - must generate from flags")
         flag = "Ns changes"
         self.mpr_data[self.cellpy_headers["cycle_index_txt"]] = 1
 
@@ -585,7 +587,7 @@ class DataLoader(BaseLoader):
             )
             return
 
-        logging.debug("No Ns - must generate from flags")
+        logger.debug("No Ns - must generate from flags")
         self.mpr_data[self.cellpy_headers["step_index_txt"]] = 1
         flag = "Ns changes"
 
@@ -600,7 +602,7 @@ class DataLoader(BaseLoader):
     def _generate_step_time(self, cellpy_header_lookup=None, b_header=None):
         self.mpr_data[self.cellpy_headers["step_time_txt"]] = np.nan
         if b_header is not None:
-            logging.debug("Not implemented yet")
+            logger.debug("Not implemented yet")
             return
 
         try:
@@ -611,7 +613,7 @@ class DataLoader(BaseLoader):
                 self.mpr_data.loc[group.index, self.cellpy_headers["step_time_txt"]] = t
 
         except Exception as e:
-            logging.debug(f"could not group by step_index_txt: {e}")
+            logger.debug(f"could not group by step_index_txt: {e}")
             return
 
     def _generate_capacities(self, cellpy_header_lookup=None, b_header=None):
@@ -715,7 +717,7 @@ class DataLoader(BaseLoader):
         mpr_settings = self.mpr_settings
         # TODO: @jepe - finalise making summary of mpr-files
         # after figuring out steps etc
-        logging.debug(
+        logger.debug(
             "Creating summary data for biologics mpr-files is not implemented yet"
         )
         self.logger.info(mpr_settings)

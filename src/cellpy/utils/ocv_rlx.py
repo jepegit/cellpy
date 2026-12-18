@@ -3,13 +3,15 @@ import logging
 import time
 import warnings
 
+logger = logging.getLogger(__name__)
+
 try:
     from lmfit import Model, Parameters, minimize, report_ci, report_fit
 except ImportError as e:
-    logging.warning(
+    logger.warning(
         "Could not import lmfit. This is needed for fitting (run pip install lmfit)."
     )
-    logging.debug(e)
+    logger.debug(e)
 
 import math
 
@@ -149,7 +151,7 @@ def select_ocv_points(
 
             else:
                 voltage_reference = first
-                logging.warning("STEP 0: Using first point as ref voltage")
+                logger.warning("STEP 0: Using first point as ref voltage")
 
         # time
         start, end, duration = (
@@ -188,13 +190,13 @@ def select_ocv_points(
                 poi.append(_end)
 
             elif selection_method == "fixed_times":
-                logging.debug(f"using fixed times with interval {interval[i]}")
+                logger.debug(f"using fixed times with interval {interval[i]}")
                 _start = _start + interval[i]
-                logging.debug(f"time: {_start}")
+                logger.debug(f"time: {_start}")
                 poi.append(_start)
             else:
                 # more methods to come?
-                logging.info("this method is not implemented")
+                logger.info("this method is not implemented")
                 return None
 
         if selection_method == "martin":
@@ -253,8 +255,8 @@ def select_ocv_points(
             )
             final = final.reset_index(drop=True)
         except Exception as e:
-            logging.info("could not create dataframe with time information")
-            logging.info(e)
+            logger.info("could not create dataframe with time information")
+            logger.info(e)
     return final
 
 
@@ -749,15 +751,15 @@ class OcvFit(object):
         # populating the fit-parameters (lmfit)
         # -------------------------------------------------------------
         # tau0 and w0: this is for the first Ohmic resistance (R0)
-        logging.info(f"Adding R circuit element (Ohmic resistance)")
+        logger.info(f"Adding R circuit element (Ohmic resistance)")
         params.add("t0", value=taus[0], min=0.01)
         params.add("w0", value=weights[0])
-        logging.info(f" added t0 with value {taus[0]}")
-        logging.info(f" added w0 with value {weights[0]}")
+        logger.info(f" added t0 with value {taus[0]}")
+        logger.info(f" added w0 with value {weights[0]}")
 
         # tau1-4 and w1-4: this is for the RC circuit elements (Rn, Cn)
         for i in range(1, self.circuits):
-            logging.info(f"Adding RC circuit element {i}")
+            logger.info(f"Adding RC circuit element {i}")
 
             _delta = taus[i] - taus[i - 1]
             _delta_label = f"delta{i}"
@@ -769,20 +771,20 @@ class OcvFit(object):
             params.add(_t_label, expr=_delta_expression)
             params.add(_w_label, value=_w)
 
-            logging.info(f" added {_delta_label} with value {_delta}")
-            logging.info(f" added {_t_label} with expression {_delta_expression}")
-            logging.info(f" added {_w_label} with value {_w}")
+            logger.info(f" added {_delta_label} with value {_delta}")
+            logger.info(f" added {_t_label} with expression {_delta_expression}")
+            logger.info(f" added {_w_label} with value {_w}")
 
         for i in range(self.circuits, 5):
-            logging.info(f"Adding RC circuit element {i}")
+            logger.info(f"Adding RC circuit element {i}")
 
             _t_label = f"t{i}"
             _w_label = f"w{i}"
             params.add("t" + str(i), value=1, vary=False)
             params.add("w" + str(i), value=0, vary=False)
 
-            logging.info(f" added {_t_label} with value 1 as fixed (i.e. not used)")
-            logging.info(f" added {_w_label} with value 0 as fixed (i.e. not used)")
+            logger.info(f" added {_t_label} with value 1 as fixed (i.e. not used)")
+            logger.info(f" added {_w_label} with value 0 as fixed (i.e. not used)")
 
         self.params = params
         self.model = Model(self._model)

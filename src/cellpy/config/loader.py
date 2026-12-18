@@ -21,6 +21,8 @@ from cellpy.config.models import CellpyConfig, is_instrument_credential_key
 from cellpy.config.sources import ProvenanceRegistry, SourceLayer
 from cellpy.exceptions import ConfigurationError
 
+logger = logging.getLogger(__name__)
+
 CONFIG_FILENAME = "cellpy.toml"
 
 _LEGACY_SECRET_ENV = {
@@ -181,7 +183,7 @@ def _collect_env_overrides(env_file: Path | None) -> dict[str, Any]:
     elif env_file:
         from cellpy.config.credentials import describe_env_file
 
-        logging.warning(describe_env_file(env_file))
+        logger.warning(describe_env_file(env_file))
     for key, value in os.environ.items():
         if key.startswith("CELLPY_"):
             raw[key] = value
@@ -277,7 +279,7 @@ def _drop_legacy_secrets(data: dict[str, Any], path: Path) -> None:
     """
     secrets = data.pop("secrets", None)
     if secrets:
-        logging.warning(
+        logger.warning(
             "%s carries credentials (%s); these are ignored — cellpy 2 reads "
             "them from the environment only (%s). See the configuration docs.",
             path,
@@ -295,7 +297,7 @@ def _drop_legacy_secrets(data: dict[str, Any], path: Path) -> None:
                     section.pop(key, None)
                     dropped.append(f"instruments.{name}.{key}")
         if dropped:
-            logging.warning(
+            logger.warning(
                 "%s carries instrument credentials (%s); these are ignored — "
                 "cellpy 2 reads them from the environment only (%s).",
                 path,

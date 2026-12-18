@@ -27,6 +27,8 @@ from cellpy.parameters.internal_settings import (
 )
 from cellpy.readers.data_structures import BaseSimpleDbReader
 
+logger = logging.getLogger(__name__)
+
 # ----------------- USED WHEN CONVERTING FROM EXCEL -----------------
 DB_FILE_EXCEL = config.paths.db_filename
 DB_FILE_SQLITE = config.db.db_file_sqlite
@@ -177,7 +179,7 @@ class SQLReader(BaseSimpleDbReader):
         #  sqlalchemy.orm.decl_api.DeclarativeAttributeIntercept):
 
         if self.db_connection is not None:
-            logging.debug(f"Opening database: {self.db_connection}")
+            logger.debug(f"Opening database: {self.db_connection}")
             self.open_db(db_connection)
 
     def create_db(self, db_uri: str = DB_URI, echo: bool = False, **kwargs) -> None:
@@ -474,7 +476,7 @@ class SQLReader(BaseSimpleDbReader):
                 old_cell = new_session.query(Cell).filter(Cell.name == row.name).first()
                 if old_cell:
                     if not allow_updates and not allow_duplicates:
-                        logging.debug(
+                        logger.debug(
                             f"{i:05d} skipping (already exists - updates or duplicates not allowed):{row.name}"
                         )
                         continue
@@ -487,7 +489,7 @@ class SQLReader(BaseSimpleDbReader):
             else:
                 cell = Cell()
 
-            logging.debug(f"{i:05d} importing: {row.name}")
+            logger.debug(f"{i:05d} importing: {row.name}")
             for attr in ATTRS_TO_IMPORT_FROM_EXCEL_SQLITE:
                 row_attr = getattr(row, attr, None)
                 if row_attr is not None:
@@ -518,7 +520,7 @@ class SQLReader(BaseSimpleDbReader):
                     )
                     if old_batch:
                         if not allow_updates and not allow_duplicates:
-                            logging.debug(
+                            logger.debug(
                                 f"skipping batch (already exists - updates or duplicates not allowed):{batch_name}"
                             )
                             continue
@@ -544,8 +546,8 @@ class SQLReader(BaseSimpleDbReader):
         new_session.close()
 
         if missing_attributes:
-            logging.debug("missing attributes:")
-            logging.debug(set(missing_attributes))
+            logger.debug("missing attributes:")
+            logger.debug(set(missing_attributes))
 
     @staticmethod
     def _parse_argument_str(argument_str: str) -> Optional[dict]:
@@ -611,7 +613,7 @@ class SQLReader(BaseSimpleDbReader):
         try:
             date = datetime.strptime(datestr, strf)
         except ValueError as e:
-            logging.debug(e)
+            logger.debug(e)
             return None
 
         return date

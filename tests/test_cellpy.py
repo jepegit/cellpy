@@ -38,7 +38,7 @@ def test_logger(clean_dir):
     config.paths.filelogdir = fdv.log_dir
 
     log.setup_logging(testing=True)
-    tmp_logger = logging.getLogger()
+    tmp_logger = logging.getLogger("cellpy")
     assert tmp_logger.level == logging.DEBUG
 
     tmp_logger.info("default: testing logger (info)")
@@ -56,7 +56,7 @@ def test_logger(clean_dir):
             assert handler.level == logging.DEBUG
 
     log.setup_logging(default_level="DEBUG", testing=True)
-    tmp_logger = logging.getLogger()
+    tmp_logger = logging.getLogger("cellpy")
     tmp_logger.info("default: testing logger (info)")
     tmp_logger.debug("default: testing logger (debug)")
     tmp_logger.error("default: testing logger (error)")
@@ -72,7 +72,7 @@ def test_logger(clean_dir):
             assert handler.level == logging.DEBUG
 
     log.setup_logging(default_level="INFO", testing=True)
-    for handler in logging.getLogger().handlers:
+    for handler in logging.getLogger("cellpy").handlers:
         if handler.name == "console":
             assert handler.level == logging.INFO
         if handler.name == "info_file_handler":
@@ -85,11 +85,11 @@ def test_logger(clean_dir):
     log.setup_logging(
         default_json_path="./a_file_that_does_not_exist.json", testing=True
     )
-    assert len(logging.getLogger().handlers) == 4
+    assert len(logging.getLogger("cellpy").handlers) == 4
 
     log.setup_logging(default_json_path=test_logging_json, testing=True)
     log.setup_logging(custom_log_dir=clean_dir)
-    tmp_logger = logging.getLogger()
+    tmp_logger = logging.getLogger("cellpy")
     tmp_logger.info("customdir, default: testing logger (info)")
     tmp_logger.debug("customdir, default: testing logger (debug)")
     tmp_logger.error("customdir, default: testing logger (error)")
@@ -97,11 +97,11 @@ def test_logger(clean_dir):
 
 def test_logger_advanced(clean_dir):
     log.setup_logging(reset_big_log=True, testing=True)
-    tmp_logger = logging.getLogger()
+    tmp_logger = logging.getLogger("cellpy")
     tmp_logger.info("customdir, default: testing logger (info)")
     tmp_logger.debug("customdir, default: testing logger (debug)")
     tmp_logger.error("customdir, default: testing logger (error)")
-    for handler in logging.getLogger().handlers:
+    for handler in logging.getLogger("cellpy").handlers:
         if handler.name == "console":
             assert handler.level == logging.CRITICAL
         if handler.name == "info_file_handler":

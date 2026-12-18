@@ -32,6 +32,8 @@ from typing import Callable, Optional
 import cellpy
 from cellpy.readers.cellreader import CellpyCell
 
+logger = logging.getLogger(__name__)
+
 logging.captureWarnings(True)
 
 
@@ -120,7 +122,7 @@ def poll(
             except Exception as exc:  # noqa: BLE001 - reported on the status
                 if raise_errors:
                     raise
-                logging.error(f"poll: update failed ({exc})")
+                logger.error(f"poll: update failed ({exc})")
                 status.stopped_by, status.error = "error", exc
                 break
             if changed:
@@ -128,7 +130,7 @@ def poll(
                 _fire(on_update, cell, status, raise_errors)
     except KeyboardInterrupt:
         status.stopped_by = "interrupted"
-    logging.info(f"poll: finished {status}")
+    logger.info(f"poll: finished {status}")
     return cell
 
 
@@ -144,7 +146,7 @@ def _fire(on_update, cell, status, raise_errors):
     except Exception as exc:  # noqa: BLE001 - reported on the status
         if raise_errors:
             raise
-        logging.error(f"poll: on_update failed ({exc})")
+        logger.error(f"poll: on_update failed ({exc})")
         status.stopped_by, status.error = "error", exc
 
 
