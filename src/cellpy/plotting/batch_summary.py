@@ -775,7 +775,7 @@ def plot_cycle_life_summary_matplotlib(
         category=DeprecationWarning,
     )
 
-    logger.debug(f"   * stacking and plotting")
+    logger.debug("   * stacking and plotting")
     logger.debug(f"      backend: {config.batch.backend}")
     logger.debug(f"      received kwargs: {kwargs}")
 

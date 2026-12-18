@@ -37,7 +37,7 @@ HEADER_ROW = config.db.db_header_row
 UNIT_ROW = config.db.db_unit_row
 
 # ------------------- USED BY NEW CELLPY DB --------------------------
-DB_URI = f"sqlite:///cellpy.db"
+DB_URI = "sqlite:///cellpy.db"
 hdr_journal = get_headers_journal()
 
 

@@ -31,6 +31,10 @@ jobs:
       - run: uv python install 3.13
       - name: Sync dependencies (PyPI cellpycore only)
         run: uv sync
+      - name: Lint (ruff check)
+        # Bug-finding rules only; existing findings are baselined per file in
+        # pyproject.toml [tool.ruff.lint.per-file-ignores].
+        run: uv run ruff check src
       - name: Run essential tests
         # No plotutils ignore: the summary-plot suite was excluded because it
         # "needs a display", but it selects the Agg backend itself and runs

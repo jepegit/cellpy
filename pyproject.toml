@@ -99,6 +99,7 @@ dev = [
     "cellpy-figure==0.1.0",
     # Temporary git pin until cellpy-connectors is on PyPI (#1060).
     "cellpy-connectors @ git+https://github.com/cellpy/cellpy-connectors.git",
+    "ruff>=0.17.8",
 ]
 docs = [
     "ipykernel>=7.3.0",
@@ -156,6 +157,81 @@ filterwarnings = [
 
 [tool.black]
 line-length = 120
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+extend-exclude = ["src/cellpy/libs"]
+
+[tool.ruff.lint]
+# Bug-finding rules only for now (pyflakes, bugbear, logging, syntax).
+# Formatting stays with black until a separate ruff-format switch.
+select = ["E9", "F", "B", "LOG"]
+
+[tool.ruff.lint.per-file-ignores]
+# Baseline from the December 2026 code review: findings that existed when
+# ruff was added. New files start clean; shrink this list as files are touched.
+"src/cellpy/__init__.py" = ["F401"]
+"src/cellpy/batch/__init__.py" = ["F401"]
+"src/cellpy/batch/_dbengine.py" = ["B028", "B905", "F401"]
+"src/cellpy/batch/journal.py" = ["B905"]
+"src/cellpy/batch/source.py" = ["B905"]
+"src/cellpy/cli.py" = ["B904"]
+"src/cellpy/cli_api.py" = ["B904"]
+"src/cellpy/collect/_summary_ops.py" = ["B905"]
+"src/cellpy/collect/options.py" = ["F401"]
+"src/cellpy/exporters/tabular.py" = ["B028"]
+"src/cellpy/log.py" = ["B028", "F401"]
+"src/cellpy/parameters/internal_settings.py" = ["B904", "B905", "F402"]
+"src/cellpy/parameters/prmreader.py" = ["B028", "B904"]
+"src/cellpy/parameters/prms.py" = ["F401"]
+"src/cellpy/plotting/backends/mpl.py" = ["B028"]
+"src/cellpy/plotting/backends/plotly.py" = ["B028"]
+"src/cellpy/plotting/batch_summary.py" = ["B028"]
+"src/cellpy/plotting/collected.py" = ["F841"]
+"src/cellpy/plotting/context.py" = ["F401"]
+"src/cellpy/plotting/prepare/raw.py" = ["B028", "B905"]
+"src/cellpy/plotting/prepare/steps.py" = ["B028"]
+"src/cellpy/readers/capacity_curves.py" = ["B028", "B904", "B905", "F401"]
+"src/cellpy/readers/cellpy_file/fids.py" = ["B028", "B905"]
+"src/cellpy/readers/cellpy_file/legacy_read.py" = ["B028"]
+"src/cellpy/readers/cellpy_file/meta.py" = ["B028", "B904"]
+"src/cellpy/readers/cellpy_file/read.py" = ["B028", "F811"]
+"src/cellpy/readers/cellreader.py" = ["B028", "B904", "B905", "F401"]
+"src/cellpy/readers/data_structures.py" = ["B007", "B905"]
+"src/cellpy/readers/dbreader.py" = ["B028", "B905", "F401"]
+"src/cellpy/readers/filefinder.py" = ["B028", "F401", "F811", "F841"]
+"src/cellpy/readers/instruments/arbin_res.py" = ["B007", "B028", "B904", "F401", "F811", "F841"]
+"src/cellpy/readers/instruments/arbin_sql.py" = ["B007", "F841"]
+"src/cellpy/readers/instruments/arbin_sql_7.py" = ["B028", "F841"]
+"src/cellpy/readers/instruments/arbin_sql_csv.py" = ["F401", "F841"]
+"src/cellpy/readers/instruments/arbin_sql_h5.py" = ["F841"]
+"src/cellpy/readers/instruments/arbin_sql_xlsx.py" = ["F401"]
+"src/cellpy/readers/instruments/base.py" = ["B007", "B904", "F401"]
+"src/cellpy/readers/instruments/biologics_mpr.py" = ["B007", "B028", "F401", "F841"]
+"src/cellpy/readers/instruments/local_instrument.py" = ["F401"]
+"src/cellpy/readers/instruments/neware_nda.py" = ["B904"]
+"src/cellpy/readers/instruments/neware_txt.py" = ["F401"]
+"src/cellpy/readers/instruments/neware_xlsx.py" = ["B007", "B904", "F841"]
+"src/cellpy/readers/instruments/pec_csv.py" = ["B028"]
+"src/cellpy/readers/instruments/pec_csv_spool.py" = ["B905"]
+"src/cellpy/readers/instruments/processors/post_processors.py" = ["B028", "F841"]
+"src/cellpy/readers/instruments/processors/pre_processors.py" = ["F401"]
+"src/cellpy/readers/instruments/testing.py" = ["B905"]
+"src/cellpy/readers/json_dbreader.py" = ["B905"]
+"src/cellpy/readers/merger.py" = ["B023"]
+"src/cellpy/readers/native_core.py" = ["B905"]
+"src/cellpy/readers/sql_dbreader.py" = ["F401"]
+"src/cellpy/readers/streaming.py" = ["B023"]
+"src/cellpy/readers/test_meta.py" = ["F401"]
+"src/cellpy/utils/diagnostics.py" = ["F401"]
+"src/cellpy/utils/energy.py" = ["F841"]
+"src/cellpy/utils/example_data.py" = ["B028", "B904", "F401"]
+"src/cellpy/utils/helpers.py" = ["B007", "B026", "B028", "B905", "F401", "F841"]
+"src/cellpy/utils/ocv_rlx.py" = ["B007", "B028", "B905", "F401", "F841"]
+"src/cellpy/utils/plotutils.py" = ["B006", "B007", "B028", "F401", "F811"]
+"src/cellpy/utils/rpt.py" = ["B905"]
+"src/cellpy/utils/soc.py" = ["B007", "B905"]
 
 [tool.coverage.run]
 source = ["src/cellpy"]

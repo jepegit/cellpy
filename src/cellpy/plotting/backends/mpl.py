@@ -196,7 +196,7 @@ class MatplotlibBackend:
         row_id = None
         if not config.split:
             number_of_rows = 1
-            logger.debug(f"split=False, setting number_of_rows=1")
+            logger.debug("split=False, setting number_of_rows=1")
         else:
             row_id = self.row
             if self.row in data.columns:

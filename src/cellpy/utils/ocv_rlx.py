@@ -751,7 +751,7 @@ class OcvFit(object):
         # populating the fit-parameters (lmfit)
         # -------------------------------------------------------------
         # tau0 and w0: this is for the first Ohmic resistance (R0)
-        logger.info(f"Adding R circuit element (Ohmic resistance)")
+        logger.info("Adding R circuit element (Ohmic resistance)")
         params.add("t0", value=taus[0], min=0.01)
         params.add("w0", value=weights[0])
         logger.info(f" added t0 with value {taus[0]}")

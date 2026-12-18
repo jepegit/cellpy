@@ -50,14 +50,14 @@ incremental_unit_labels = {
 
 # Contains several headers not encountered yet in the Arbin SQL Server tables
 normal_headers_renaming_dict = {
-    "data_point_txt": f"Data_Point",
-    "datetime_txt": f"Date_Time",
+    "data_point_txt": "Data_Point",
+    "datetime_txt": "Date_Time",
     "test_time_txt": f"Test_Time({unit_labels['time']})",
     "step_time_txt": f"Step_Time({unit_labels['time']})",
-    "cycle_index_txt": f"Cycle_Index",
-    "step_index_txt": f"Step_Index",
-    "sub_step_index_txt": f"Sub_Step_Index",  # new
-    "sub_step_time_txt": f"Sub_Step_Time",  # new
+    "cycle_index_txt": "Cycle_Index",
+    "step_index_txt": "Step_Index",
+    "sub_step_index_txt": "Sub_Step_Index",  # new
+    "sub_step_time_txt": "Sub_Step_Time",  # new
     "current_txt": f"Current({unit_labels['current']})",
     "voltage_txt": f"Voltage({unit_labels['voltage']})",
     "power_txt": f"Power({unit_labels['power']})",  # TODO: include the new cols into internal settings
@@ -70,18 +70,18 @@ normal_headers_renaming_dict = {
     "dv_dt_txt": f"dV/dt({incremental_unit_labels['dv_dt']})",  # TODO: include the new cols into internal settings
     "dq_dv_txt": f"dV/dt({incremental_unit_labels['dq_dv']})",  # TODO: include the new cols into internal settings
     "dv_dq_txt": f"dV/dt({incremental_unit_labels['dv_dq']})",  # TODO: include the new cols into internal settings
-    "aci_phase_angle_txt": f"ACI_Phase_Angle",  # not observed yet
-    "ref_aci_phase_angle_txt": f"Reference_ACI_Phase_Angle",
+    "aci_phase_angle_txt": "ACI_Phase_Angle",  # not observed yet
+    "ref_aci_phase_angle_txt": "Reference_ACI_Phase_Angle",
     "ac_impedance_txt": f"AC_Impedance({unit_labels['resistance']})",
-    "ref_ac_impedance_txt": f"Reference_AC_Impedance",
-    "is_fc_data_txt": f"Is_FC_Data",
-    "test_id_txt": f"Test_ID",
+    "ref_ac_impedance_txt": "Reference_AC_Impedance",
+    "is_fc_data_txt": "Is_FC_Data",
+    "test_id_txt": "Test_ID",
     "ref_voltage_txt": f"Reference_Voltage({unit_labels['resistance']})",  # new
-    "frequency_txt": f"Frequency",  # new
-    "amplitude_txt": f"Amplitude",  # new
-    "channel_id_txt": f"Channel_ID",  # new Arbin SQL Server
-    "data_flag_txt": f"Data_Flags",  # new Arbin SQL Server
-    "test_name_txt": f"Test_Name",  # new Arbin SQL Server
+    "frequency_txt": "Frequency",  # new
+    "amplitude_txt": "Amplitude",  # new
+    "channel_id_txt": "Channel_ID",  # new Arbin SQL Server
+    "data_flag_txt": "Data_Flags",  # new Arbin SQL Server
+    "test_name_txt": "Test_Name",  # new Arbin SQL Server
 }
 
 not_implemented_in_cellpy_yet_renaming_dict = {

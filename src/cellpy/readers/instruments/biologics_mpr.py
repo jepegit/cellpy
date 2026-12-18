@@ -66,7 +66,7 @@ MINIMUM_SELECTION = [
 
 def _read_modules(fileobj):
     module_magic = fileobj.read(len(b"MODULE"))
-    logger.debug(f"-")
+    logger.debug("-")
     hdr_bytes = fileobj.read(hdr_dtype.itemsize)
     hdr = np.frombuffer(hdr_bytes, dtype=hdr_dtype, count=1)
     hdr_dict = dict(((n, hdr[n][0]) for n in hdr_dtype.names))

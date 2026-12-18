@@ -834,9 +834,9 @@ def sequence_plotter(
                 f"{number_of_data_points} > {MAX_POINTS_SEABORN_FACET_GRID}"
             )
             print(
-                f"  - Try to reduce the number of data points "
-                f"e.g. by selecting fewer cycles and interpolating "
-                f"using the `number_of_points` and `max_cycle` or `cycles_to_plot` arguments."
+                "  - Try to reduce the number of data points "
+                "e.g. by selecting fewer cycles and interpolating "
+                "using the `number_of_points` and `max_cycle` or `cycles_to_plot` arguments."
             )
             return
 
@@ -863,7 +863,7 @@ def sequence_plotter(
                     f"WARNING! {number_of_columns} columns is a lot for seaborn to plot"
                 )
                 print(
-                    f"  - consider making the plot manually (use the `.data` attribute to get the data)"
+                    "  - consider making the plot manually (use the `.data` attribute to get the data)"
                 )
 
             legend_items = curves[hue].unique()
@@ -2099,7 +2099,7 @@ def ica_plotter(
         x_unit="V",
         y_label="dQ/dV",
         y_unit="mAh/g/V.",
-        default_title=f"Incremental Analysis Plots",
+        default_title="Incremental Analysis Plots",
         direction=direction,
         backend=backend,
         method=method,

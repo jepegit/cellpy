@@ -557,7 +557,7 @@ def _get_cap(
         _p = []
 
         if len(set(steps)) < len(steps) and not usteps:
-            raise ValueError(f"You have duplicate step numbers!")
+            raise ValueError("You have duplicate step numbers!")
 
         if usteps:
             selected = cell._select_usteps(cycle, steps)
