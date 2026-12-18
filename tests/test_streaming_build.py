@@ -131,13 +131,13 @@ def test_build_pec_without_passthrough_columns(tmp_path, mode):
 def neware_reads(monkeypatch):
     """File names the Neware loader reads from here on."""
     reads = []
-    original = neware_txt.DataLoader.loader
+    original = neware_txt.LOADER.load
 
     def spy(self, file_name, *args, **kwargs):
         reads.append(Path(str(file_name)).name)
         return original(self, file_name, *args, **kwargs)
 
-    monkeypatch.setattr(neware_txt.DataLoader, "loader", spy)
+    monkeypatch.setattr(neware_txt.LOADER, "load", spy)
     return reads
 
 

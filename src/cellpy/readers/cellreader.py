@@ -2212,6 +2212,12 @@ class CellpyCell:
         if reapply_counter_resets is None:
             reapply_counter_resets = getattr(config.reader, "reapply_counter_resets", True)
         loader = self.loader_class
+        from cellpy.readers.instruments.binding import ContractLoaderBinding
+
+        if isinstance(loader, ContractLoaderBinding):
+            # Protocol checks look at the class, not at the binding's
+            # delegated attributes: ask the ported loader itself.
+            loader = loader.loader
         # New rows carry the tester's cycle counter, so a renumbered cell reloads.
         can_go_incremental = (
             len(fids) == 1

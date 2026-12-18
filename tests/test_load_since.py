@@ -52,7 +52,8 @@ def _full(loader, path) -> pl.DataFrame:
 @pytest.mark.essential
 def test_only_the_four_cheap_partial_loaders_are_incremental():
     for module in (neware_txt, maccor_txt, arbin_res, arbin_sql):
-        assert issubclass(module.DataLoader, SupportsIncrementalLoad), module.__name__
+        loader_cls = getattr(module, "LOADER", None) or module.DataLoader  # ported (Stage 6 P2)
+        assert issubclass(loader_cls, SupportsIncrementalLoad), module.__name__
     for module in (pec_csv, biologics_mpr, local_instrument):
         assert not issubclass(module.DataLoader, SupportsIncrementalLoad), module.__name__
 
@@ -70,8 +71,8 @@ def test_last_cycle_start_finds_the_trailing_run():
 @needs_neware
 @pytest.mark.essential
 def test_neware_load_since_none_equals_full_harmonized_read():
-    chunk = neware_txt.DataLoader(model="UIO").load_since(NEWARE_UIO, None)
-    full = _full(neware_txt.DataLoader(model="UIO"), NEWARE_UIO)
+    chunk = neware_txt.LOADER(instrument_config={"model": "UIO"}).load_since(NEWARE_UIO, None)
+    full = _full(neware_txt.LOADER(instrument_config={"model": "UIO"}), NEWARE_UIO)
     assert isinstance(chunk, IncrementalChunk)
     assert chunk.new_raw.equals(full)
     assert chunk.complete is False
@@ -83,18 +84,18 @@ def test_neware_load_since_none_equals_full_harmonized_read():
 @needs_neware
 @pytest.mark.essential
 def test_neware_load_since_marker_rereads_from_last_cycle_start(tmp_path):
-    full = _full(neware_txt.DataLoader(model="UIO"), NEWARE_UIO)
+    full = _full(neware_txt.LOADER(instrument_config={"model": "UIO"}), NEWARE_UIO)
     # head = everything up to the middle of cycle 3
     cycle3 = full.filter(pl.col("cycle_num") == 3)
     cut = int((cycle3["datapoint_num"].min() + cycle3["datapoint_num"].max()) // 2)
     head_path = truncate_text_file(NEWARE_UIO, tmp_path / "head.csv", cut)
 
-    head = neware_txt.DataLoader(model="UIO").load_since(head_path, None)
+    head = neware_txt.LOADER(instrument_config={"model": "UIO"}).load_since(head_path, None)
     assert head.new_raw.height == cut
     cycle3_start = int(cycle3["datapoint_num"].min())
     assert head.marker.row_count == cycle3_start - 1  # datapoint_num is 1-based
 
-    tail = neware_txt.DataLoader(model="UIO").load_since(NEWARE_UIO, head.marker)
+    tail = neware_txt.LOADER(instrument_config={"model": "UIO"}).load_since(NEWARE_UIO, head.marker)
     assert int(tail.new_raw["datapoint_num"].min()) == cycle3_start
     assert tail.new_raw.equals(full.slice(head.marker.row_count))
     assert tail.marker.row_count == last_cycle_start(full, "cycle_num")
@@ -112,8 +113,8 @@ def test_neware_head_cell_plus_chunk_equals_full_load(tmp_path):
     head_path = truncate_text_file(NEWARE_UIO, tmp_path / "head.csv", cut)
     head_cell = cellpy.get(head_path, testing=True, **NEWARE_KWARGS)
 
-    marker = neware_txt.DataLoader(model="UIO").load_since(head_path, None).marker
-    chunk = neware_txt.DataLoader(model="UIO").load_since(NEWARE_UIO, marker)
+    marker = neware_txt.LOADER(instrument_config={"model": "UIO"}).load_since(head_path, None).marker
+    chunk = neware_txt.LOADER(instrument_config={"model": "UIO"}).load_since(NEWARE_UIO, marker)
     new_raw = chunk.new_raw.to_pandas()
     new_raw[full_cell.schema.raw.test_id] = head_cell.data.active_test_id
 
@@ -125,7 +126,7 @@ def test_neware_head_cell_plus_chunk_equals_full_load(tmp_path):
 @pytest.mark.essential
 def test_marker_past_end_of_file_gives_empty_chunk_and_same_marker():
     marker = LoadMarker(row_count=10**7)
-    chunk = neware_txt.DataLoader(model="UIO").load_since(NEWARE_UIO, marker)
+    chunk = neware_txt.LOADER(instrument_config={"model": "UIO"}).load_since(NEWARE_UIO, marker)
     assert chunk.new_raw.height == 0
     assert chunk.marker == marker
 
@@ -133,29 +134,28 @@ def test_marker_past_end_of_file_gives_empty_chunk_and_same_marker():
 @needs_neware
 @pytest.mark.essential
 def test_load_since_does_not_poison_the_parse_cache():
-    loader = neware_txt.DataLoader(model="UIO")
+    loader = neware_txt.LOADER(instrument_config={"model": "UIO"})
     loader.load_since(NEWARE_UIO, LoadMarker(row_count=9000))
-    assert getattr(loader, "_parsed_frame", None) is None
-    data = loader.loader(NEWARE_UIO)
-    assert len(data.raw) == 9065
+    (result,) = loader.load(NEWARE_UIO)
+    assert result.raw.height == 9065
 
 
 @needs_maccor
 @pytest.mark.essential
 def test_maccor_load_since_matches_full_read_and_row_marker():
-    full = _full(maccor_txt.DataLoader(), MACCOR)
-    chunk = maccor_txt.DataLoader().load_since(MACCOR, None)
+    full = _full(maccor_txt.LOADER(), MACCOR)
+    chunk = maccor_txt.LOADER().load_since(MACCOR, None)
     assert chunk.new_raw.equals(full)
     # single-cycle fixture: the rewind lands on row 0
     assert chunk.marker.row_count == 0
 
-    again = maccor_txt.DataLoader().load_since(MACCOR, chunk.marker)
+    again = maccor_txt.LOADER().load_since(MACCOR, chunk.marker)
     assert again.new_raw.equals(full)
 
     # A caller-made marker mid-cycle still reads the right rows; only the
     # cycle-local capacity rebase differs, which is why loader-made markers
     # rewind to a cycle start.
-    since = maccor_txt.DataLoader().load_since(MACCOR, LoadMarker(row_count=100))
+    since = maccor_txt.LOADER().load_since(MACCOR, LoadMarker(row_count=100))
     assert since.new_raw.height == full.height - 100
     keys = ["datapoint_num", "cycle_num", "step_num", "current", "potential", "test_time"]
     assert since.new_raw.select(keys).equals(full.slice(100).select(keys))

@@ -44,7 +44,7 @@ def test_chunked_read_is_not_part_of_the_loader_contract():
 
 
 def test_pec_csv_has_the_capability_and_other_loaders_do_not():
-    from cellpy.readers.instruments.neware_txt import DataLoader as NewareLoader
+    from cellpy.readers.instruments.neware_txt import LOADER as NewareLoader
     from cellpy.readers.instruments.pec_csv import DataLoader as PecLoader
 
     assert issubclass(PecLoader, SupportsChunkedRead)
