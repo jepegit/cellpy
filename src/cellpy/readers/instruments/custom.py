@@ -145,11 +145,11 @@ class DataLoader(AutoLoader, ABC):
             )
 
         elif self.file_format == "json":
-            logger.error("json not implemented yet")
+            print("json not implemented yet")
             sys.exit()
 
         else:
-            logger.error("%s not implemented yet", self.file_format)
+            print(f"{self.file_format} not implemented yet")
             sys.exit()
 
     # TODO: consider rewriting this:
