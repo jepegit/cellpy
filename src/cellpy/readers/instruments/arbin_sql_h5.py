@@ -4,16 +4,12 @@ import cellpy.config as config
 import datetime
 import logging
 import pathlib
-import sys
-import warnings
 
 import pandas as pd
-from dateutil.parser import parse
 
 from cellpy import prms
-from cellpy.exceptions import WrongFileVersion
 from cellpy.parameters.internal_settings import HeaderDict, get_headers_normal
-from cellpy.readers.data_structures import Data, FileID
+from cellpy.readers.data_structures import Data
 from cellpy.readers.instruments.base import BaseLoader
 from pathlib import Path
 
@@ -349,15 +345,3 @@ class DataLoader(BaseLoader):
         self._parsed_frames = raw_frames
         self._parsed_frames_path = file_name
         return raw_frames
-
-
-def _check_get():
-    import cellpy
-
-    name = r"c:\Data\Electrochemical\Projects-raw\LongLife\20220607_SiCx_slurry-04b_1_cc_01.h5"
-    c = cellpy.get(name, instrument="arbin_sql_h5")
-    print(c)
-
-
-if __name__ == "__main__":
-    _check_get()

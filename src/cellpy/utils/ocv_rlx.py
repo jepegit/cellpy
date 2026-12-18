@@ -842,7 +842,7 @@ class OcvFit(object):
         """
 
         # Check if data is set
-        if self.time is []:
+        if len(self.time) == 0:
             self.result = []
             return
 

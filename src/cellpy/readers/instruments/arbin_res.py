@@ -43,7 +43,12 @@ import pandas as pd
 import sqlalchemy as sa
 
 from cellpy import prms
-from cellpy.exceptions import LoaderError, NullData, OptionalDependencyError
+from cellpy.exceptions import (
+    LoaderError,
+    NoDataFound,
+    NullData,
+    OptionalDependencyError,
+)
 from cellpy.parameters.internal_settings import HeaderDict, get_headers_normal
 from cellpy.readers.data_structures import (
     Data,
@@ -96,7 +101,7 @@ if _use_subprocess and not _is_posix:
         "using subprocess (most likely mdbtools) on non-posix (most likely windows)"
     )
     if not config.instruments.Arbin.sub_process_path:
-        _sub_process_path = str(prms.sub_process_path)
+        _sub_process_path = str(prms._sub_process_path)
     else:
         _sub_process_path = str(config.instruments.Arbin.sub_process_path)
 
@@ -536,7 +541,7 @@ class DataLoader(BaseLoader):
 
     def repair(self, file_name):
         """try to repair a broken/corrupted file"""
-        raise NotImplemented
+        raise NotImplementedError("repairing .res files is not supported")
 
     def _query_table(self, table_name, conn, sql=None):
         from sqlalchemy import create_engine, text

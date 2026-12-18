@@ -217,6 +217,7 @@ class SQLReader(BaseSimpleDbReader):
 
         with Session(self.engine) as session:
             session.add(cell)
+            session.commit()
 
     def add_batch_object(self, batch: Batch) -> None:
         """Add a batch object to the database.
@@ -246,11 +247,13 @@ class SQLReader(BaseSimpleDbReader):
 
         with Session(self.engine) as session:
             session.add(batch)
+            session.commit()
 
     def add_raw_data_object(self, raw_data: RawData) -> None:
         assert isinstance(raw_data, RawData)
         with Session(self.engine) as session:
             session.add(raw_data)
+            session.commit()
 
     def select_batch(self, batch_name: str) -> List[int]:
         with Session(self.engine) as session:
@@ -276,6 +279,7 @@ class SQLReader(BaseSimpleDbReader):
         """
         pages_dict = defaultdict(list)
         arguments = []
+        cell_ids = []
         with Session(self.engine) as session:
             stmt = select(Cell).where(Cell.batches.any(name=batch_name))
             result = session.execute(stmt)
@@ -294,6 +298,7 @@ class SQLReader(BaseSimpleDbReader):
                 pages_dict[hdr_journal["comment"]].append(cell.comment_general)
                 pages_dict[hdr_journal["group"]].append(cell.cell_group)
                 arguments.append(cell.argument)
+                cell_ids.append(cell.pk)
 
         pages_dict[hdr_journal["raw_file_names"]] = []
         pages_dict[hdr_journal["cellpy_file_name"]] = []

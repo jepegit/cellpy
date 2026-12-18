@@ -5,21 +5,15 @@ from dataclasses import dataclass
 import datetime
 import logging
 import pathlib
-import sys
-import warnings
 
 import pandas as pd
-from dateutil.parser import parse
 
-import cellpy.readers.data_structures
 from cellpy import prms
 from cellpy.exceptions import WrongFileVersion
 from cellpy.parameters.internal_settings import HeaderDict, get_headers_normal
-from cellpy.readers.data_structures import Data, FileID
-from cellpy.readers.data_structures import Q
+from cellpy.readers.data_structures import Data
 from cellpy.readers.instruments.base import BaseLoader
 from cellpy.readers.instruments.processors import post_processors as pp
-from pathlib import Path
 
 DEBUG_MODE = config.reader.diagnostics  # not used
 ALLOW_MULTI_TEST_FILE = prms._allow_multi_test_file  # not used
@@ -345,7 +339,7 @@ class DataLoader(BaseLoader):
             )
         except ValueError as e:
             print(f"could not parse {unit_sheet} in file: {e}")
-            print(f"most likely this file is not appropriate for cellpy")
+            print("most likely this file is not appropriate for cellpy")
 
         else:
             try:
@@ -369,7 +363,7 @@ class DataLoader(BaseLoader):
             )
         except ValueError as e:
             print(f"could not parse {test_sheet} in file: {e}")
-            print(f"It is very likely that this file is not appropriate for cellpy!")
+            print("It is very likely that this file is not appropriate for cellpy!")
         else:
             try:
                 meta_dict["start_step_id"] = test_frame.iloc[1, 2]
@@ -435,21 +429,3 @@ class DataLoader(BaseLoader):
             data_frame.loc[mask, hdr_step_index] = int(step_index)
 
         return data_frame, meta_dict
-
-
-def _check_get():
-    import cellpy
-
-    name = r"c:\scripting\tasks\cenate\2023_vajee_neware_excel_dqdv\data\raw\neware_vajee.xlsx"
-    c = cellpy.get(
-        name,
-        instrument="neware_xlsx",
-        mass=1.2,
-        nominal_capacity=120.0,
-        auto_summary=True,
-    )
-    print(c)
-
-
-if __name__ == "__main__":
-    _check_get()
