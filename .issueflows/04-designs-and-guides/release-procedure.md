@@ -12,6 +12,9 @@ PyPI trusted publishing.
 | `cellpy-design-and-development/archive/foundations/cellpy2-release-and-branching-plan.md` (sibling repo) | Support matrix, cross-repo merge order (F9), final-legacy gates |
 | [`build-and-versioning.md`](build-and-versioning.md) | Tag-derived versioning (`uv-dynamic-versioning`) |
 
+> **From 2.3 on (proposal):** see [`release-lines-and-backports.md`](release-lines-and-backports.md)
+> for `v2.Y.x` maintenance branches, mandatory 2.4 pre-releases and backports.
+
 > **Scheme (post-v1.1):** **`master` = v2 development**; **`v1.x` = 1.x
 > maintenance**. Old long-lived `v2` branch is retired — do not release from it.
 
