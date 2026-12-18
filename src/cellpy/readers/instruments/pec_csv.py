@@ -501,6 +501,28 @@ class DataLoader(BaseLoader):
     #: the "vendor" side ``declarations()`` maps to native — see there.
     _CANONICAL = {semantic: semantic for semantic in _COLUMN_KEY_TO_CELLPY_HEADER}
 
+    @classmethod
+    def chunked_reader(cls, chunk_rows):
+        """A chunk reader for ``config.reader.chunk_engine`` (`SupportsChunkedRead`).
+
+        ``"polars"`` (default) gives a `SpooledRead`, ``"stream"`` a
+        `StreamRead` and ``"pandas"`` a `ChunkedRead`; all give the same chunks.
+        """
+        from cellpy import config
+
+        engine = getattr(config.reader, "chunk_engine", "polars")
+        if engine == "pandas":
+            return ChunkedRead(chunk_rows)
+        if engine == "stream":
+            from cellpy.readers.instruments.pec_csv_stream import StreamRead
+
+            return StreamRead(chunk_rows)
+        if engine != "polars":
+            raise ValueError(f"config.reader.chunk_engine must be 'polars', 'stream' or 'pandas', got {engine!r}")
+        from cellpy.readers.instruments.pec_csv_spool import SpooledRead
+
+        return SpooledRead(chunk_rows)
+
     def parse(self, source, **kwargs):
         """Vendor stage: read PEC csv into a canonical, unit-normalised frame.
 
@@ -523,8 +545,8 @@ class DataLoader(BaseLoader):
                 ones (original header or sanitised name); ``[]`` keeps only
                 the core columns. The other columns are never parsed, which
                 is most of the memory for wide commercial exports.
-            chunked: a `ChunkedRead`; only its first chunk of rows is parsed
-                here, and it yields the rest.
+            chunked: a reader from `chunked_reader`; only its first chunk of
+                rows is parsed here, and it yields the rest.
 
         Returns:
             A polars frame whose recognised columns carry canonical names in
