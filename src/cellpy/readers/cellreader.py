@@ -952,23 +952,9 @@ class CellpyCell:
     def _route_loader_meta_to_boxes(data):
         """Route loader-set orphan attributes into the meta boxes.
 
-        Loaders historically parked parsed metadata as plain attributes on
-        ``Data`` (never serialized, invisible to ``Data.tests``). Copy them
-        into ``meta_test_dependent`` so they persist and surface in the
-        derived ``TestMeta`` record. The orphan attributes stay set for
-        backward compatibility. ``test_name`` has no home in the metadata
-        model and remains orphan-only.
+        See `cellpy.readers.test_meta.route_loader_meta_to_boxes`.
         """
-        box = data.meta_test_dependent
-        for attr in ("test_ID", "channel_index", "creator", "schedule_file_name"):
-            # normalize absent-ish values: raw-file backends differ by
-            # platform (Windows ODBC yields '' where Linux mdbtools yields
-            # NaN) - both mean "not provided"
-            value = test_meta._unwrap(getattr(data, attr, None))
-            if isinstance(value, str) and not value.strip():
-                value = None
-            if value is not None:
-                setattr(box, attr, value)
+        test_meta.route_loader_meta_to_boxes(data)
 
     def _set_instrument(self, instrument, **kwargs):
         self.loader_class = self.instrument_factory.create(instrument, **kwargs)

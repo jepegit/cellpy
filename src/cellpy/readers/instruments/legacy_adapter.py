@@ -137,6 +137,10 @@ class LegacyLoaderAdapter:
     ) -> tuple[LoaderResult, ...]:
         """Run ``parse()``, ``declarations()`` and ``harmonize()`` once.
 
+        The draft ``TestMeta`` (start time, tester test id, channel, creator,
+        schedule file) comes from the legacy ``loader()`` shell, which reuses
+        the cached parse; see `cellpy.readers.test_meta.draft_test_meta`.
+
         Args:
             source: local path (or, for database loaders, the test name).
             instrument_config: ``None``, a model name, or a mapping of
@@ -152,9 +156,10 @@ class LegacyLoaderAdapter:
             LoaderError: wrapping any failure in the legacy loader.
         """
         from cellpycore.config import default_schema
-        from cellpycore.metadata.models import TestMeta
 
         from cellpy.readers.instruments.harmonize import harmonize
+
+        from cellpy.readers.test_meta import draft_test_meta
 
         refuse_copying = bool(kwargs.pop("refuse_copying", False))
         try:
@@ -165,6 +170,13 @@ class LegacyLoaderAdapter:
             vendor = loader.parse(source, **kwargs)
             declarations = loader.declarations()
             raw = harmonize(vendor, declarations, strict=False)
+            del vendor
+            # The metadata still comes from the legacy loader() shell. It
+            # reuses the cached parse, and the flag tells it the raw frame it
+            # would build is not needed, so the file is read once (#560, #902).
+            loader._harmonized_prefetch_ok = True
+            shell = loader.loader_executor(source, refuse_copying=refuse_copying, **kwargs)
+            test_meta = draft_test_meta(shell)
         except LoaderError:
             raise
         except Exception as exc:  # noqa: BLE001 - the contract wraps every vendor failure
@@ -177,7 +189,7 @@ class LegacyLoaderAdapter:
             LoaderResult(
                 raw=raw,
                 raw_units=declarations.raw_units,
-                test_meta=TestMeta(),
+                test_meta=test_meta,
             ),
         )
 
