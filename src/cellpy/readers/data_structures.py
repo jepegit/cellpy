@@ -944,21 +944,27 @@ class InstrumentFactory:
             instance of loader class.
         """
 
-        module_name, module_path = self._builders.get(key, (None, None))
-
-        # constant:
-        instrument_class = "DataLoader"
-
-        if not module_name:
-            raise ValueError(key)
-
-        loader_module = self._import_loader_module(module_name, module_path)
-        cls = getattr(loader_module, instrument_class)
+        cls = self.loader_class(key)
 
         # TODO: get stored kwargs from self.__kwargs and merge them with the supplied kwargs
         #  (supplied should have preference)
 
         return cls(**kwargs)
+
+    def loader_class(self, key: Union[str, None]) -> type:
+        """The loader class registered as ``key``, without instantiating it.
+
+        Imports only that loader's module (for capability checks such as
+        ``issubclass(cls, SupportsChunkedRead)``).
+
+        Raises:
+            ValueError: ``key`` is not registered.
+        """
+        module_name, module_path = self._builders.get(key, (None, None))
+        if not module_name:
+            raise ValueError(key)
+        loader_module = self._import_loader_module(module_name, module_path)
+        return loader_module.DataLoader
 
     @staticmethod
     def _import_loader_module(module_name: str, module_path):

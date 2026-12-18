@@ -368,7 +368,7 @@ def test_chunked_build_with_leading_nat_dates_matches_whole_file(tmp_path):
     [
         (dict(chunk_rows=0), "positive integer"),
         (dict(chunk_rows=True), "positive integer"),
-        (dict(chunk_rows=100, instrument="neware_txt"), "pec_csv"),
+        (dict(chunk_rows=100, instrument="neware_txt"), "lacks chunked-read support"),
         (dict(chunk_rows=100, step_kwargs={"usteps": True}), "step_kwargs"),
     ],
 )
@@ -424,7 +424,7 @@ def test_get_chunk_rows_several_files_skip_the_merge_cap(monkeypatch):
 @pytest.mark.parametrize(
     "kwargs, match",
     [
-        (dict(instrument="neware_txt", chunk_rows=100), "pec_csv"),
+        (dict(instrument="neware_txt", chunk_rows=100), "lacks chunked-read support"),
         (dict(**PEC_KWARGS, chunk_rows=0), "positive integer"),
         (dict(**PEC_KWARGS, chunk_rows=True), "positive integer"),
         (dict(**PEC_KWARGS, chunk_rows=100, step_kwargs={"usteps": True}), "step_kwargs"),

@@ -33,9 +33,9 @@ def chunk_reads(monkeypatch):
     calls = []
     chunked_read = streaming._chunked_read
 
-    def spy(chunk_rows):
+    def spy(chunk_rows, instrument):
         calls.append(chunk_rows)
-        return chunked_read(chunk_rows)
+        return chunked_read(chunk_rows, instrument)
 
     monkeypatch.setattr(streaming, "_chunked_read", spy)
     return calls

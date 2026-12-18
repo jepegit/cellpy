@@ -30,6 +30,10 @@ that cannot do a cheap partial read omit it, and a later ``update()`` falls
 back to a full reload. cellpycore never sees the marker; overlap trimming
 stays in ``update_data``.
 
+Another optional protocol, `SupportsChunkedRead`, lets a loader read one
+source a bounded number of rows at a time (``chunk_rows``). The streaming
+builder routes on it, never on the instrument name.
+
 See also
 --------
 ``cellpy.readers.instruments.registry`` (discovery and routing) and
@@ -211,5 +215,69 @@ class SupportsIncrementalLoad(Protocol):
 
         Returns:
             The new rows (tail overlap allowed) and the marker to persist.
+        """
+        ...
+
+
+class ChunkReader(Protocol):
+    """One chunked read of one source, as `SupportsChunkedRead` hands it out.
+
+    For static typing and documentation; the framework does not check it at
+    runtime. The reader goes to the loader as the ``chunked`` keyword of
+    ``load`` (``cellpy.get(..., chunked=reader)``); the load then holds only
+    the first chunk of rows, and `next_frame` gives the others. A chunk ends
+    wherever its last row is, also inside a cycle or a step; the streaming
+    builder folds the chunks into the cell (``cellpy.readers.streaming``).
+
+    The reader carries the state a whole-file read would compute once and
+    every chunk needs to harmonize the same way: a pre-pass over the source
+    fills `shift_cycles` and `reset_state` before the first chunk is parsed.
+    Together the chunks must equal a whole-file read.
+
+    Optional attributes the builder looks for with ``getattr``:
+    ``polars_fold`` (chunks are folded as polars frames) and
+    ``int_columns`` (float columns found to hold integers only).
+    """
+
+    #: the loader instance, once the load has started the read
+    loader: object
+    #: the pre-pass found zero-based cycles: every chunk shifts them by one
+    shift_cycles: bool
+
+    def reset_state(self, column_map: dict) -> object:
+        """The ``harmonize.ResetState`` shared by every chunk of the source."""
+        ...
+
+    def next_frame(self) -> "pl.DataFrame | None":
+        """The harmonized native frame of the next chunk (``None`` at the end)."""
+        ...
+
+    def close(self) -> None:
+        """Release the source early (`next_frame` releases it at the end)."""
+        ...
+
+    def finish(self, data: object) -> None:
+        """Make ``data``'s record of the source cover all its rows."""
+        ...
+
+
+@runtime_checkable
+class SupportsChunkedRead(Protocol):
+    """Optional capability: read one source ``chunk_rows`` rows at a time.
+
+    Not part of `InstrumentLoader`. ``cellpy.get(..., chunk_rows=)``,
+    ``build_cellpy_file(..., chunk_rows=)`` and auto-chunking work for the
+    loaders that have it and raise ``ValueError`` for the others.
+    Methods-only, so ``issubclass`` works on a loader class: the framework
+    checks the class without instantiating it.
+    """
+
+    @classmethod
+    def chunked_reader(cls, chunk_rows: int) -> ChunkReader:
+        """A new `ChunkReader` for one source.
+
+        Args:
+            chunk_rows: the most rows a chunk holds; a positive integer
+                (``ValueError`` otherwise).
         """
         ...

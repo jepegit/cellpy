@@ -12,7 +12,8 @@ continuation mode (the next file may continue its last step). ``raw.parquet``
 is then streamed from the parts into the v9 zip, so peak memory follows the
 largest single raw file instead of the total.
 
-With ``chunk_rows`` a ``pec_csv`` file is itself read in chunks, which end
+With ``chunk_rows`` a raw file is itself read in chunks, by a loader with
+chunked-read support (`SupportsChunkedRead`; today ``pec_csv``). Chunks end
 anywhere, also inside a cycle or a step. The steps of the last cycle are then
 built from per-step statistics that are merged chunk by chunk (`_StepStats`)
 in place of the rows of that cycle, so peak memory follows ``chunk_rows``
@@ -449,32 +450,49 @@ def _renumbered(table, offsets: dict, test_id_column: str, test_id):
     return table.set_column(index, test_id_column, column)
 
 
-def _chunked_read(chunk_rows):
-    """The chunk reader for ``config.reader.chunk_engine`` (``"polars"``, ``"stream"`` or ``"pandas"``)."""
-    from cellpy import config
+def _chunked_loader(instrument):
+    """The loader class of ``instrument`` if it can read in chunks, else ``None``.
 
-    engine = getattr(config.reader, "chunk_engine", "polars")
-    if engine == "pandas":
-        from cellpy.readers.instruments.pec_csv import ChunkedRead
+    Routes on the `SupportsChunkedRead` capability, not on the name, and
+    imports only the named instrument's loader module.
+    """
+    from cellpy.readers.data_structures import generate_default_factory
+    from cellpy.readers.instruments.contract import SupportsChunkedRead
 
-        return ChunkedRead(chunk_rows)
-    if engine == "stream":
-        from cellpy.readers.instruments.pec_csv_stream import StreamRead
+    if not isinstance(instrument, str):
+        return None
+    try:
+        loader_cls = generate_default_factory().loader_class(instrument)
+    except (ValueError, ImportError, AttributeError) as exc:
+        _module_logger.debug(f"no loader class for instrument {instrument!r}: {exc}")
+        return None
+    if isinstance(loader_cls, type) and issubclass(loader_cls, SupportsChunkedRead):
+        return loader_cls
+    return None
 
-        return StreamRead(chunk_rows)
-    if engine != "polars":
-        raise ValueError(f"config.reader.chunk_engine must be 'polars', 'stream' or 'pandas', got {engine!r}")
-    from cellpy.readers.instruments.pec_csv_spool import SpooledRead
 
-    return SpooledRead(chunk_rows)
+def _chunked_read(chunk_rows, instrument):
+    """A new chunk reader (`ChunkReader`) of ``instrument``'s loader."""
+    loader_cls = _chunked_loader(instrument)
+    if loader_cls is None:
+        raise ValueError(
+            f"chunk_rows reads a file in row chunks, but instrument {instrument!r} lacks chunked-read support "
+            "(its loader does not implement SupportsChunkedRead)"
+        )
+    return loader_cls.chunked_reader(chunk_rows)
+
+
+def _cell_instrument(cell, kwargs: dict, mode: str = "continuation"):
+    """The instrument that reads ``cell``'s next raw file (``kwargs``' in campaign mode)."""
+    if mode != "continuation":
+        return kwargs.get("instrument")
+    return (getattr(cell.data, "_provenance", None) or {}).get("source_type") or cell.tester
 
 
 def _check_chunk_rows(chunk_rows, instrument, kwargs: dict) -> None:
     if chunk_rows is None:
         return
-    _chunked_read(chunk_rows)
-    if instrument != "pec_csv":
-        raise ValueError(f"chunk_rows reads pec_csv exports in row chunks; got instrument={instrument!r}")
+    _chunked_read(chunk_rows, instrument)
     extra = set(kwargs.get("summary_kwargs") or {}) - {"find_ir"}
     if kwargs.get("step_kwargs") or extra:
         raise ValueError(
@@ -503,16 +521,17 @@ def auto_chunk_rows(file_names, instrument, kwargs: dict):
     (about 7× with every column), so a big export is read in chunks unless
     the caller says otherwise: when the largest local raw file is at least
     ``config.reader.auto_chunk_mib`` MiB, it is read
-    ``config.reader.auto_chunk_rows`` rows at a time. Off (``None``) for other
-    instruments, remote files, or keywords a chunked read refuses
-    (``step_kwargs``, ``summary_kwargs`` beyond ``find_ir``, ``cycle_opening``).
+    ``config.reader.auto_chunk_rows`` rows at a time. Off (``None``) for
+    instruments without chunked-read support (`SupportsChunkedRead`), remote
+    files, or keywords a chunked read refuses (``step_kwargs``,
+    ``summary_kwargs`` beyond ``find_ir``, ``cycle_opening``).
     Set ``config.reader.auto_chunk_mib = None`` to always read whole files.
     """
     from cellpy import config
     from cellpy.internals.connections import OtherPath
 
     threshold = getattr(config.reader, "auto_chunk_mib", None)
-    if not threshold or instrument != "pec_csv":
+    if not threshold:
         return None
     if kwargs.get("step_kwargs") or set(kwargs.get("summary_kwargs") or {}) - {"find_ir"}:
         return None
@@ -523,10 +542,10 @@ def auto_chunk_rows(file_names, instrument, kwargs: dict):
         if OtherPath(file_name).is_external or not os.path.isfile(str(file_name)):
             return None
         sizes.append(os.path.getsize(str(file_name)))
-    if not sizes or max(sizes) < threshold * 2**20:
+    if not sizes or max(sizes) < threshold * 2**20 or _chunked_loader(instrument) is None:
         return None
     rows = getattr(config.reader, "auto_chunk_rows", 200_000)
-    _module_logger.info(f"reading pec_csv in chunks of {rows} rows (largest file {max(sizes) / 2**20:.0f} MiB)")
+    _module_logger.info(f"reading {instrument} in chunks of {rows} rows (largest file {max(sizes) / 2**20:.0f} MiB)")
     return rows
 
 
@@ -551,7 +570,7 @@ def _get(file_name, kwargs: dict, spool: _RawSpool, keep_tail: bool, chunk_rows=
     if chunk_rows is None:
         cell = cellreader.get(file_name, **kwargs)
     else:
-        chunks = _chunked_read(chunk_rows)
+        chunks = _chunked_read(chunk_rows, kwargs.get("instrument"))
         if getattr(chunks, "polars_fold", False):
             # steps and summary are made once, from the statistics of all chunks
             cell = cellreader.get(file_name, chunked=chunks, **{**kwargs, "auto_summary": False})
@@ -858,7 +877,7 @@ def _fold(cell, file_name, mode: str, kwargs: dict, spool: _RawSpool, chunk_rows
     elif mode == "continuation":
         if cell._raw_file_recorded(file_name):
             return
-        chunks = _chunked_read(chunk_rows)
+        chunks = _chunked_read(chunk_rows, _cell_instrument(cell, kwargs))
         cell._ensure_loader_for_update(**kwargs)
         spool.start_step_stats(cell)
         spool.begin_file(cell)  # after the rows of the files before are written
@@ -1034,8 +1053,8 @@ def build_cellpy_file(
     Raises:
         FileExistsError: ``path`` exists and ``overwrite`` is False.
         ValueError: unknown ``mode``, no files, unsupported kwargs, a
-            remote ``path``, or ``chunk_rows`` with an instrument other than
-            ``pec_csv``.
+            remote ``path``, or ``chunk_rows`` with an instrument that lacks
+            chunked-read support (all but ``pec_csv``).
     """
     _check_mode(mode)
     # cellpy.get(chunk_rows=) keeps this cell so a v9 round trip does not drop
@@ -1152,8 +1171,8 @@ def append_to_cellpy_file(
 
     Raises:
         ValueError: a recorded file changed on disk, ``path`` is not a v9
-            file, unknown ``mode``, or ``chunk_rows`` for a cell that is not
-            from ``pec_csv`` exports.
+            file, unknown ``mode``, or ``chunk_rows`` for a cell whose instrument
+            lacks chunked-read support (all but ``pec_csv``).
     """
     from cellpy.readers import cellreader
 
@@ -1161,10 +1180,7 @@ def append_to_cellpy_file(
     path = Path(path)
     cell = cellreader.get(path, load_raw=False)
     if chunk_rows is not None:
-        instrument = kwargs.get("instrument")
-        if mode == "continuation":
-            instrument = (getattr(cell.data, "_provenance", None) or {}).get("source_type") or cell.tester
-        _check_chunk_rows(chunk_rows, instrument, kwargs)
+        _check_chunk_rows(chunk_rows, _cell_instrument(cell, kwargs, mode), kwargs)
     new_files = [f for f in _as_list(file_names) if not cell._raw_file_recorded(f)]
     if not new_files:
         _module_logger.info(f"append_to_cellpy_file: every file is already part of {path.name}")
@@ -1176,10 +1192,7 @@ def append_to_cellpy_file(
     out = _local_target(out if out is not None else path)
 
     if chunk_rows is None and cell.cycle_opening is None:
-        instrument = kwargs.get("instrument")
-        if mode == "continuation":
-            instrument = (getattr(cell.data, "_provenance", None) or {}).get("source_type") or cell.tester
-        auto = auto_chunk_rows(new_files, instrument, kwargs)
+        auto = auto_chunk_rows(new_files, _cell_instrument(cell, kwargs, mode), kwargs)
         if auto is not None:
             from cellpy.exceptions import LoaderError
 
