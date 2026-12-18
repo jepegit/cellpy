@@ -252,12 +252,6 @@ def cumulate_capacity_within_cycle(data: Data, config_params: ModelParameters) -
     return data
 
 
-def _replace(data: Data, config_params: ModelParameters) -> Data:
-    print("NOT IMPLEMENTED")
-    print("input:")
-    print(config_params.post_processors["replace"])
-
-
 def update_headers_with_units(data: Data, config_params: ModelParameters) -> Data:
     """Update headers with units."""
 
