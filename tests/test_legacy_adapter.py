@@ -138,3 +138,95 @@ def test_face_matches_from_raw_harmonized_frame(spec: LoaderGoldenSpec):
 
     assert list(actual.columns) == list(expected.columns)
     assert actual.equals(expected)
+
+
+# -- draft TestMeta (P1 step 2) --------------------------------------------------
+
+_FILE_META_FIELDS = ("start_datetime", "tester_id", "channel", "creator", "schedule_file_name")
+
+
+@pytest.mark.essential
+@pytest.mark.parametrize("spec", LOADER_GOLDEN_SPECS, ids=lambda s: s.instrument)
+def test_face_meta_matches_from_raw(spec: LoaderGoldenSpec):
+    """The face reports the same file-known metadata that ``from_raw`` stores."""
+    from cellpy.readers.cellreader import CellpyCell
+    from cellpy.readers.test_meta import build_active_test_meta
+
+    reason = _usable(spec)
+    if reason:
+        pytest.skip(reason)
+    kwargs = _load_kwargs(spec)
+    config = kwargs.pop("instrument_config", {})
+
+    cell = CellpyCell()
+    cell.set_instrument(spec.instrument, **config)
+    cell.from_raw(str(spec.source_path), **kwargs)
+    expected = build_active_test_meta(cell.data)
+
+    (result,) = builtin_loader(spec.instrument)().load(
+        spec.source_path, instrument_config=config or None, **kwargs
+    )
+    for field in _FILE_META_FIELDS:
+        assert getattr(result.test_meta, field) == getattr(expected, field), field
+    assert result.test_meta.cell is None
+    assert result.test_meta.test_id == 0
+
+
+# -- registry (P1 step 2) --------------------------------------------------------
+
+
+@pytest.mark.essential
+def test_registry_finds_builtin_by_name():
+    from cellpy.readers.instruments import registry
+
+    assert registry.find_loader(instrument="pec_csv") is builtin_loader("pec_csv")
+
+
+@pytest.mark.essential
+def test_registry_suffix_routing_ignores_builtins(tmp_path, monkeypatch):
+    from cellpy.readers.instruments import registry
+
+    monkeypatch.setattr(registry, "_iter_entry_points", lambda: [])
+    registry.clear_registry()
+    try:
+        assert registry.find_loader(tmp_path / "x.csv") is None
+    finally:
+        registry.clear_registry()
+
+
+@pytest.mark.essential
+def test_plugin_cannot_take_a_builtin_name(monkeypatch, caplog):
+    import logging
+
+    from cellpy.readers.instruments import registry
+
+    class Impostor:
+        name = "pec_csv"
+        instrument = "pec"
+        supported_suffixes = (".csv",)
+
+        def can_load(self, source):
+            return True
+
+        def load(self, source, *, instrument_config=None, **kwargs):
+            return ()
+
+    class _EntryPoint:
+        name = "impostor"
+        value = "pkg:Impostor"
+
+        def load(self):
+            return Impostor
+
+    monkeypatch.setattr(registry, "_iter_entry_points", lambda: [_EntryPoint()])
+    registry.clear_registry()
+    try:
+        with caplog.at_level(logging.WARNING):
+            found = registry.get_registry()
+        assert "pec_csv" not in found
+        assert "built-in" in caplog.text
+        assert registry.find_loader(instrument="pec_csv") is builtin_loader("pec_csv")
+        with pytest.raises(LoaderError, match="built-in"):
+            registry.register(Impostor)
+    finally:
+        registry.clear_registry()

@@ -75,6 +75,52 @@ def legacy_boxes_to_mappings(meta_common, meta_test_dependent) -> Tuple[dict, di
     return common, individual
 
 
+_LOADER_ORPHAN_ATTRIBUTES = ("test_ID", "channel_index", "creator", "schedule_file_name")
+
+
+def route_loader_meta_to_boxes(data) -> None:
+    """Route loader-set orphan attributes into the meta boxes.
+
+    Loaders historically parked parsed metadata as plain attributes on
+    ``Data`` (never serialized, invisible to ``Data.tests``). Copy them
+    into ``meta_test_dependent`` so they persist and surface in the
+    derived ``TestMeta`` record. The orphan attributes stay set for
+    backward compatibility. ``test_name`` has no home in the metadata
+    model and remains orphan-only.
+    """
+    box = data.meta_test_dependent
+    for attr in _LOADER_ORPHAN_ATTRIBUTES:
+        # normalize absent-ish values: raw-file backends differ by
+        # platform (Windows ODBC yields '' where Linux mdbtools yields
+        # NaN) - both mean "not provided"
+        value = _unwrap(getattr(data, attr, None))
+        if isinstance(value, str) and not value.strip():
+            value = None
+        if value is not None:
+            setattr(box, attr, value)
+
+
+def draft_test_meta(data) -> TestMeta:
+    """The file-known part of a legacy loader's metadata, as a draft ``TestMeta``.
+
+    For the `InstrumentLoader` face over legacy loaders (Stage 6, P1): a
+    loader reports only what the file knows. So ``test_id``, ``cell_name``
+    and every core-only field (provenance, ``comment``, ``cell``) keep their
+    ``TestMeta`` defaults: the framework fills those. No ``CellMeta`` is
+    linked, because the legacy ``meta_common`` box holds configured defaults
+    such as mass, not values read from the file.
+    """
+    route_loader_meta_to_boxes(data)
+    common, individual = legacy_boxes_to_mappings(
+        data.meta_common, data.meta_test_dependent
+    )
+    _, test = meta_mapping.legacy_meta_to_core(common, individual)
+    fresh = TestMeta()
+    for key in _CORE_ONLY_TEST_FIELDS | {"test_id", "cell_name"}:
+        setattr(test, key, getattr(fresh, key))
+    return test
+
+
 def build_active_test_meta(data) -> TestMeta:
     """Derive the active test's ``TestMeta`` (with linked ``CellMeta``) from
     the legacy meta boxes.

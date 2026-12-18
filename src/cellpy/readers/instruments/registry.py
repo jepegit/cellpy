@@ -16,11 +16,13 @@ plugin that loads but does not satisfy the contract is rejected at registration
 with a message naming what it is missing, rather than failing later inside a
 load with something obscure.
 
-Scope note (2026-07-19): the built-in loaders do **not** route through this
-registry yet — they still go through the module-globbing
-``InstrumentFactory``. Moving them over is part of the loader port,
-after they emit ``LoaderResult``. Until then this registry is the path
-for out-of-tree loaders, and the query API below reports both populations.
+Built-in loaders (Stage 6, P1): `find_loader` also answers for the built-in
+loaders by their exact name (``find_loader(instrument="pec_csv")``), through
+the `InstrumentLoader` faces in `legacy_adapter`. An entry-point loader
+cannot take a built-in name. Suffix routing and `available_loaders` stay
+plugin-only for now: four built-ins share ``.csv``, and ``can_load`` on the
+faces is a suffix check, so a suffix alone cannot pick between them.
+`CellpyCell` still builds its loaders with ``InstrumentFactory``.
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ from typing import Iterable
 
 from cellpy.exceptions import LoaderError
 from cellpy.readers.instruments.contract import InstrumentLoader
+from cellpy.readers.instruments.legacy_adapter import BUILTIN_LOADERS, builtin_loader
 
 logger = logging.getLogger(__name__)
 
@@ -108,6 +111,14 @@ def _discover() -> dict[str, type]:
             continue
 
         key = loader_cls.name
+        if key in BUILTIN_LOADERS:
+            logger.warning(
+                "instrument loader %r from entry point %r has the name of a "
+                "built-in loader; keeping the built-in",
+                key,
+                entry_point.name,
+            )
+            continue
         if key in found:
             logger.warning(
                 "instrument loader %r declared more than once; keeping %r",
@@ -140,6 +151,11 @@ def register(loader_cls: type) -> None:
     declare an entry point instead so they are found without a call.
     """
     _validate_capabilities(loader_cls, "direct registration")
+    if loader_cls.name in BUILTIN_LOADERS:
+        raise LoaderError(
+            f"{loader_cls!r}: {loader_cls.name!r} is the name of a built-in "
+            f"loader; choose another name."
+        )
     get_registry()  # ensure discovery has happened before we add to it
     assert _REGISTRY is not None
     _REGISTRY[loader_cls.name] = loader_cls
@@ -166,8 +182,12 @@ def find_loader(
 
     Routing order (architecture plan §5.3): an explicit ``instrument`` wins;
     otherwise candidates are narrowed by suffix and confirmed with the loader's
-    own cheap ``can_load()`` sniff.
+    own cheap ``can_load()`` sniff. A built-in loader is found by its exact
+    name only (see the module docstring).
     """
+    if instrument is not None and instrument in BUILTIN_LOADERS:
+        return builtin_loader(instrument)
+
     registry = get_registry()
 
     if instrument is not None:
