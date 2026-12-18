@@ -21,8 +21,10 @@ guide maps each removed surface to its replacement. What still warns (now with a
 | Batch package | `cellpy.utils.batch_tools.*` | `cellpy.batch` / `cellpy.collect` |
 | Config | `prms.Paths` / `prms.Reader` / … global-mutation shim | `cellpy.config` (or `cellpy.config.override(...)`) |
 
-`cellpy.utils.batch` and `cellpy.utils.collectors` remain as **permanent
-one-line re-export shims**, so the top-level import paths keep working.
+`cellpy.utils.batch` and `cellpy.utils.collectors` remain as thin re-export
+shims, so the top-level import paths keep working for now. Both are
+deprecated: `cellpy.utils.batch` is removed in 2.4, `cellpy.utils.collectors`
+(and `cellpy.utils.ica`) in 2.5.
 
 ## Column headers: `c.headers_*` → `c.schema.*`
 
@@ -115,7 +117,8 @@ fig = summary_plot(c, backend="plotly")      # or backend="matplotlib"
 
 The `cellpy.utils.batch_tools` "farm/barn" machinery is **removed**. The batch
 subsystem now lives in `cellpy.batch`, and the collectors in `cellpy.collect`.
-`cellpy.utils.batch` and `cellpy.utils.collectors` stay as thin re-exports.
+`cellpy.utils.batch` and `cellpy.utils.collectors` stay as thin re-exports
+(deprecated; removed in 2.4 and 2.5).
 
 ### Symbol map
 
