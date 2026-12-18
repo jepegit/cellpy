@@ -16,30 +16,56 @@ jobs:
       - name: Validate release tag vs branch
         env:
           TAG: ${{ github.event.release.tag_name }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
         run: |
           set -euo pipefail
-          # Post-v1.1 scheme (see .issueflows/04-designs-and-guides/cellpy-v2-branching.md):
-          # v2 develops on master; 1.x maintenance lives on the v1.x branch.
-          git fetch origin master v1.x
+          # Release lines: .issueflows/04-designs-and-guides/release-lines-and-backports.md
+          #   v1.*                      -> v1.x
+          #   v2.Y.Z{a,b,rc}N (pre)     -> master only
+          #   v2.Y.Z / v2.Y.Z.postN     -> master, or the v2.Y.x maintenance branch
+          git fetch --quiet origin '+refs/heads/master:refs/remotes/origin/master' \
+            '+refs/heads/v1.x:refs/remotes/origin/v1.x' \
+            '+refs/heads/v2.*.x:refs/remotes/origin/v2.*.x'
 
           on_branch() {
-            git merge-base --is-ancestor HEAD "origin/$1"
+            git rev-parse --verify --quiet "origin/$1" >/dev/null \
+              && git merge-base --is-ancestor HEAD "origin/$1"
           }
+
+          is_pre=false
+          if [[ "$TAG" =~ (a|b|rc)[0-9]+$ ]]; then
+            is_pre=true
+          fi
+          if [[ "$is_pre" == true && "$PRERELEASE" != "true" ]]; then
+            echo "::error::$TAG is a pre-release version; publish the GitHub release with --prerelease"
+            exit 1
+          fi
 
           if [[ "$TAG" =~ ^v1\. ]]; then
             on_branch v1.x || {
               echo "::error::1.x release $TAG must point to a commit on v1.x"
               exit 1
             }
-          elif [[ "$TAG" =~ ^v2\. ]]; then
-            on_branch master || {
-              echo "::error::v2 release $TAG (stable or pre) must point to a commit on master"
+          elif [[ "$TAG" =~ ^v2\.([0-9]+)\. ]]; then
+            line="v2.${BASH_REMATCH[1]}.x"
+            if on_branch master; then
+              echo "TAG_ON_MASTER=true" >> "$GITHUB_ENV"
+            elif [[ "$is_pre" == false ]] && on_branch "$line"; then
+              echo "$TAG is a maintenance release from $line"
+            else
+              echo "::error::$TAG must point to a commit on master (pre-releases: master only) or, for a final/post release, on $line"
               exit 1
-            }
+            fi
           else
-            echo "::error::Tag $TAG is not allowed. Use v1.* (v1.x branch) or v2.* (master)."
+            echo "::error::Tag $TAG is not allowed. Use v1.* (v1.x branch) or v2.* (master / v2.Y.x)."
             exit 1
           fi
+
+      - name: Forward-port check (every maintenance fix is on master)
+        # A tag on master must not ship while a fix from a v2.Y.x branch is
+        # missing there. No maintenance branch yet: the script does nothing.
+        if: env.TAG_ON_MASTER == 'true'
+        run: python3 dev/release_lines.py check --all-lines --main origin/master
 
   test:
     needs: validate

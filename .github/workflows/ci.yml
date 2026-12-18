@@ -1,4 +1,5 @@
-# Linux merge gates (Tiers 1 and 2): PRs and pushes to master only.
+# Linux merge gates (Tiers 1 and 2): PRs and pushes to master and to the 2.x
+# maintenance branches (v2.3.x, ...; see release-lines-and-backports.md).
 # ``essential`` is the fast signal; ``full`` runs the whole linux suite.
 # Both job display names are required status checks on master.
 #
@@ -8,9 +9,9 @@
 name: CI
 on:
   pull_request:
-    branches: [master]
+    branches: [master, "v2.*.x"]
   push:
-    branches: [master]
+    branches: [master, "v2.*.x"]
   workflow_dispatch:
 concurrency:
   group: ci-${{ github.ref }}
@@ -79,3 +80,19 @@ jobs:
         env:
           MPLBACKEND: Agg
         run: uv run pytest
+
+  forward-port:
+    # Report only (not a required check): on a PR to a maintenance branch,
+    # list commits that are not yet on master. The hard gate is in release.yml.
+    name: forward-port report
+    if: github.event_name == 'pull_request' && startsWith(github.base_ref, 'v2.')
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Fetch master
+        run: git fetch --quiet origin '+refs/heads/master:refs/remotes/origin/master'
+      - name: Commits missing on master
+        run: python3 dev/release_lines.py check --maintenance HEAD --main origin/master

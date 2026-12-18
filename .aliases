@@ -122,16 +122,22 @@ conda_shell() {
 #   release stable       # finalize current pre, or next patch if already final/post
 #   release v2.1.1.post4 # cut an explicit tag (must start with v)
 #
+# "Last tag" is the newest tag reachable from HEAD, so the plan follows the
+# branch you are on (master vs a v2.Y.x maintenance branch).
+# The first pre-release of a new minor on master needs an explicit tag
+# (e.g. `release v2.4.0b1`); after that `release` / `release rc` follow it.
+#
 # Prints last tag + planned tag, runs guards, then asks before
-# ``gh release create`` (`--target` = `master` for v2.*, `v1.x` for v1.*).
-# See `.issueflows/04-designs-and-guides/release-procedure.md`.
+# ``gh release create``. `--target` is the current branch: `master`, `v1.x`
+# (for v1.*), or `v2.Y.x` (final/post v2.Y.* only; pre-releases come from
+# master). See `.issueflows/04-designs-and-guides/release-lines-and-backports.md`.
 release() {
     local level="${1:-}"
 
     git fetch --tags --prune --quiet 2>/dev/null || true
 
     local last
-    last="$(git tag --sort=-v:refname | head -n1)"
+    last="$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2>/dev/null)"
     if [ -z "$last" ]; then
         echo "release: no tags found in this repo."; return 1
     fi
@@ -247,9 +253,31 @@ PY
 
     local branch target
     branch="$(git branch --show-current)"
+    local is_pre=false
+    case "$planned" in
+        *a[0-9]*|*b[0-9]*|*rc[0-9]*) is_pre=true ;;
+    esac
+
     case "$planned" in
         v1.*) target="v1.x" ;;
-        v2.*) target="master" ;;
+        v2.*)
+            local minor line
+            minor="$(echo "$planned" | cut -d. -f2)"
+            line="v2.${minor}.x"
+            if [ "$branch" = "$line" ] && [ "$is_pre" = false ]; then
+                target="$line"
+            else
+                target="master"
+                if [ "$branch" = "$line" ]; then
+                    echo "release: pre-releases come from master only; $line takes final/post tags."
+                    return 1
+                fi
+                if git rev-parse -q --verify "refs/remotes/origin/$line" >/dev/null 2>&1; then
+                    echo "release: 2.${minor} is maintained on $line; cut $planned from there."
+                    return 1
+                fi
+            fi
+            ;;
         *)
             echo "release: cannot infer --target from $planned (expected v1.* or v2.*)."
             return 1
@@ -263,9 +291,7 @@ PY
     fi
 
     local prerelease_flag=()
-    case "$planned" in
-        *a[0-9]*|*b[0-9]*|*rc[0-9]*) prerelease_flag=(--prerelease) ;;
-    esac
+    [ "$is_pre" = true ] && prerelease_flag=(--prerelease)
 
     echo "release: about to run:"
     echo "         gh release create $planned --target $target ${prerelease_flag[*]} --generate-notes"
