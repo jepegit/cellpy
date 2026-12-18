@@ -146,6 +146,16 @@ class ContractLoaderBinding:
     def instrument_name(self) -> str:
         return self.loader_cls.name
 
+    @property
+    def raw_ext(self) -> str:
+        """The first supported suffix without the dot (legacy ``raw_ext``)."""
+        suffixes = getattr(self.loader_cls, "supported_suffixes", ()) or ()
+        return suffixes[0].lstrip(".") if suffixes else None
+
+    def get_params(self, parameter: str) -> Any:
+        """Legacy ``InstrumentFactory.query`` lookup (``instrument_name``, ``raw_ext``, ...)."""
+        return getattr(self, parameter)
+
     def get_raw_limits(self) -> dict[str, float]:
         return dict(getattr(self.loader_cls, "raw_limits", None) or DEFAULT_RAW_LIMITS)
 

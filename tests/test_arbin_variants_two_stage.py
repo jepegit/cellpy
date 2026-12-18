@@ -43,6 +43,8 @@ _VARIANTS = {
 def _declarations(module):
     """declarations() without a backend: the mapping needs no parsed data, only
     the loader's static renaming dict, so we set the parsed flag directly."""
+    if hasattr(module, "LOADER"):  # ported (Stage 6 P2): static declarations
+        return module.LOADER().declarations()
     loader = module.DataLoader()
     loader._parsed = True
     return loader.declarations()
@@ -79,7 +81,10 @@ def test_datetime_kind_matches_the_vendor_form(name):
 @pytest.mark.essential
 @pytest.mark.parametrize("name", sorted(_VARIANTS))
 def test_declarations_before_parse_raises(name):
-    loader = _VARIANTS[name][0].DataLoader()
+    module = _VARIANTS[name][0]
+    if hasattr(module, "LOADER"):
+        pytest.skip("ported loader: declarations need no parse")
+    loader = module.DataLoader()
     with pytest.raises(LoaderError, match="before parse"):
         loader.declarations()
 

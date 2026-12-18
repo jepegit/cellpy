@@ -1,18 +1,20 @@
-"""arbin MS SQL Server csv data"""
-import cellpy.config as config
+"""Arbin MS SQL Server xlsx exports.
 
+Ported to the loader contract (Stage 6, P2, #1367): `ArbinSqlXlsxLoader` is a
+plain `InstrumentLoader` (``LOADER`` below), with no cellpy 1 base class.
+Data come from the sheets whose name contains ``Channel`` (several are
+concatenated). Internal resistance is filled forward and then backward, as
+the legacy loader did.
+"""
 import logging
 import pathlib
-import sys
-import warnings
+from pathlib import Path
 
 import pandas as pd
-from dateutil.parser import parse
 
+import cellpy.config as config
 from cellpy.exceptions import WrongFileVersion
-from cellpy.parameters.internal_settings import HeaderDict, get_headers_normal
-from cellpy.readers.data_structures import Data, FileID
-from cellpy.readers.instruments.base import BaseLoader
+from cellpy.parameters.internal_settings import get_headers_normal
 
 logger = logging.getLogger(__name__)
 
@@ -92,212 +94,108 @@ not_implemented_in_cellpy_yet_renaming_dict = {
 }
 
 
-class DataLoader(BaseLoader):
-    """Class for loading arbin-data from MS SQL server."""
+RAW_UNITS = {"current": "A", "charge": "Ah", "mass": "g", "voltage": "V"}
 
-    instrument_name = "arbin_sql_xlsx"
-    raw_ext = "xlsx"
+RAW_LIMITS = {
+    "current_hard": 0.000_000_000_000_1,
+    "current_soft": 0.000_01,
+    "stable_current_hard": 2.0,
+    "stable_current_soft": 4.0,
+    "stable_voltage_hard": 2.0,
+    "stable_voltage_soft": 4.0,
+    "stable_charge_hard": 0.001,
+    "stable_charge_soft": 5.0,
+    "ir_change": 0.00001,
+}
 
-    def __init__(self, *args, **kwargs):
-        """initiates the ArbinSQLLoader class"""
-        self.arbin_headers_normal = (
-            self.get_headers_normal()
-        )  # the column headers defined by Arbin
-        self.cellpy_headers_normal = (
-            get_headers_normal()
-        )  # the column headers defined by cellpy
+_DATE_TIME = normal_headers_renaming_dict["datetime_txt"]
+_IR = normal_headers_renaming_dict["internal_resistance_txt"]
 
-    @staticmethod
-    def get_headers_normal():
-        """Defines the so-called normal column headings for Arbin SQL Server csv"""
-        # covered by cellpy at the moment
-        return get_headers_normal()
 
-    @staticmethod
-    def get_headers_aux(df):
-        """Defines the so-called auxiliary table column headings for Arbin SQL Server csv"""
-        headers = HeaderDict()
-        for col in df.columns:
-            if col.startswith("Aux_"):
-                ncol = col.replace("/", "_")
-                ncol = "".join(ncol.split("(")[0])
-                headers[col] = ncol.lower()
+def read_xlsx(path) -> pd.DataFrame:
+    """The ``Channel`` sheets of the export, concatenated, ``Date_Time`` parsed."""
+    file_name = pathlib.Path(path)
+    xlsx_file = pd.ExcelFile(file_name)
+    sheet_names = [sheet for sheet in xlsx_file.sheet_names if SHEET_NAME_KEYWORD.upper() in sheet.upper()]
+    if not sheet_names:
+        raise WrongFileVersion(f"Could not locate the correct sheet (should contain {SHEET_NAME_KEYWORD})")
+    if len(sheet_names) > 1:
+        logger.warning(f"Found several matching sheet-names: {sheet_names} - will perform a simple merge")
+    raw_frames = pd.read_excel(file_name, engine="openpyxl", sheet_name=sheet_names, parse_dates=[_DATE_TIME])
+    return pd.concat(raw_frames).reset_index(drop=True)
 
-        return headers
 
-    @staticmethod
-    def get_raw_units():
-        raw_units = dict()
-        raw_units["current"] = "A"
-        raw_units["charge"] = "Ah"
-        raw_units["mass"] = "g"
-        raw_units["voltage"] = "V"
-        return raw_units
+def _declarations():
+    """``datetime_kind="datetime"`` (pandas parsed it); IR filled forward then backward."""
+    from cellpy.readers.instruments.config_declarations import declarations_from_renaming
+    from cellpy.readers.instruments.hooks import backward_fill, forward_fill
 
-    @staticmethod
-    def get_raw_limits():
-        """returns a dictionary with resolution limits"""
-        raw_limits = dict()
-        raw_limits["current_hard"] = 0.000_000_000_000_1
-        raw_limits["current_soft"] = 0.000_01
-        raw_limits["stable_current_hard"] = 2.0
-        raw_limits["stable_current_soft"] = 4.0
-        raw_limits["stable_voltage_hard"] = 2.0
-        raw_limits["stable_voltage_soft"] = 4.0
-        raw_limits["stable_charge_hard"] = 0.001
-        raw_limits["stable_charge_soft"] = 5.0
-        raw_limits["ir_change"] = 0.00001
-        return raw_limits
+    return declarations_from_renaming(
+        RAW_UNITS,
+        normal_headers_renaming_dict,
+        "datetime",
+        True,
+        "arbin_sql_xlsx",
+        post_hooks=(forward_fill(columns=(_IR,)), backward_fill(columns=(_IR,))),
+    )
+
+
+class ArbinSqlXlsxLoader:
+    """Loader for Arbin MS SQL Server xlsx exports."""
+
+    name = "arbin_sql_xlsx"
+    instrument = "arbin"
+    supported_suffixes = (".xlsx",)
+    #: Framework-facing extras (not part of the contract).
+    raw_units = RAW_UNITS
+    raw_limits = RAW_LIMITS
+
+    def __init__(self, *, keep_passthrough: bool = False) -> None:
+        """
+        Args:
+            keep_passthrough: keep columns ``harmonize`` passes through
+                without a native name (``date_time``, ``power``, ...).
+                ``False`` gives native columns only; ``from_raw`` passes ``True``.
+        """
+        self.keep_passthrough = keep_passthrough
+
+    def can_load(self, source: Path) -> bool:
+        return Path(source).suffix.lower() in self.supported_suffixes
 
     def parse(self, source, **kwargs):
-        """Vendor stage: read the xlsx export into an Arbin-named frame.
-
-        Taps the same ``_parse_xlsx_data`` read as `loader`, stopping
-        before the rename. ``_parse_xlsx_data`` passes ``parse_dates=[Date_Time]``
-        to pandas, so the vendor ``Date_Time`` is already a real datetime — hence
-        ``declarations`` sets ``datetime_kind="datetime"``. No in-repo xlsx
-        fixture exists, so the port is exercised at the declaration level.
-        """
+        """Vendor stage: the ``Channel`` sheets with Arbin names (polars)."""
         import polars as pl
-        from pathlib import Path
 
-        self.name = source if isinstance(source, Path) else Path(source)
-        self.copy_to_temporary()
-        data_df = self._parse_xlsx_data()
-        self._parsed = True
-        return pl.from_pandas(data_df.reset_index(drop=True))
+        return pl.from_pandas(read_xlsx(source))
 
     def declarations(self):
-        """Declarations for the Arbin SQL Server xlsx export.
+        """Column map, units and the IR fill hooks."""
+        return _declarations()
 
-        ``datetime_kind="datetime"``: ``_parse_xlsx_data`` already parsed
-        ``Date_Time`` into a datetime, so ``harmonize()`` passes it through.
-        """
-        from cellpy.readers.instruments.config_declarations import (
-            declarations_from_renaming,
+    def load(self, source, *, instrument_config=None, **kwargs):
+        """One `LoaderResult` for the test in ``source``."""
+        import polars as pl
+        from cellpycore.metadata.models import TestMeta
+
+        from cellpy.exceptions import LoaderError
+        from cellpy.readers.instruments.porting import harmonized_result
+
+        try:
+            data_df = read_xlsx(source)
+        except Exception as exc:  # noqa: BLE001 - the contract wraps vendor failures
+            raise LoaderError(f"{self.name}: could not read {source}: {exc}") from exc
+        start = None
+        if len(data_df) and _DATE_TIME in data_df.columns:
+            start = pd.Timestamp(data_df[_DATE_TIME].iat[0]).isoformat()
+        result = harmonized_result(
+            self.name,
+            source,
+            pl.from_pandas(data_df),
+            _declarations(),
+            test_meta=TestMeta(start_datetime=start),
+            keep_passthrough=self.keep_passthrough,
         )
+        return (result,)
 
-        return declarations_from_renaming(
-            self.get_raw_units(),
-            normal_headers_renaming_dict,
-            "datetime",
-            getattr(self, "_parsed", False),
-            "arbin_sql_xlsx",
-        )
 
-    # TODO: rename this (for all instruments) to e.g. load
-    # TODO: implement more options (bad_cycles, ...)
-    def loader(self, name, **kwargs):
-        """returns a Data object with loaded data.
-
-        Loads data from arbin SQL server db.
-
-        Args:
-            name (str): name of the file
-
-        Returns:
-            data object
-        """
-        # self.name = name
-        # self.copy_to_temporary()
-        data_df = self._parse_xlsx_data()
-        data = Data()
-
-        # metadata is unfortunately not available for csv dumps
-        data.loaded_from = self.name
-        data.channel_index = None
-        data.test_ID = None
-        data.test_name = self.name.name  # should fix this
-        data.creator = None
-        data.schedule_file_name = None
-        data.start_datetime = None
-
-        # Generating a FileID project:
-        self.generate_fid()
-        data.raw_data_files.append(self.fid)
-
-        data.raw = data_df
-        data.raw_data_files_length.append(len(data_df))
-        data.summary = (
-            pd.DataFrame()
-        )  # creating an empty frame - loading summary is not implemented yet
-        data = self._post_process(data)
-        data = self.identify_last_data_point(data)
-        return data
-
-    def _post_process(self, data):
-        set_index = True
-        rename_headers = True
-        forward_fill_ir = True
-        backward_fill_ir = True
-
-        if rename_headers:
-            columns = {}
-            for key in self.arbin_headers_normal:
-                old_header = normal_headers_renaming_dict[key]
-                new_header = self.cellpy_headers_normal[key]
-                columns[old_header] = new_header
-
-            data.raw.rename(index=str, columns=columns, inplace=True)
-            new_aux_headers = self.get_headers_aux(data.raw)
-            data.raw.rename(index=str, columns=new_aux_headers, inplace=True)
-
-            data.raw.rename(
-                index=str,
-                columns=not_implemented_in_cellpy_yet_renaming_dict,
-                inplace=True,
-            )
-
-        if set_index:
-            hdr_data_point = self.cellpy_headers_normal.data_point_txt
-            if data.raw.index.name != hdr_data_point:
-                data.raw = data.raw.set_index(
-                    hdr_data_point, drop=False
-                )  # TODO: check if this is standard
-
-        if forward_fill_ir:
-            logger.debug("forward filling ir")
-            hdr_ir = self.cellpy_headers_normal.internal_resistance_txt
-            data.raw[hdr_ir] = data.raw[hdr_ir].ffill()
-
-        if backward_fill_ir:
-            logger.debug("forward filling ir")
-            hdr_ir = self.cellpy_headers_normal.internal_resistance_txt
-            data.raw[hdr_ir] = data.raw[hdr_ir].bfill()
-
-        hdr_date_time = self.arbin_headers_normal.datetime_txt
-        # TODO: convert to datetime:
-        start = data.raw[hdr_date_time].iat[0]
-        data.start_datetime = start
-
-        return data
-
-    def _parse_xlsx_data(self):
-        file_name = self.temp_file_path
-        date_time_col = normal_headers_renaming_dict["datetime_txt"]
-        file_name = pathlib.Path(file_name)
-        xlsx_file = pd.ExcelFile(file_name)
-        sheet_names = [
-            sheet
-            for sheet in xlsx_file.sheet_names
-            if SHEET_NAME_KEYWORD.upper() in sheet.upper()
-        ]
-
-        if not sheet_names:
-            raise WrongFileVersion(
-                f"Could not locate the correct sheet (should contain {SHEET_NAME_KEYWORD})"
-            )
-
-        if len(sheet_names) > 1:
-            logger.critical(
-                f"Found several matching sheet-names: {sheet_names} - will perform a simple merge"
-            )
-
-        raw_frames = pd.read_excel(
-            file_name,
-            engine="openpyxl",
-            sheet_name=sheet_names,
-            parse_dates=[date_time_col],
-        )
-        raw_frame = pd.concat(raw_frames)
-        return raw_frame
+LOADER = ArbinSqlXlsxLoader
