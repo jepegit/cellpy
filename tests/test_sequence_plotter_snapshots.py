@@ -175,7 +175,9 @@ def _mpl_summary(fig):
     fig_legends = [[t.get_text() for t in leg.get_texts()] for leg in fig.legends]
     return {
         "kind": "matplotlib",
-        "size_inches": _norm([round(float(v), 3) for v in fig.get_size_inches()]),
+        # Width is left out: seaborn widens the figure to fit an outside
+        # legend, which depends on the fonts installed on the machine.
+        "height_inches": round(float(fig.get_size_inches()[1]), 3),
         "n_axes": len(fig.axes),
         "axes": axes,
         "fig_legends": fig_legends,

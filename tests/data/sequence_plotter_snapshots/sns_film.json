@@ -1,1 +1,1 @@
-{"error": null, "figure": {"axes": [{"legend": null, "lines": [], "n_collections": 2, "n_lines": 0, "title": "", "xlabel": "Capacity", "ylabel": "Voltage"}], "fig_legends": [["1", "2"]], "kind": "matplotlib", "n_axes": 1, "size_inches": [13.01, 4.0]}, "stdout": "", "warnings": []}
+{"error": null, "figure": {"axes": [{"legend": null, "lines": [], "n_collections": 2, "n_lines": 0, "title": "", "xlabel": "Capacity", "ylabel": "Voltage"}], "fig_legends": [["1", "2"]], "kind": "matplotlib", "height_inches": 4.0, "n_axes": 1}, "stdout": "", "warnings": []}
