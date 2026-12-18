@@ -8,7 +8,8 @@ those; `cellpy.utils.batch` is deprecated and removed in 2.4,
 
 ## Plotting
 
-::: cellpy.utils.plotutils
+The plotting functions moved to [`cellpy.plotting`](plotting.md) (#1331);
+`cellpy.utils.plotutils` re-exports them so existing imports keep working.
 
 ## Analysis
 

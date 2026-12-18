@@ -7,11 +7,14 @@ post-processing, and the plotly templates all live here in **one** copy —
 `cellpy.plotting.batch_summary_plot` (#658); the old
 `cellpy.utils.batch_tools.batch_plotters` module is gone.
 
-The drawing functions themselves (`summary_plot`, `raw_plot`,
-`cycle_info_plot`, `cycles_plot`, `ica_plot`, `dva_plot`) still live in
-[Utils](utils.md#plotting) and move here in a later phase of the redesign.
+The one-cell drawing functions (`summary_plot`, `raw_plot`,
+`cycle_info_plot`, `cycles_plot`, `ica_plot`, `dva_plot`) live in
+`cellpy.plotting.cell` (below) and are importable from `cellpy.plotting`;
+`cellpy.utils.plotutils` re-exports them.
 `ica_plot` / `dva_plot` consume the long frames from
 [`cellpy.ica`](ica.md).
+
+::: cellpy.plotting.cell
 
 ::: cellpy.plotting.figures
 

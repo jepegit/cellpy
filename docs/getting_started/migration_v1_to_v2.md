@@ -156,7 +156,7 @@ rewrites its raw.
 ## Plotting
 
 - **`cellpy.utils.easyplot` was removed in 2.0** (#544). Use
-  `cellpy.utils.plotutils` and `cellpy.collect` (`cellpy.utils.collectors` is a
+  `cellpy.plotting` and `cellpy.collect` (`cellpy.utils.collectors` is a
   deprecated re-export shim, removed in 2.5; its old `Batch*Collector` classes
   were removed in 2.1).
 - Prefer native x names (`x="cycle_num"`). Legacy `x="cycle_index"` is accepted

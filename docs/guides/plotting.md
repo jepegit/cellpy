@@ -42,8 +42,8 @@ c = example_data.raw_file()
 | `raw_plot` | what did the tester actually record? | voltage / current vs time |
 | `cycle_info_plot` | what happened inside one cycle? | raw traces annotated with step types |
 
-These functions are defined in `cellpy.utils.plotutils`; importing them from
-there still works.
+These functions are defined in `cellpy.plotting.cell`; importing them from
+`cellpy.utils.plotutils` still works.
 
 ### Careful: two of them return a figure, two of them show it
 

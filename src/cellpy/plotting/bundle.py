@@ -115,7 +115,7 @@ def _prepare_summary(cell: Any, kwargs: dict[str, Any]) -> tuple[pd.DataFrame, F
     from cellpy.plotting.context import from_source
     from cellpy.plotting.prepare.summary import prepare as prepare_summary
     from cellpy.plotting.registry import get as get_family
-    from cellpy.utils.plotutils import (
+    from cellpy.plotting.cell import (
         SummaryPlotConfig,
         SummaryPlotInfo,
         _resolve_summary_column,

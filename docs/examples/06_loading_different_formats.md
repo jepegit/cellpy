@@ -19,7 +19,8 @@ This notebook shows some examples for loading file formats from different batter
 from rich import print
 
 import cellpy
-from cellpy.utils import example_data, plotutils
+from cellpy import plotting
+from cellpy.utils import example_data
 ```
 
 ## Overview
@@ -133,7 +134,7 @@ You can load the file using the `.get` method as usual. However, you will have t
 
 ```python
 c = cellpy.get(p, instrument="pec_csv", cycle_mode="full_cell")
-plotutils.raw_plot(c, width=1200, height=400)
+plotting.raw_plot(c, width=1200, height=400)
 ```
 
 
@@ -148,7 +149,7 @@ Once you have loaded the files, you can use all the common functionalities of `c
 
 
 ```python
-plotutils.summary_plot(c, y="capacities", width=1200, height=400)
+plotting.summary_plot(c, y="capacities", width=1200, height=400)
 ```
 
 
@@ -302,7 +303,7 @@ After loading the file, you are ready to use all common `cellpy` functionalities
 
 ```python
 print(f"Available cycles in the file: {c.get_cycle_numbers()}")
-plotutils.raw_plot(c, width=1200, height=400)
+plotting.raw_plot(c, width=1200, height=400)
 ```
 
     Available cycles in the file: [ 1  2  3  4  5  6  7  8  9 10 11 12 13 14 15]
@@ -316,7 +317,7 @@ plotutils.raw_plot(c, width=1200, height=400)
 
 
 ```python
-plotutils.summary_plot(c, y="capacities", width=1200, height=400, y_range=[0, 1000])
+plotting.summary_plot(c, y="capacities", width=1200, height=400, y_range=[0, 1000])
 ```
 
 
@@ -450,7 +451,7 @@ Notice that this loader (with the default model) uses the auto-formatting method
 
 
 ```python
-plotutils.raw_plot(c, width=1200, height=400)
+plotting.raw_plot(c, width=1200, height=400)
 ```
 
 
@@ -461,7 +462,7 @@ plotutils.raw_plot(c, width=1200, height=400)
 
 
 ```python
-plotutils.summary_plot(
+plotting.summary_plot(
     c, y="capacities_gravimetric", width=1200, height=400, y_range=[0, 4000]
 )
 ```

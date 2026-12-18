@@ -3,9 +3,10 @@
 How to add a new plot (or plot family) to cellpy's shared plotting stack.
 
 User-facing drawing helpers (`summary_plot`, `cycles_plot`, `raw_plot`,
-`cycle_info_plot`, `ica_plot`, `dva_plot`) still live in
-`cellpy.utils.plotutils`. The machinery they call lives in
-`cellpy.plotting`. Do **not** add new layout logic in `plotutils` or revive
+`cycle_info_plot`, `ica_plot`, `dva_plot`) live in
+`cellpy.plotting.cell` (re-exported from `cellpy.plotting`). The machinery they
+call lives in the rest of `cellpy.plotting`. `cellpy.utils.plotutils` only
+re-exports them. Do **not** add new layout logic in `plotting.cell` or revive
 the old `plotutils` / `collectors` forks — extend the prepare → spec → render
 path instead.
 
@@ -53,6 +54,7 @@ render contract, different prepare/entry points.
 
 ```
 cellpy/plotting/
+├── cell.py              # one-cell public wrappers (summary_plot, raw_plot, ...)
 ├── registry.py          # PlotFamily + _register_family
 ├── spec.py              # FigureSpec / PanelSpec / AxisSpec
 ├── context.py           # CellContext / FrameContext
@@ -70,7 +72,7 @@ cellpy/plotting/
 └── batch_summary.py
 ```
 
-Public entry points in `cellpy.utils.plotutils` should stay thin: parse args,
+Public entry points in `cellpy.plotting.cell` should stay thin: parse args,
 build a small config object, then run context → registry → prepare → render.
 
 ## Choose the right extension point
@@ -83,7 +85,7 @@ Pick the smallest change that fits:
 2. **New public plot function** (like `cycles_plot`) — new family with
    `extras["entry_point"]` / `extras["kind"]`, a prepare module that sets
    `spec.extras["kind"]`, backend branches for that kind, and a thin
-   `plotutils` wrapper.
+   `plotting.cell` wrapper.
 3. **Collected / batch** — extend `collected_plot` or `batch_summary_plot`
    rather than inventing a third layout path.
 
@@ -158,8 +160,8 @@ Then:
 2. **Backends** — teach both `PlotlyBackend` and `MatplotlibBackend` to
    handle that `kind` (see the existing `cycles` / `raw` / `cycle_info` /
    `ica` / `dva` branches). Keep layout decisions in the backends (or in
-   prepare-produced `FigureSpec` / `extras`), not in `plotutils`.
-3. **Public wrapper** — add or extend a function in `cellpy.utils.plotutils`
+   prepare-produced `FigureSpec` / `extras`), not in `plotting.cell`.
+3. **Public wrapper** — add or extend a function in `cellpy.plotting.cell`
    that mirrors the `summary_plot` orchestration above.
 4. **Registry filter** — keep non-summary families out of the summary menu by
    setting `extras["entry_point"]` to the owning public function name.
@@ -211,7 +213,7 @@ one-off snapshot tests when the change is “another family on the same path”.
 - [ ] Registered `PlotFamily` (header-bound columns; correct `extras`)
 - [ ] Prepare returns `(frame, FigureSpec)` and sets `spec.extras["kind"]` when needed
 - [ ] Both backends handle the path (or clearly share the summary branch)
-- [ ] Public `plotutils` (or collected/batch) wrapper stays orchestration-only
+- [ ] Public `plotting.cell` (or collected/batch) wrapper stays orchestration-only
 - [ ] Registry/oracle expectations updated for new built-in summary names
 - [ ] Tests cover registry + prepare/render smoke for the new path
 - [ ] User docs / API notes updated if the public surface changed

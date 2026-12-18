@@ -1,6 +1,10 @@
 # -*- coding: utf-8 -*-
 """
-Utilities for helping to plot cellpy-data.
+One-cell plotting functions (``summary_plot``, ``raw_plot``, ``cycle_info_plot``,
+``cycles_plot``, ``ica_plot``, ``dva_plot``) and their helpers.
+
+Moved here from ``cellpy.utils.plotutils`` (#1331), which still re-exports
+everything for backwards compatibility.
 """
 
 import collections
@@ -1038,7 +1042,7 @@ def summary_plot(
     Examples:
         Default plot (capacity and Coulombic efficiency vs cycle number)::
 
-            >>> from cellpy.utils.plotutils import summary_plot
+            >>> from cellpy.plotting import summary_plot
             >>> fig = summary_plot(c)
             >>> fig.show()
 

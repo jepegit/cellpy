@@ -22,7 +22,7 @@ import pandas as pd
 import plotly.graph_objects as go
 
 import cellpy
-from cellpy.utils import plotutils
+from cellpy import plotting
 
 ```
 
@@ -54,7 +54,7 @@ Produce an overview plot to identify cycle numbers for the GITT experiment (for 
 
 ```python
 cycles = [n for n in c.get_cycle_numbers() if 2 <= n <= 6]
-plotutils.cycle_info_plot(c, cycle=cycles)
+plotting.cycle_info_plot(c, cycle=cycles)
 
 ```
 

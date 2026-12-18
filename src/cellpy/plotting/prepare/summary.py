@@ -282,7 +282,7 @@ def prepare(
     ctx = from_source(source)
     c = ctx.cell
     if plot_info is None:
-        from cellpy.utils.plotutils import SummaryPlotInfo
+        from cellpy.plotting.cell import SummaryPlotInfo
 
         plot_info = SummaryPlotInfo(c)
 
@@ -472,8 +472,8 @@ class SummaryPlotDataPreparer:
 
         column_set = y_cols[cap_type]
 
-        # Use partition_summary_cv_steps function (lives in plotutils for now)
-        from cellpy.utils.plotutils import partition_summary_cv_steps
+        # Use partition_summary_cv_steps function (lives in plotting.cell)
+        from cellpy.plotting.cell import partition_summary_cv_steps
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")

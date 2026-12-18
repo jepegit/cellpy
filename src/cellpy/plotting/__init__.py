@@ -8,6 +8,7 @@ live; the plan is `architecture-plan/cellpy2-plotting-redesign-plan.md`.
 
 | module | owns |
 |---|---|
+| [`cell`][cellpy.plotting.cell] | one-cell figures (``summary_plot``, ``raw_plot``, ...) |
 | [`figures`][cellpy.plotting.figures] | loading and saving figures |
 | [`labels`][cellpy.plotting.labels] | legend and marker post-processing |
 | [`theme`][cellpy.plotting.theme] | plotly templates and colour/marker cycles |
@@ -25,9 +26,12 @@ The old locations re-export from here, so nothing that imported them breaks.
 
 The one-cell figure functions (``summary_plot``, ``raw_plot``,
 ``cycle_info_plot``, ``cycles_plot``, ``ica_plot``, ``dva_plot``) are defined in
-``cellpy.utils.plotutils`` and are also reachable here, so
-``from cellpy.plotting import summary_plot`` works. They load lazily: plotutils
-imports this package, so importing it at module level would be circular.
+[`cell`][cellpy.plotting.cell] and are also reachable here, so
+``from cellpy.plotting import summary_plot`` works. They load lazily, so that
+``import cellpy.plotting`` does not pull in ``cellpy.utils.helpers`` (the
+reader and batch machinery) or run ``cell``'s import-time
+``logging.captureWarnings(True)``.
+``cellpy.utils.plotutils`` is now a thin re-export of ``cell``.
 """
 
 from __future__ import annotations
@@ -114,20 +118,20 @@ __all__ = [
     "write_image",
 ]
 
-_PLOTUTILS_FUNCTIONS = frozenset(
+_CELL_FUNCTIONS = frozenset(
     {"summary_plot", "raw_plot", "cycle_info_plot", "cycles_plot", "ica_plot", "dva_plot"}
 )
 
 
 def __getattr__(name: str):
-    if name in _PLOTUTILS_FUNCTIONS:
-        from cellpy.utils import plotutils
+    if name in _CELL_FUNCTIONS:
+        from cellpy.plotting import cell
 
-        value = getattr(plotutils, name)
+        value = getattr(cell, name)
         globals()[name] = value
         return value
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def __dir__() -> list[str]:
-    return sorted(set(globals()) | _PLOTUTILS_FUNCTIONS)
+    return sorted(set(globals()) | _CELL_FUNCTIONS)

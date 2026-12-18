@@ -19,7 +19,8 @@
 from rich import print
 
 import cellpy
-from cellpy.utils import example_data, plotutils
+from cellpy import plotting
+from cellpy.utils import example_data
 
 ```
 
@@ -322,7 +323,7 @@ c.data.steps.head(2)
 
 ## Simple plotting
 
-The `plotutils` module contains several convenient plot functions:
+The `cellpy.plotting` module contains several convenient plot functions:
 
 ### Raw plots
 
@@ -331,7 +332,7 @@ The `raw_plot` gives an overview of your datacollection, plotting voltage vs tim
 
 
 ```python
-plotutils.raw_plot(c, title="Voltage vs time")
+plotting.raw_plot(c, title="Voltage vs time")
 ```
 
 
@@ -347,7 +348,7 @@ The `cycle_info_plot` function plots the raw data together with step and cycle i
 
 
 ```python
-plotutils.cycle_info_plot(c, title="Cycle info plot:")
+plotting.cycle_info_plot(c, title="Cycle info plot:")
 ```
 
 
@@ -362,7 +363,7 @@ These plot functions offer some flexibility. You can, e.g. select specific cycle
 
 ```python
 cycles = list(c.get_cycle_numbers())[:3]
-plotutils.cycle_info_plot(c, cycle=cycles, title="Cycle info plot:", t_unit="days")
+plotting.cycle_info_plot(c, cycle=cycles, title="Cycle info plot:", t_unit="days")
 
 ```
 
@@ -421,7 +422,7 @@ Here is one example:
 
 
 ```python
-plotutils.summary_plot(
+plotting.summary_plot(
     c,
     y="capacities_gravimetric_coulombic_efficiency",
     title="<b>Gravimetric Capacities and Coulombic Efficiency</b>",
@@ -440,7 +441,7 @@ The `summary_plot` function also have some pre-defined sets of variables for plo
 
 
 ```python
-plotutils.summary_plot(
+plotting.summary_plot(
     c, y="capacities_gravimetric", title="<b>Gravimetric Capacities</b>"
 )
 ```
@@ -453,7 +454,7 @@ plotutils.summary_plot(
 
 
 ```python
-plotutils.summary_plot(c, y="voltages", title="<b>End Voltages</b>")
+plotting.summary_plot(c, y="voltages", title="<b>End Voltages</b>")
 ```
 
 
