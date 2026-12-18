@@ -81,7 +81,7 @@ dva_frame = ica.dvdq(c, cycles=2, direction="charge")   # dV/dQ
 ## Plot
 
 ```python
-from cellpy.utils.plotutils import summary_plot, cycles_plot
+from cellpy.plotting import summary_plot, cycles_plot
 
 fig = summary_plot(c, y="capacities_gravimetric_coulombic_efficiency")
 fig.show()                        # summary_plot returns the figure…

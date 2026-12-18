@@ -108,7 +108,7 @@ CellpyLimits(current_hard=1e-13, current_soft=1e-05,
 The quickest check is visual — raw traces with the step labels drawn on:
 
 ```python
-from cellpy.utils.plotutils import cycle_info_plot
+from cellpy.plotting import cycle_info_plot
 
 cycle_info_plot(c, cycle=3)
 ```

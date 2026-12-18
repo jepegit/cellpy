@@ -545,7 +545,7 @@ objects. Do not use the removed 1.x helpers (`Converter`, `dqdv_cycle`,
 
 ```python
 from cellpy import ica
-from cellpy.utils.plotutils import ica_plot, dva_plot
+from cellpy.plotting import ica_plot, dva_plot
 
 frame = ica.dqdv(c, cycles=[1, 2])           # cycle, direction, voltage, capacity, dqdv
 dva = ica.dvdq(c, cycles=1, direction="charge")  # cycle, direction, capacity, voltage, dvdq

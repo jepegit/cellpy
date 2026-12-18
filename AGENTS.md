@@ -261,7 +261,7 @@ Quick facts:
 - Example data: `from cellpy.utils import example_data` → `example_data.raw_file()`.
 - ICA/DVA: `from cellpy import ica` then `ica.dqdv(c)` / `ica.dvdq(c)`.
   Recipe: `opts = ica.IcaOptions(...)` then `options=opts` (or one-off kwargs).
-  Plot: `from cellpy.utils.plotutils import ica_plot, dva_plot`.
+  Plot: `from cellpy.plotting import ica_plot, dva_plot`.
   Multi-cell: `collect_ica(batch, options=opts, cycles=...)` — same recipe.
   A cell with no cycle curve is skipped: `UserWarning` names it, and
   `meta.cells_included` / `meta.cells_skipped` record who stayed and who

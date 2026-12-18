@@ -94,3 +94,14 @@ def test_modules_log_under_the_cellpy_logger(caplog):
     with caplog.at_level(logging.DEBUG, logger="cellpy"):
         cellreader._module_logger.debug("hello from cellreader")
     assert any(r.name == "cellpy.readers.cellreader" for r in caplog.records)
+
+
+def test_figure_functions_are_reachable_from_cellpy_plotting():
+    import cellpy.plotting as plotting
+    from cellpy.utils import plotutils
+
+    for name in ("summary_plot", "raw_plot", "cycle_info_plot", "cycles_plot", "ica_plot", "dva_plot"):
+        assert getattr(plotting, name) is getattr(plotutils, name)
+        assert name in plotting.__all__
+    assert "_register_family" not in plotting.__all__
+    from cellpy.plotting import summary_plot  # noqa: F401

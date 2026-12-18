@@ -73,7 +73,7 @@ wide = ica.to_wide(ica_frame)
 ## Plot
 
 ```python
-from cellpy.utils.plotutils import ica_plot, dva_plot
+from cellpy.plotting import ica_plot, dva_plot
 
 fig = ica_plot(c, cycles=[2, 3], voltage_resolution=0.005)
 fig = ica_plot(c, cycles=[2, 3], options=opts)  # same IcaOptions as dqdv
