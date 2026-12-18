@@ -371,11 +371,11 @@ class MultiCycleOcvFit:
         try:
             ocv_fitter.create_model()
         except AttributeError as e:
-            print(e)
+            logger.warning("Could not create the OCV model: %s", e)
             return
 
         for cycle in self.cycles:
-            print("Fitting cycle " + str(cycle))
+            logger.info("Fitting cycle %s", cycle)
             if cycle == 1 and direction == "down":
                 remove_first = True
             else:
@@ -393,7 +393,7 @@ class MultiCycleOcvFit:
                     warnings.warn(
                         f"Could not find zero current and voltage for cycle {cycle}"
                     )
-                    print(e)
+                    logger.debug("find_zero failed for cycle %s: %s", cycle, e)
                 else:
                     ocv_fitter.set_zero_voltage(end_voltage)
                     ocv_fitter.set_zero_current(end_current)
@@ -404,8 +404,7 @@ class MultiCycleOcvFit:
                     try:
                         ocv_fitter.run_fit()
                     except Exception as e:
-                        print(f"COULD NOT FIT CYCLE {cycle}")
-                        print(e)
+                        logger.warning("Could not fit cycle %s: %s", cycle, e)
                     else:
                         self.fit_cycles.append(cycle)
                         self.result.append(ocv_fitter.get_result())
@@ -851,9 +850,9 @@ class OcvFit(object):
         try:
             self.fit_model()
         except ValueError as e:
-            print(e)
+            logger.warning("Could not fit the OCV model: %s", e)
         except AttributeError as e:
-            print(e)
+            logger.warning("Could not fit the OCV model: %s", e)
 
     def get_result(self):
         return self.result
