@@ -1,5 +1,0 @@
-(instruments-pec)=
-
-# PEC
-
-TODO.

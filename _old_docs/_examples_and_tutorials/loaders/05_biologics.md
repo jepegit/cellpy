@@ -1,5 +1,0 @@
-(instruments-biologics)=
-
-# Biologics
-
-TODO.

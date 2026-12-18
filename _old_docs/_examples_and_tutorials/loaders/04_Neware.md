@@ -1,5 +1,0 @@
-(instruments-neware)=
-
-# Neware
-
-TODO.

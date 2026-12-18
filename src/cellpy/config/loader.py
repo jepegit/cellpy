@@ -270,6 +270,20 @@ def _reject_instrument_credentials_from_file(data: dict[str, Any], path: Path) -
     )
 
 
+_LEGACY_CONFIG_WARNED: set[Path] = set()
+
+
+def _warn_legacy_config_once(path: Path) -> None:
+    """Log one warning per process that a legacy ``.cellpy_prms_*.conf`` is in use."""
+    if path in _LEGACY_CONFIG_WARNED:
+        return
+    _LEGACY_CONFIG_WARNED.add(path)
+    logger.warning(
+        "Reading legacy config %s; convert it to cellpy.toml with `cellpy setup migrate`.",
+        path,
+    )
+
+
 def _drop_legacy_secrets(data: dict[str, Any], path: Path) -> None:
     """Strip credentials from a *legacy YAML* layer, in place, with a warning.
 
@@ -333,6 +347,7 @@ def load_config(
             merged = _deep_merge(merged, user_data)
             _record_layer(registry, SourceLayer.USER_FILE, user_data)
         elif active.kind == "legacy":
+            _warn_legacy_config_once(active.path)
             legacy_data = load_legacy_yaml_dict(active.path)
             # A legacy YAML may legitimately carry the old plain-text
             # SQL_PWD; drop it with a warning rather than refusing to load

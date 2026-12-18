@@ -89,18 +89,6 @@ The `cellpy` source code is structured as follows:
 │   ├── 🐍 filefinder.py
 │   └── 🐍 sql_dbreader.py
 └── 📂 utils
-    ├── 📂 batch_tools
-    │   ├── 🐍 __init__.py
-    │   ├── 🐍 batch_analyzers.py
-    │   ├── 🐍 batch_core.py
-    │   ├── 🐍 batch_experiments.py
-    │   ├── 🐍 batch_exporters.py
-    │   ├── 🐍 batch_helpers.py
-    │   ├── 🐍 batch_journals.py
-    │   ├── 🐍 batch_reporters.py
-    │   ├── 🐍 dumpers.py
-    │   ├── 🐍 engines.py
-    │   └── 🐍 sqlite_from_excel_db.py
     ├── 📂 data
     │   ├── 📂 raw
     │   │   └── 📄 20160805_test001_45_cc_01.res

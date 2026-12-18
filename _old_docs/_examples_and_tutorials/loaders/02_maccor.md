@@ -1,5 +1,0 @@
-(instruments-maccor)=
-
-# Maccor
-
-TODO.
