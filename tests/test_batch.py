@@ -907,12 +907,8 @@ BATCH_SNAPSHOT_PATH = (
 def _batch_figure_menu(populated_batch) -> dict:
     from tests.figure_spec_support import describe_figure
 
-    populated_batch.plot(backend="plotly", show=False, ir=True, rate=False)
-    return {
-        "figures": {
-            "batch_cycle_life[plotly]": describe_figure(populated_batch.plotter.figure),
-        }
-    }
+    figure = populated_batch.plot(backend="plotly", show=False, ir=True, rate=False)
+    return {"figures": {"batch_cycle_life[plotly]": describe_figure(figure)}}
 
 
 def write_batch_figure_specs(populated_batch=None) -> pathlib.Path:
@@ -928,11 +924,6 @@ def write_batch_figure_specs(populated_batch=None) -> pathlib.Path:
 
 
 @pytest.mark.essential
-@pytest.mark.xfail(
-    reason="batch v3 plot layout snapshot re-baselines with the collectors "
-    "redesign (Epic B, #708)",
-    strict=False,
-)
 def test_batch_figure_structure_matches_snapshot(populated_batch):
     """Batch.plot cycle-life layout is part of the plotting contract (#658)."""
     pytest.importorskip("plotly", reason="plotting extras (batch) not installed")
