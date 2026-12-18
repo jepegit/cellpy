@@ -13,14 +13,20 @@ trusted publishing (OIDC; no API token in CI).
 | Tag pattern | Branch | Notes |
 |-------------|--------|--------|
 | `v1.x.y` (and 1.x pre-releases) | `v1.x` | 1.x maintenance |
-| `v2.x.y` (and 2.x pre-releases) | `master` | v2 development |
+| `v2.Y.ZaN` / `bN` / `rcN` | `master` | pre-releases, published with `--prerelease` |
+| `v2.Y.Z` / `v2.Y.Z.postN` | `master` or `v2.Y.x` | `v2.Y.x` is the maintenance branch, created at `v2.Y.0` (from 2.3 on) |
+
+Fixes go to `master` first and are cherry-picked to the maintenance branch
+with `uv run python dev/release_lines.py backport <sha> --to v2.3.x`. Before
+any tag on `master`, the release workflow runs `dev/release_lines.py check` and
+fails if a maintenance fix is missing on `master`.
 
 Example (v2 pre-release from `master`):
 
 ```shell
 git switch master && git pull --ff-only
 git status   # must be clean — no untracked files either
-gh release create v2.0.0a2 --target master --generate-notes
+gh release create v2.4.0b1 --target master --generate-notes --prerelease
 ```
 
 Example (1.x from `v1.x`):

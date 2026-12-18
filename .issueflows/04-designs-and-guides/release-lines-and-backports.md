@@ -1,9 +1,11 @@
 # Release lines, pre-releases and backports (from 2.3 on)
 
-**Status:** proposal (2026-12-18). Companion to
+**Status:** accepted by the maintainer 2026-12-18, including the three
+proposals under "Decisions" below. Tooling (items 1 to 4 under "Changes
+needed") added in the follow-up PR. Companion to
 [`cellpy-v2-branching.md`](cellpy-v2-branching.md) and
 [`release-procedure.md`](release-procedure.md). Where this document and those
-two disagree for 2.3 and later, this one wins once accepted.
+two disagree for 2.3 and later, this one wins.
 
 ## Why
 
@@ -31,8 +33,8 @@ setup cannot give:
 - `v2.3.x` is created **at the `v2.3.0` tag** (`git branch v2.3.x v2.3.0`), right
   after 2.3.0 is published. The name follows the existing `v1.x`.
 - At `v2.4.0` the pattern repeats: create `v2.4.x` at the tag. `v2.3.x` then
-  gets one last roll-up release of what is pending and after that only
-  critical fixes on request (see "Decisions" below).
+  gets one last roll-up release of what is pending, then critical fixes only
+  for three months, then it is frozen (see "Decisions" below).
 - At most **two 2.x lines are open at once**: `master` and the newest `v2.Y.x`.
 
 ## Pre-releases for 2.4 (all from `master`)
@@ -130,8 +132,7 @@ one command.
 
 ## Changes needed to make this real
 
-Proposed as one follow-up PR after this plan is accepted (items 1 to 4), plus
-maintainer steps (5 to 7).
+Items 1 to 4 are done in the follow-up PR. Items 5 to 7 are maintainer steps.
 
 1. **`release.yml` validation.** Today every `v2.*` tag must be on `master`.
    New rule: a final or `.postN` tag `v2.Y.Z` is accepted on `master` *or* on
@@ -149,7 +150,9 @@ maintainer steps (5 to 7).
    and pass `--prerelease` for `a`/`b`/`rc`.
 5. **Labels** `affects-2.3` and `backport-2.3` (and, later, `-2.4`).
 6. **Branch protection on `v2.3.x`**: same rules and required check
-   (`essential (linux / uv)`) as `master`.
+   (`essential (linux / uv)`) as `master`. `release.yml` refuses to publish
+   from a `v2.Y.x` branch that is not protected, so this step comes before the
+   first 2.3.N release.
 7. **Create `v2.3.x`** at `v2.3.0` right after the 2.3.0 release, and update
    [`release-procedure.md`](release-procedure.md) and
    [`cellpy-v2-branching.md`](cellpy-v2-branching.md) to point here.
@@ -163,13 +166,13 @@ Known side effects, checked:
 - Dependabot keeps targeting `master` only. A dependency bump reaches `v2.3.x`
   only when a fix needs it, as a normal backport.
 
-## Decisions for the maintainer
+## Decisions (accepted 2026-12-18)
 
-1. **Support window for 2.3 after 2.4.0.** Proposal: one roll-up `v2.3.N` right
+1. **Support window for 2.3 after 2.4.0.** One roll-up `v2.3.N` right
    after 2.4.0, then critical fixes only (data corruption, wrong numbers,
    install breakage) for three months, then `v2.3.x` is frozen.
-2. **Freeze master vs. early `v2.4.x`.** Proposal: freeze `master` from `b1`;
+2. **Freeze master vs. early `v2.4.x`.** Freeze `master` from `b1`;
    cut `v2.4.x` at `rc1` only if the freeze runs long.
-3. **Alphas.** Proposal: optional, only when a big feature needs outside
+3. **Alphas.** Optional, only when a big feature needs outside
    testers. Betas and at least one rc are mandatory for every minor release from
    2.4 on.

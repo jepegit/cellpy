@@ -247,3 +247,16 @@ jobs:
         run: |
           uv run pytest benchmarks/ --benchmark-only --benchmark-json=/tmp/bench.json
           uv run python benchmarks/check_baseline.py /tmp/bench.json benchmarks/baselines/v1x_ubuntu_py313.json
+
+  forward-port:
+    # Weekly report: fixes on any v2.Y.x branch that have not reached master.
+    name: forward-port report
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Fetch release lines
+        run: git fetch --quiet origin '+refs/heads/master:refs/remotes/origin/master' '+refs/heads/v2.*.x:refs/remotes/origin/v2.*.x'
+      - name: Commits missing on master
+        run: python3 dev/release_lines.py check --all-lines --main origin/master

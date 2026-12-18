@@ -12,7 +12,7 @@ PyPI trusted publishing.
 | `cellpy-design-and-development/archive/foundations/cellpy2-release-and-branching-plan.md` (sibling repo) | Support matrix, cross-repo merge order (F9), final-legacy gates |
 | [`build-and-versioning.md`](build-and-versioning.md) | Tag-derived versioning (`uv-dynamic-versioning`) |
 
-> **From 2.3 on (proposal):** see [`release-lines-and-backports.md`](release-lines-and-backports.md)
+> **From 2.3 on:** see [`release-lines-and-backports.md`](release-lines-and-backports.md)
 > for `v2.Y.x` maintenance branches, mandatory 2.4 pre-releases and backports.
 
 > **Scheme (post-v1.1):** **`master` = v2 development**; **`v1.x` = 1.x
@@ -40,7 +40,9 @@ edit #783. One pull request per issue. The same limit applies to cellpy-core:
 - **Cut a release** with `gh release create --target <branch>`. CI checks that
   the tagged commit is on that branch.
 - **`.github/workflows/release.yml`** on `release: published`:
-  - **validate** — `v1.*` on `origin/v1.x`; `v2.*` on `origin/master`; else fail
+  - **validate** — `v1.*` on `origin/v1.x`; `v2.*` pre-releases on `origin/master`;
+    `v2.Y.*` final/post on `origin/master` or `origin/v2.Y.x`; else fail. Tags
+    on `master` also pass the forward-port check
   - **test** — `UV_NO_SOURCES=1 uv sync` → `pytest -m essential`
   - **publish** — `uv build` → PyPI trusted publishing (`pypi` env)
 
@@ -52,8 +54,12 @@ edit #783. One pull request per issue. The same limit applies to cellpy-core:
 |-------------|--------|--------------|
 | `v1.x.y` / `v1.x.y.postN` | **`v1.x`** | stable |
 | `v1.x.yaN` / `bN` / `rcN` | **`v1.x`** | pre-release (`--pre`) |
-| `v2.0.0aN` / `bN` / `rcN` | **`master`** | pre-release only |
-| `v2.0.0` and later `v2.x.y` | **`master`** | stable |
+| `v2.Y.ZaN` / `bN` / `rcN` | **`master`** only | pre-release (GitHub release with `--prerelease`) |
+| `v2.Y.Z` / `v2.Y.Z.postN` | **`master`**, or **`v2.Y.x`** once that branch exists | stable |
+
+From 2.3 on, `release.yml` also runs `dev/release_lines.py check` before any
+tag on `master`: a fix on a `v2.Y.x` branch that is not on `master` blocks the
+release ([`release-lines-and-backports.md`](release-lines-and-backports.md)).
 
 As of 2026-07-26: 1.x line at **`v1.1.0.post3`** on `v1.x`; v2 soak tags
 `v2.0.0rc1` / `v2.0.0rc2` on `master` (stable cut tracked by #574).

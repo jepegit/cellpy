@@ -13,7 +13,7 @@ for 1.x fixes. Companion to [`cellpy-v2-epic.md`](cellpy-v2-epic.md) and GitHub 
 > `master`; do not base new work on it. This section is the marker for anyone
 > holding stale clones or reading old issue references.
 
-> **From 2.3 on (proposal, 2026-12-18):** 2.x maintenance branches (`v2.3.x`, …),
+> **From 2.3 on (accepted 2026-12-18):** 2.x maintenance branches (`v2.3.x`, …),
 > pre-releases for every minor from 2.4, and a checked master-first backport flow
 > are described in [`release-lines-and-backports.md`](release-lines-and-backports.md).
 
