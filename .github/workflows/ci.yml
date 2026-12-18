@@ -35,6 +35,11 @@ jobs:
         # Bug-finding rules only; existing findings are baselined per file in
         # pyproject.toml [tool.ruff.lint.per-file-ignores].
         run: uv run ruff check src
+      - name: Type check (mypy)
+        # Only cellpy.config, cellpy.batch and cellpy.collect for now; the
+        # target list and the per-module baseline live in pyproject.toml
+        # [tool.mypy].
+        run: uv run mypy
       - name: Run essential tests
         # No plotutils ignore: the summary-plot suite was excluded because it
         # "needs a display", but it selects the Agg backend itself and runs

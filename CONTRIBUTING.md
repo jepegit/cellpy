@@ -129,6 +129,19 @@ Ready to contribute? Here's how to set up ``cellpy`` for local development.
    If there are any libraries missing (it could happen) just pip install them into your virtual environment (or
    conda install them into your conda environment).
 
+   CI also runs the linter and the type checker; run them before you push:
+
+    ```shell
+    uv run ruff check src
+    uv run mypy
+    ```
+
+   ``mypy`` (dev group) checks ``cellpy.config``, ``cellpy.batch`` and
+   ``cellpy.collect`` only; the settings live in ``[tool.mypy]`` in
+   ``pyproject.toml``. Existing errors there are baselined per module and error
+   code ("baseline 2026-12"). Do not add new entries to that list: fix or
+   annotate the code instead, and delete an entry once its module is clean.
+
 7. Commit your changes and push your branch to GitHub:
 
     ```shell

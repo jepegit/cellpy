@@ -100,6 +100,7 @@ dev = [
     # Temporary git pin until cellpy-connectors is on PyPI (#1060).
     "cellpy-connectors @ git+https://github.com/cellpy/cellpy-connectors.git",
     "ruff>=0.17.8",
+    "mypy>=2.5.0",
 ]
 docs = [
     "ipykernel>=7.3.0",
@@ -232,6 +233,76 @@ select = ["E9", "F", "B", "LOG"]
 "src/cellpy/utils/plotutils.py" = ["B006", "B007", "B028", "F401", "F811"]
 "src/cellpy/utils/rpt.py" = ["B905"]
 "src/cellpy/utils/soc.py" = ["B007", "B905"]
+
+[tool.mypy]
+# Type checking starts small (#1330): only the newer, typed packages are
+# checked. Run with `uv run mypy` (CI does the same). Widen `files` as more
+# packages get annotations.
+files = ["src/cellpy/config", "src/cellpy/batch", "src/cellpy/collect"]
+python_version = "3.13"
+plugins = ["pydantic.mypy"]
+check_untyped_defs = true
+warn_unused_configs = true
+# Imported cellpy modules outside `files` are analysed for types but their
+# own errors are not reported, so legacy code does not fail this check.
+follow_imports = "silent"
+
+# Third-party packages without type information. cellpycore, polars, numpy
+# and rich ship py.typed and are checked normally.
+[[tool.mypy.overrides]]
+module = [
+    "dotenv.*",
+    "ipywidgets.*",
+    "pandas.*",
+    "plotly.*",
+    "scipy.*",
+    "tqdm.*",
+    "yaml.*",
+]
+ignore_missing_imports = true
+
+# Baseline 2026-12 (#1330): existing errors, silenced per module and error
+# code so every other check still runs there. Shrink over time: fix the
+# errors, then delete the entry.
+[[tool.mypy.overrides]]
+# OtherPath fields defaulting to Path.cwd().
+module = ["cellpy.config.models"]
+disable_error_code = ["assignment"]
+
+[[tool.mypy.overrides]]
+# Optional config path passed on after the file-kind check.
+module = ["cellpy.config.loader"]
+disable_error_code = ["arg-type"]
+
+[[tool.mypy.overrides]]
+# Lazily initialised session returned without a None check.
+module = ["cellpy.config.session"]
+disable_error_code = ["return-value"]
+
+[[tool.mypy.overrides]]
+# Optional field annotation accessed without a None check.
+module = ["cellpy.config.reference"]
+disable_error_code = ["union-attr"]
+
+[[tool.mypy.overrides]]
+# Dynamic keys into the PagesDict TypedDict.
+module = ["cellpy.batch._dbengine"]
+disable_error_code = ["return-value", "literal-required"]
+
+[[tool.mypy.overrides]]
+# Optional values used after an implicit not-None invariant.
+module = ["cellpy.batch.runner"]
+disable_error_code = ["union-attr"]
+
+[[tool.mypy.overrides]]
+# Optional result / db fields used after an implicit not-None invariant.
+module = ["cellpy.batch.facade"]
+disable_error_code = ["return-value", "arg-type"]
+
+[[tool.mypy.overrides]]
+# sum() over sizes where mypy cannot see the all-not-None guard.
+module = ["cellpy.batch.source"]
+disable_error_code = ["misc"]
 
 [tool.coverage.run]
 source = ["src/cellpy"]
