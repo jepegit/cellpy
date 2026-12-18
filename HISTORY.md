@@ -1,5 +1,101 @@
 # History
 
+## [2.3.0] - 2026-12-18
+
+<!-- changelog-ids: 7c41a9e2d5b3 3e8b51d07a94 abb959c8ca91 4f8a2c61d9e0 a83d5e07c1b9 7c41e9a2d05b 3e9b52f0a6d1 b8d21f64c0e7 b18aa15a6c75 7c6a354f6616 8f0f6ee4a417 7170e3b57a1f 2a1a763dc5ba f4e569967357 67bdc559ccba a75f5cc9c876 16aeea51b03a 122e3536efe3 574067352678 14267e291a6a 006613452c3c cd3be795c6be 9ede1d65e411 99039bbda1a0 9602c0ac5f07 628f01d1f7b2 ff5e5865dec7 3c4b78e8acd2 eae8c36500cf 86ade992479d 1c5b51fe92a1 c3d4e4bb4e3b b21187e17054 c8b8e12b4c6c 83c584fd5dfb -->
+
+Depends on `cellpycore==0.2.9`.
+
+### Large PEC exports
+
+- Big local `pec_csv` exports are read in chunks without asking. When no
+  `chunk_rows` is given, `cellpy.get`, `build_cellpy_file` and
+  `append_to_cellpy_file` chunk a file of at least
+  `config.reader.auto_chunk_mib` MiB (default 256) in chunks of
+  `config.reader.auto_chunk_rows` rows (default 200 000). A file the chunked
+  reader refuses is read whole with a `UserWarning`.
+  `config.reader.auto_chunk_mib = None` turns it off. (#1314)
+- Chunked `pec_csv` reads parse once with polars into a temporary parquet
+  spool and fold each chunk at flat cost, about 2× faster than before.
+  `config.reader.chunk_engine = "pandas"` keeps the old reader. (#1314)
+- Chunks end after `chunk_rows` rows instead of at cycle ends, and the open
+  cycle is kept as mergeable step statistics, so files with very long cycles
+  no longer hold a whole cycle in memory. Raw and summary equal a whole-file
+  read; step mean/std agree within float rounding. (#1314)
+- Opt-in `config.reader.chunk_engine = "stream"` builds big PEC exports about
+  twice as fast with the same result. It makes steps and summary once per
+  file and reads small files whole (90-file campaign build 87 s -> 43 s).
+  (#1321)
+- Stream campaign builds merge files in batches, read them biggest first,
+  and can read several at a time with `config.reader.build_read_workers`
+  (default 1). (#1321)
+- `append_raw`, `build_cellpy_file` and `append_to_cellpy_file` take the
+  union of the raw columns across exports, filling nulls where a file lacks a
+  column, as a multi-file `cellpy.get` already did. (#1319)
+- Benchmark tooling: `benchmarks/synthetic_pec.py` writes PEC exports of any
+  size, and `benchmarks/engine_equivalence.py` checks that two ingest engines
+  build the same `.cellpy` file. (#1314, #1321)
+
+### Fixes and behaviour changes
+
+- `cellpy run -f <folder>` runs every journal in the folder again;
+  `run -j` / `run -k` use `cellpy.batch`, and `--nom-cap` is applied to every
+  cell.
+- Logging is opt-in: `cellpy.get` sets up console and file logging only when
+  `logging_mode`, `custom_log_dir` or `custom_log_config_path` is given, or
+  after `cellpy.log.setup_logging()`. Modules log through
+  `logging.getLogger(__name__)`, and cellpy's handlers sit on the `cellpy`
+  logger instead of the root logger. (#1324, #1325)
+- Library code no longer prints diagnostics; they go to each module's
+  `cellpy.*` logger (`cellreader`, `cellpy_file.read`, `plotting.cell`,
+  `plotting.collected`, `utils.helpers`, `utils.ocv_rlx`,
+  `utils.example_data`, and the `arbin_res`, `arbin_sql_h5`, `custom`,
+  `neware_nda` and `neware_xlsx` loaders). Unused print-only dev helpers and
+  demo blocks are removed from `data_structures`, `filefinder`,
+  `sql_dbreader`, `prmreader`, `biologics_mpr` and `exporters.bdf`; loading
+  behaviour is unchanged. (#1333)
+- Bug fixes from the code review: `arbin_res` raised `NameError` on an
+  unknown test id; the `sql_dbreader` `add_*_object` methods never committed;
+  the `ocv_rlx` empty-data guard never fired. (#1324)
+- `cellpy.exceptions.Error` derives from `CellpyError`, so
+  `except CellpyError` catches every cellpy error. The module's `IOError` is
+  renamed `CellpyIOError` (the old name is still an alias). (#1324)
+- Arbin/Neware loader settings (`odbc`, `search_for_odbc_driver`,
+  `sort_if_subprocess`, `date_time_format`, `use_local_fastnda`) are config
+  fields now; the old private `prms` globals are deprecated. (#1329)
+- The one-cell plot functions (`summary_plot`, `raw_plot`,
+  `cycle_info_plot`, `cycles_plot`, `ica_plot`, `dva_plot`) live in
+  `cellpy.plotting.cell` and can be imported from `cellpy.plotting`;
+  `cellpy.utils.plotutils` keeps working as a silent re-export. (#1324,
+  #1331)
+- cellpy ships `py.typed`; mypy checks `cellpy.config`, `cellpy.batch` and
+  `cellpy.collect` in CI. (#1330)
+- Docs warn to open only trusted HDF5 (`.h5`) files; PyTables unpickling can
+  run code (GHSA-3r7g-mq96-7hhc).
+
+### Deprecations
+
+- `cellpy.utils.batch` is deprecated (use `cellpy.batch`). It and the older
+  deprecated names listed in `DEPRECATIONS.md` are removed in 2.4.
+- Importing `cellpy.utils.ica` or `cellpy.utils.collectors` warns; use
+  `cellpy.ica`, `cellpy.collect` and `cellpy.plotting` (removed in 2.5).
+  (#1327)
+- `cellpy.utils.helpers.concat_summaries` is deprecated; use
+  `cellpy.collect.collect_summaries` (removed in 2.5). (#1328)
+
+### Developers and docs
+
+- 2.x maintenance branches (`v2.Y.x`), mandatory pre-releases from 2.4, and
+  a forward-port check that blocks a master release while a maintenance fix
+  is missing there (`dev/release_lines.py`, `release.yml`).
+- ruff check (bug-finding rules) runs in CI; `DEPRECATIONS.md` lists every
+  deprecation. (#1324)
+- `sequence_plotter` is split into smaller private helpers with snapshot
+  tests; no behaviour change. (#1332)
+- The batch example notebook and the project template use
+  `from cellpy import batch` and the 2.2 plotting API. Migration-era batch
+  tests were cleaned up. (#770)
+
 ## [2.2.3] - 2026-12-15
 
 - Depends on `cellpycore==0.2.8`. Summary and raw `equivalent_full_cycles`,
