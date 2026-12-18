@@ -97,7 +97,7 @@ KNOWN_REPRESENTATION_GAPS: tuple[str, ...] = ()
 #: the UTC epoch-exact check is skipped for these. The derivation is instead
 #: pinned host-independently against the vendor ticks in
 #: ``tests/test_arbin_sql_h5_two_stage.py``.
-_LEGACY_DATETIME_IS_HOST_LOCAL = {"arbin_sql_h5", "arbin_sql", "arbin_sql_7"}
+_LEGACY_DATETIME_IS_HOST_LOCAL = {"arbin_sql", "arbin_sql_7"}  # arbin_sql_h5 is UTC since #1367
 
 TOLERANCE = 1e-6
 

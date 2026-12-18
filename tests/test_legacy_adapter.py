@@ -1,5 +1,8 @@
 """The `InstrumentLoader` face over built-in legacy loaders (Stage 6, P1).
 
+Ported loaders (Stage 6 P2, modules with a ``LOADER``) are no longer faces;
+the golden-spec checks below run them through the registry instead.
+
 Two promises:
 
 1. Every face passes the conformance kit on the fixture its loader already
@@ -47,15 +50,25 @@ def _load_kwargs(spec: LoaderGoldenSpec) -> dict:
 #: the same frame today (see the parity test below).
 KNOWN_CONTRACT_GAPS = {
     "custom": "datapoint_num has nulls and restarts (custom_data_001.csv)",
-    "arbin_sql_h5": "datapoint_num restarts inside the file (1, 2, 1, 2, 3, ...)",
 }
+
+
+def _loader_for(instrument: str) -> type:
+    """The face for a legacy loader, the module's ``LOADER`` for a ported one."""
+    from cellpy.readers.instruments import registry
+
+    return registry.find_loader(instrument=instrument)
+
+
+def _is_ported(instrument: str) -> bool:
+    return instrument not in BUILTIN_LOADERS
 
 
 def _usable(spec: LoaderGoldenSpec) -> str | None:
     if not spec.source_path.is_file():
         return f"source file missing: {spec.source}"
     try:
-        builtin_loader(spec.instrument)().load(spec.source_path, **_load_kwargs(spec))
+        _loader_for(spec.instrument)().load(spec.source_path, **_load_kwargs(spec))
     except LoaderError as exc:
         return f"loader unavailable here: {exc}"
     return None
@@ -111,7 +124,7 @@ def test_face_passes_conformance_kit(spec: LoaderGoldenSpec):
         pytest.skip(reason)
     if spec.instrument in KNOWN_CONTRACT_GAPS:
         pytest.xfail(KNOWN_CONTRACT_GAPS[spec.instrument])
-    check_loader(builtin_loader(spec.instrument), spec.source_path, **_load_kwargs(spec))
+    check_loader(_loader_for(spec.instrument), spec.source_path, **_load_kwargs(spec))
 
 
 @pytest.mark.essential
@@ -123,6 +136,8 @@ def test_face_matches_from_raw_harmonized_frame(spec: LoaderGoldenSpec):
     reason = _usable(spec)
     if reason:
         pytest.skip(reason)
+    if _is_ported(spec.instrument):
+        pytest.skip("ported loader: no face, from_raw reads LOADER directly")
     kwargs = _load_kwargs(spec)
     config = kwargs.pop("instrument_config", {})
 
@@ -163,13 +178,14 @@ def test_face_meta_matches_from_raw(spec: LoaderGoldenSpec):
     cell.from_raw(str(spec.source_path), **kwargs)
     expected = build_active_test_meta(cell.data)
 
-    (result,) = builtin_loader(spec.instrument)().load(
+    (result,) = _loader_for(spec.instrument)().load(
         spec.source_path, instrument_config=config or None, **kwargs
     )
     for field in _FILE_META_FIELDS:
         assert getattr(result.test_meta, field) == getattr(expected, field), field
     assert result.test_meta.cell is None
-    assert result.test_meta.test_id == 0
+    if not _is_ported(spec.instrument):
+        assert result.test_meta.test_id == 0
 
 
 # -- registry (P1 step 2) --------------------------------------------------------

@@ -65,7 +65,6 @@ BUILTIN_LOADERS: dict[str, LegacyLoaderSpec] = {
         LegacyLoaderSpec("arbin_sql", "arbin", ()),
         LegacyLoaderSpec("arbin_sql_7", "arbin", ()),
         LegacyLoaderSpec("arbin_sql_csv", "arbin", (".csv",)),
-        LegacyLoaderSpec("arbin_sql_h5", "arbin", (".h5",)),
         LegacyLoaderSpec("arbin_sql_xlsx", "arbin", (".xlsx",)),
         LegacyLoaderSpec("batmo_bdf", "batmo", (".csv",)),
         LegacyLoaderSpec("biologics_mpr", "biologics", (".mpr",)),

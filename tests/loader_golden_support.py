@@ -26,7 +26,7 @@ TEMPORAL_ABS_NS = 1_000
 # Goldens still record the regenerator's local values; comparisons use relative
 # offsets / omit ``start_datetime`` so the oracle is host-independent.
 HOST_LOCAL_DATETIME_INSTRUMENTS = frozenset(
-    {"arbin_sql_h5", "arbin_sql", "arbin_sql_7"}
+    {"arbin_sql", "arbin_sql_7"}
 )
 
 # Raw columns that stay integer; all other int64 loader columns are coerced to

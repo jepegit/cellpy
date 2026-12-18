@@ -38,15 +38,15 @@ directly (with P4b, 2.6).
 
 ## Findings that need a rule
 
-1. **Multi-test files.** `testdata/data/20200624_test001_cc_01.h5` holds
-   three Arbin tests (`Test_ID` 1, 2, 3). Today they are concatenated into one
-   test with `datapoint_num` and `test_time` restarting (this is why the face
-   fails the conformance kit). The contract says one `LoaderResult` per test.
-   **Proposed:** the port returns one result per test, and `from_raw` folds
-   several results from one file like continuation files (offset data
-   points, cycles, test time; one `test_id`). That keeps one cell per file
-   and fixes the restarts. Alternative: keep them as separate tests
-   (`test_id` 0, 1, 2, like `merge(mode="campaign")`).
+1. **Resumed tests (settled).** `testdata/data/20200624_test001_cc_01.h5`
+   holds one test that was resumed twice: `data_df` has `Test_ID` 1, 2, 3,
+   while `info_df` lists one test. Only `Data_Point` restarts; Arbin's
+   `Test_Time` already carries on across a resume. The port joins the
+   segments itself (`join_resumed_segments`: data points continue, nothing
+   else changes) and returns one `LoaderResult`. It now passes the
+   conformance kit. `from_raw` can still fold several results from one file
+   like continuation files, for loaders whose files really hold several
+   tests.
 2. **Vendor summary tables** (Arbin stat tables) are not carried by the
    contract. `make_summary` already ignores them unless
    `use_cellpy_stat_file` is set, and that path warns "not properly supported
@@ -69,3 +69,12 @@ directly (with P4b, 2.6).
 
 Oracle for every port: the loader goldens (raw frame and meta), port parity
 and the conformance kit, unchanged except where rule 1 changes the frame.
+
+## Behaviour changes in the arbin_sql_h5 port
+
+- `data_point` continues across a resume (was 1, 2, 1, 2, 3, ...).
+- `date_time` and `start_datetime` are naive UTC from the Arbin ticks, on
+  every host (the legacy decode was host-local). Golden regenerated.
+- `native_schema=False` and `use_harmonized_raw=False` give the same frame
+  (a ported loader has one path, translated to legacy names).
+- `pre_processor_hook` is ignored with a warning.

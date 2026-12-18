@@ -1,4 +1,14 @@
-"""arbin MS SQL Server exported h5 data"""
+"""Arbin MS SQL Server exported h5 data.
+
+Ported to the loader contract (Stage 6, P2, #1367): `ArbinSqlH5Loader` is a
+plain `InstrumentLoader` (``LOADER`` below), with no cellpy 1 base class.
+
+The export can hold one test that was stopped and resumed: each resume gets a
+new ``Test_ID`` in the data table (``info_df`` still lists one test), and
+``Data_Point`` restarts at 1. `load` joins the segments into one test with
+continuing data points. ``Test_Time``, cycle and step numbers stay as Arbin
+recorded them (Arbin already carries the test time on across a resume).
+"""
 import cellpy.config as config
 
 import datetime
@@ -7,10 +17,7 @@ import pathlib
 
 import pandas as pd
 
-from cellpy.parameters.internal_settings import HeaderDict, get_headers_normal
-from cellpy.readers.data_structures import Data
 from cellpy.readers.instruments import _settings
-from cellpy.readers.instruments.base import BaseLoader
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -50,301 +57,189 @@ def from_arbin_to_datetime(n):
     return time_in_str
 
 
-class DataLoader(BaseLoader):
-    """Class for loading arbin-data from MS SQL server."""
+RAW_UNITS = {
+    "current": "A",
+    "charge": "Ah",
+    "mass": "g",
+    "voltage": "V",
+    "nominal_capacity": "Ah/g",
+}
 
-    instrument_name = "arbin_sql_h5"
-    raw_ext = "h5"
+RAW_LIMITS = {
+    "current_hard": 0.000_000_000_000_1,
+    "current_soft": 0.000_01,
+    "stable_current_hard": 2.0,
+    "stable_current_soft": 4.0,
+    "stable_voltage_hard": 2.0,
+    "stable_voltage_soft": 4.0,
+    "stable_charge_hard": 0.001,
+    "stable_charge_soft": 5.0,
+    "ir_change": 0.00001,
+}
 
-    def __init__(self, *args, **kwargs):
-        """initiates the ArbinSQLLoader class"""
-        self.arbin_headers_normal = (
-            self.get_headers_normal()
-        )  # the column headers defined by Arbin
-        self.cellpy_headers_normal = (
-            get_headers_normal()
-        )  # the column headers defined by cellpy
+_TEST_ID = normal_headers_renaming_dict["test_id_txt"]
+_DATA_POINT = normal_headers_renaming_dict["data_point_txt"]
+_DATE_TIME = normal_headers_renaming_dict["datetime_txt"]
 
-    @staticmethod
-    def get_headers_normal():
-        """Defines the so-called normal column headings for Arbin SQL Server h5 export"""
-        # covered by cellpy at the moment
-        return get_headers_normal()
 
-    @staticmethod
-    def get_headers_aux(df):
-        """Defines the so-called auxiliary table column headings for Arbin SQL Server h5 export"""
-        headers = HeaderDict()
-        for col in df.columns:
-            if col.startswith("Aux_"):
-                ncol = col.replace("/", "_")
-                ncol = "".join(ncol.split("(")[0])
-                headers[col] = ncol.lower()
+def read_h5(path) -> dict:
+    """The ``data_df``, ``info_df`` and ``stat_df`` tables of an export."""
+    frames = {}
+    with pd.HDFStore(pathlib.Path(path)) as h5_file:
+        for key in ("data_df", "info_df", "stat_df"):
+            frames[key] = h5_file.select(key)
+    return frames
 
-        return headers
 
-    @staticmethod
-    def get_raw_units():
-        raw_units = dict()
-        raw_units["current"] = "A"
-        raw_units["charge"] = "Ah"
-        raw_units["mass"] = "g"
-        raw_units["voltage"] = "V"
-        raw_units["nominal_capacity"] = "Ah/g"
-        return raw_units
+def join_resumed_segments(data_df: pd.DataFrame) -> pd.DataFrame:
+    """One frame for a test that was resumed (a new ``Test_ID`` per segment).
 
-    @staticmethod
-    def get_raw_limits():
-        """returns a dictionary with resolution limits"""
-        raw_limits = dict()
-        raw_limits["current_hard"] = 0.000_000_000_000_1
-        raw_limits["current_soft"] = 0.000_01
-        raw_limits["stable_current_hard"] = 2.0
-        raw_limits["stable_current_soft"] = 4.0
-        raw_limits["stable_voltage_hard"] = 2.0
-        raw_limits["stable_voltage_soft"] = 4.0
-        raw_limits["stable_charge_hard"] = 0.001
-        raw_limits["stable_charge_soft"] = 5.0
-        raw_limits["ir_change"] = 0.00001
-        return raw_limits
+    Rows are de-duplicated (the export repeats rows). For every segment after
+    the first, ``Data_Point`` continues from the previous segment instead of
+    restarting at 1. Nothing else changes: Arbin's ``Test_Time`` already
+    carries on across a resume, and cycle and step numbers are left alone.
+    """
+    frame = data_df.drop_duplicates().reset_index(drop=True)
+    segments = list(dict.fromkeys(frame[_TEST_ID]))
+    if len(segments) < 2:
+        return frame
+    parts = []
+    last_point = 0
+    for segment in segments:
+        part = frame[frame[_TEST_ID] == segment].copy()
+        part[_DATA_POINT] = part[_DATA_POINT] + last_point
+        last_point = int(part[_DATA_POINT].max())
+        parts.append(part)
+    logger.info(f"joined {len(segments)} resumed segments (Test_ID {segments})")
+    return pd.concat(parts, ignore_index=True)
 
-    def copy_to_temporary(self):
-        """Reuse the temp copy an earlier ``parse()`` made for the same source.
 
-        ``loader_executor`` calls this again after ``parse()`` already did, which
-        meant downloading (or copying) the same export twice (#902).
+def _declarations():
+    from cellpycore.units import CellpyUnits
+
+    from cellpy.readers.instruments.config_declarations import derive_column_maps
+    from cellpy.readers.instruments.declarations import LoaderDeclarations
+    from cellpy.readers.instruments.hooks import forward_fill
+
+    column_map, passthrough, _ = derive_column_maps(dict(normal_headers_renaming_dict))
+    raw_units = {key: value for key, value in RAW_UNITS.items() if hasattr(CellpyUnits(), key)}
+    return LoaderDeclarations(
+        column_map=column_map,
+        raw_units=CellpyUnits(**raw_units),
+        passthrough=passthrough,
+        post_hooks=(forward_fill(columns=("Internal_Resistance",)),),
+        datetime_kind="arbin_epoch",
+    )
+
+
+def _start_datetime(ticks) -> str:
+    """ISO text (naive UTC) for Arbin ``Date_Time`` ticks.
+
+    Same instant and zone as the raw ``date_time`` column that ``harmonize()``
+    derives (``datetime_kind="arbin_epoch"``), so the result does not depend on
+    the host's time zone. The legacy loader decoded it host-local.
+    """
+    return pd.Timestamp(int(ticks) * 100, unit="ns").isoformat()
+
+
+def _value(info_df: pd.DataFrame, column: str):
+    if column not in info_df.columns or info_df.empty:
+        return None
+    value = info_df[column].iloc[0]
+    if pd.isna(value):
+        return None
+    return value.item() if hasattr(value, "item") else value
+
+
+class ArbinSqlH5Loader:
+    """Loader for Arbin MS SQL Server h5 exports."""
+
+    name = "arbin_sql_h5"
+    instrument = "arbin"
+    supported_suffixes = (".h5",)
+    #: Framework-facing extras (not part of the contract).
+    raw_units = RAW_UNITS
+    raw_limits = RAW_LIMITS
+
+    def __init__(self, *, keep_passthrough: bool = False) -> None:
         """
-        if (
-            self._temp_file_path is not None
-            and getattr(self, "_temp_copy_of", None) == str(self.name)
-        ):
-            logger.debug("reusing the temporary copy made by parse()")
-            return
-        super().copy_to_temporary()
-        self._temp_copy_of = str(self.name)
+        Args:
+            keep_passthrough: keep columns that ``harmonize`` passes through
+                without a native name (``date_time``, ``power``,
+                ``reference_voltage``). ``False`` gives native columns only,
+                as the contract expects; ``from_raw`` passes ``True``.
+        """
+        self.keep_passthrough = keep_passthrough
+
+    def can_load(self, source: Path) -> bool:
+        return Path(source).suffix.lower() in self.supported_suffixes
 
     def parse(self, source, **kwargs):
-        """Vendor stage: read the h5 export into a frame with Arbin names.
-
-        The two-stage counterpart to `loader`, tapping the same
-        ``_parse_h5_data`` read so the two cannot drift. It stops before
-        ``_post_process`` — the rename, the datetime conversion and the
-        internal-resistance fill — all of which are now declared and handled by
-        ``harmonize()`` and the declared post hooks.
-
-        ``drop_duplicates`` is kept here because it is vendor cleanup (the export
-        repeats rows), so the vendor frame is what a de-duplicated read yields.
-
-        ``refuse_copying`` (kwarg here, or the instance flag set by the caller)
-        is honoured, so a local file is read where it lies (#902).
-        """
+        """Vendor stage: the joined, de-duplicated data table with Arbin names (polars)."""
         import polars as pl
 
-        refuse_copying = kwargs.pop("refuse_copying", None)
-        if refuse_copying is not None:
-            self.refuse_copying = refuse_copying
-        self.name = source if isinstance(source, Path) else Path(source)
-        self.copy_to_temporary()
-        data_df = self._parse_h5_data()["data_df"].drop_duplicates()
-        self._parsed = True
-        return pl.from_pandas(data_df.reset_index(drop=True))
+        frames = read_h5(source)
+        return pl.from_pandas(join_resumed_segments(frames["data_df"]))
 
     def declarations(self):
-        """Declarations for the Arbin SQL h5 export.
+        """Column map, units, the IR forward fill and the Arbin tick datetime."""
+        return _declarations()
 
-        Derived from the module ``normal_headers_renaming_dict`` — the same
-        ``{cellpy attr → Arbin column}`` shape the other Arbin loaders carry —
-        so ``derive_column_maps`` gives Arbin → native with the provenance rule
-        (``Test_ID`` dropped) for free. The one non-declarative step, the
-        internal-resistance forward fill, is a declared post hook.
-        """
-        from cellpycore.units import CellpyUnits
+    def load(self, source, *, instrument_config=None, **kwargs):
+        """One `LoaderResult` for the (possibly resumed) test in ``source``."""
+        import polars as pl
+        from cellpycore.metadata.models import CellMeta, TestMeta
 
         from cellpy.exceptions import LoaderError
-        from cellpy.readers.instruments.config_declarations import derive_column_maps
-        from cellpy.readers.instruments.declarations import LoaderDeclarations
-        from cellpy.readers.instruments.hooks import forward_fill
+        from cellpy.readers.instruments.contract import LoaderResult
+        from cellpy.readers.instruments.harmonize import harmonize
 
-        if not getattr(self, "_parsed", False):
-            raise LoaderError(
-                "arbin_sql_h5.declarations() was called before parse()."
-            )
+        try:
+            frames = read_h5(source)
+            data_df = join_resumed_segments(frames["data_df"])
+            if data_df.empty:
+                raise LoaderError(f"{self.name}: no data rows in {source}")
+            declarations = _declarations()
+            raw = harmonize(pl.from_pandas(data_df), declarations, strict=False)
+            if not self.keep_passthrough:
+                from cellpycore.config import default_schema
 
-        column_map, passthrough, _ = derive_column_maps(dict(normal_headers_renaming_dict))
-        raw_units = {
-            key: value
-            for key, value in self.get_raw_units().items()
-            if hasattr(CellpyUnits(), key)
-        }
-        return LoaderDeclarations(
-            column_map=column_map,
-            raw_units=CellpyUnits(**raw_units),
-            passthrough=passthrough,
-            post_hooks=(forward_fill(columns=("Internal_Resistance",)),),
-            datetime_kind="arbin_epoch",
+                known = set(default_schema().raw.ordered_names())
+                raw = raw.select([column for column in raw.columns if column in known])
+        except LoaderError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - the contract wraps vendor failures
+            raise LoaderError(f"{self.name}: could not load {source}: {exc}") from exc
+
+        info = frames["info_df"]
+        test_id = _value(info, "Test_ID")
+        channel = _value(info, "IV_Ch_ID")
+        schedule = _value(info, "Schedule_File_Name")
+        # test_id carries Arbin's own test number, as the legacy test_ID box
+        # did; the framework replaces it with its compact grouping key in
+        # the TestMeta record it derives.
+        test_meta = TestMeta(
+            start_datetime=_start_datetime(data_df[_DATE_TIME].iloc[0]),
+            test_id=0 if test_id is None else int(test_id),
+            channel=channel,
+            schedule_file_name=schedule,
+        )
+        cell_kwargs = {}
+        mass = _value(info, "SpecificMASS")
+        nominal = _value(info, "SpecificCapacity")
+        if mass is not None:
+            cell_kwargs["mass"] = mass
+        if nominal is not None:
+            cell_kwargs["nom_cap"] = nominal
+        cell_meta = CellMeta(**cell_kwargs) if cell_kwargs else None
+        return (
+            LoaderResult(
+                raw=raw,
+                raw_units=declarations.raw_units,
+                test_meta=test_meta,
+                cell_meta=cell_meta,
+            ),
         )
 
-    # TODO: rename this (for all instruments) to e.g. load
-    # TODO: implement more options (bad_cycles, ...)
-    def loader(self, name, **kwargs):
-        """returns a Data object with loaded data.
 
-        Loads data from arbin SQL server h5 export.
-
-        Args:
-            name (str): name of the file
-
-        Returns:
-            data object
-        """
-        # self.name = name
-        # self.copy_to_temporary()
-        data_dfs = self._parse_h5_data()
-        data = Data()
-
-        # some metadata is available in the info_df part of the h5 file
-        data.loaded_from = self.name
-        data.channel_index = data_dfs["info_df"]["IV_Ch_ID"].iloc[0]
-        data.test_ID = data_dfs["info_df"]["Test_ID"].iloc[0]
-        data.test_name = self.name.name
-        data.creator = None
-        data.schedule_file_name = data_dfs["info_df"]["Schedule_File_Name"].iloc[0]
-        # TODO: convert to datetime (note that this seems to be set also in the postprocessing)
-        data.start_datetime = data_dfs["info_df"]["First_Start_DateTime"].iloc[0]
-        data.mass = data_dfs["info_df"]["SpecificMASS"].iloc[0]
-        data.nom_cap = data_dfs["info_df"]["SpecificCapacity"].iloc[0]
-
-        # Generating a FileID project:
-        self.generate_fid()
-        data.raw_data_files.append(self.fid)
-
-        data.raw = data_dfs["data_df"]
-        data.raw_data_files_length.append(len(data_dfs["data_df"]))
-        data.summary = (
-            pd.DataFrame()
-        )  # creating an empty frame - loading summary is not implemented yet
-        # When the two-stage prefetch succeeded, this legacy raw frame is
-        # discarded right after the load - so do not spend ~5 s converting a
-        # datetime column nobody reads (#902).
-        data = self._post_process(
-            data, skip_row_wise_datetime=self.harmonized_prefetch_ok
-        )
-        data = self.identify_last_data_point(data)
-        return data
-
-    @property
-    def harmonized_prefetch_ok(self) -> bool:
-        """True when ``harmonize(parse())`` already produced the native raw.
-
-        Set by ``CellpyCell.from_raw`` before it calls the loader.
-        """
-        return bool(getattr(self, "_harmonized_prefetch_ok", False))
-
-    def _post_process(self, data, skip_row_wise_datetime=False):
-        set_index = True
-        rename_headers = True
-        forward_fill_ir = True
-        fix_datetime = not skip_row_wise_datetime
-        set_dtypes = not skip_row_wise_datetime
-        fix_duplicated_rows = True
-        recalc_capacity = False
-
-        if fix_duplicated_rows:
-            data.raw = data.raw.drop_duplicates()
-
-        if rename_headers:
-            columns = {}
-            for key in normal_headers_renaming_dict:
-                old_header = normal_headers_renaming_dict[key]
-                new_header = self.cellpy_headers_normal[key]
-                columns[old_header] = new_header
-
-            data.raw.rename(index=str, columns=columns, inplace=True)
-            new_aux_headers = self.get_headers_aux(data.raw)
-            data.raw.rename(index=str, columns=new_aux_headers, inplace=True)
-
-        if fix_datetime:
-            h_datetime = self.cellpy_headers_normal.datetime_txt
-            data.raw[h_datetime] = data.raw[h_datetime].apply(from_arbin_to_datetime)
-            if h_datetime in data.summary:
-                data.summary[h_datetime] = data.summary[h_datetime].apply(
-                    from_arbin_to_datetime
-                )
-
-        if set_dtypes:
-            logger.debug("setting data types")
-            # test_time_txt = self.cellpy_headers_normal.test_time_txt
-            # step_time_txt = self.cellpy_headers_normal.step_time_txt
-            date_time_txt = self.cellpy_headers_normal.datetime_txt
-            logger.debug("converting to datetime format")
-            try:
-                # data.raw[test_time_txt] = pd.to_timedelta(data.raw[test_time_txt])  # cellpy is not ready for this
-                # data.raw[step_time_txt] = pd.to_timedelta(data.raw[step_time_txt])  # cellpy is not ready for this
-                data.raw[date_time_txt] = pd.to_datetime(
-                    data.raw[date_time_txt], format=_settings.date_time_format()
-                )
-            except ValueError:
-                logger.debug("could not convert to datetime format")
-
-        if set_index:
-            hdr_data_point = self.cellpy_headers_normal.data_point_txt
-            if data.raw.index.name != hdr_data_point:
-                data.raw = data.raw.set_index(
-                    hdr_data_point, drop=False
-                )  # TODO: check if this is standard
-
-        if forward_fill_ir:
-            # Internal resistance is recorded only when it changes; the export
-            # leaves it null on every row in between, so we carry the last
-            # measurement forward. This is forward-fill ONLY: leading rows before
-            # the first measurement have nothing to carry into them and stay
-            # null on purpose (we don't fabricate a resistance we never measured).
-            #
-            # A former `backward_fill_ir` branch here was dead code: a copy-paste
-            # slip made it call `.ffill()` a second time (a no-op) instead of the
-            # intended `.bfill()`, so a backward fill never actually happened. It
-            # was removed rather than "fixed" to keep IR forward-fill-only. The
-            # two-stage port (#560) reproduces exactly this via hooks.forward_fill.
-            logger.debug("forward filling ir")
-            hdr_ir = self.cellpy_headers_normal.internal_resistance_txt
-            data.raw[hdr_ir] = data.raw[hdr_ir].ffill()
-
-        if recalc_capacity:
-            logger.warning(
-                "recalc_capacity (cap = current * time) is not implemented yet "
-                "- do it yourself"
-            )
-
-        hdr_date_time = self.arbin_headers_normal.datetime_txt
-        start = data.raw[hdr_date_time].iat[0]
-        if skip_row_wise_datetime:
-            # The column is still Arbin ticks; convert the one value we keep
-            # instead of the whole column (same result, O(1) instead of O(n)).
-            start = pd.to_datetime(
-                from_arbin_to_datetime(start), format=_settings.date_time_format()
-            )
-        # TODO: convert to datetime:
-        data.start_datetime = start
-
-        return data
-
-    def _parse_h5_data(self):
-        file_name = self.temp_file_path
-        date_time_col = normal_headers_renaming_dict["datetime_txt"]
-        file_name = pathlib.Path(file_name)
-
-        # parse() and a following loader() read the same export; cache the
-        # frames so the HDF store is only selected once per file (#902).
-        cached = getattr(self, "_parsed_frames", None)
-        if cached is not None and getattr(self, "_parsed_frames_path", None) == file_name:
-            logger.debug("reusing the HDF frames read by parse()")
-            return cached
-
-        raw_frames = {}
-        with pd.HDFStore(file_name) as h5_file:
-            for key in ["data_df", "info_df", "stat_df"]:
-                raw_frames[key] = h5_file.select(key)
-
-        self._parsed_frames = raw_frames
-        self._parsed_frames_path = file_name
-        return raw_frames
+LOADER = ArbinSqlH5Loader
