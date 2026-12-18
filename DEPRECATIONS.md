@@ -30,6 +30,7 @@ uv run python -m cellpy._deprecation
 | `cellpy.utils.batch.naked` | `cellpy.batch.Batch(cellpy.batch.journal.Journal(name=..., project=...))` | 2.2 | 2.4 |
 | `cellpy.utils.batch.process_batch` | `cellpy.batch.load(...)` | 2.2 | 2.4 |
 | `cellpy.utils.collectors` | `cellpy.collect (collectors) / cellpy.plotting (figure and legend helpers)` | 2.3 | 2.5 |
+| `cellpy.utils.helpers.concat_summaries` | `cellpy.collect.collect_summaries` | 2.3 | 2.5 |
 | `cellpy.utils.helpers.concatenate_summaries` | `cellpy.collect.collect_summaries` | 2.0 | 2.4 |
 | `cellpy.utils.helpers.load_and_save_resfile` | `cellpy.get(...).save(...)` | 2.0 | 2.4 |
 | `cellpy.utils.ica` | `cellpy.ica` | 2.3 | 2.5 |

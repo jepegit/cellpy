@@ -202,6 +202,14 @@ def _seed_known_deprecations() -> None:
         introduced="2.3",
     )
 
+    # helpers.concat_summaries has no callers left in cellpy; it goes in 2.5 (#1328).
+    _register(
+        "cellpy.utils.helpers.concat_summaries",
+        "cellpy.collect.collect_summaries",
+        removal="2.5",
+        introduced="2.3",
+    )
+
 
 if __name__ == "__main__":
     _seed_known_deprecations()
