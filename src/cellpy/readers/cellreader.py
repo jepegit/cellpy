@@ -1070,10 +1070,13 @@ class CellpyCell:
             model = model[len(model_id) :]
 
         if unit_test:
-            print(f"{instrument=}")
-            print(f"{instrument_file=}")
-            print(f"{model=}")
-            print(f"{kwargs=}")
+            _module_logger.debug(
+                "set_instrument(unit_test=True): instrument=%r instrument_file=%r model=%r kwargs=%r",
+                instrument,
+                instrument_file,
+                model,
+                kwargs,
+            )
             return instrument, instrument_file, model, kwargs
 
         self._set_instrument(
@@ -1336,7 +1339,7 @@ class CellpyCell:
         try:
             _ = externals.pandas.HDFStore
         except Exception as e:
-            print(f"Could not use HDFStore ({e})")
+            _module_logger.warning("Could not use HDFStore (%s)", e)
             return False
         return True
 
@@ -4702,14 +4705,14 @@ class CellpyCell:
         try:
             _unit = self.cellpy_units[_parameter]
         except KeyError:
-            print(f"Did not find any units registered for {parameter}")
+            _module_logger.warning("Did not find any units registered for %s", parameter)
             return
 
         try:
             _value = getattr(self.data, parameter)
         except AttributeError:
-            print(
-                f"{parameter} is not a valid cellpy data attribute (but the unit is {_unit})"
+            _module_logger.warning(
+                "%s is not a valid cellpy data attribute (but the unit is %s)", parameter, _unit
             )
             return
 
@@ -6256,7 +6259,7 @@ class CellpyCell:
             nc = float(nc)
 
         except ZeroDivisionError:
-            print("zero division error")
+            _module_logger.warning("inspect_nominal_capacity: zero division error")
             nc = None
 
         return nc
@@ -6790,8 +6793,7 @@ def get(
     )
 
     if not cellpy_instance:
-        print("Could not load file: check log!")
-        print("Returning None")
+        _module_logger.warning("Could not load file %s: returning None", filename)
         return
 
     # fix for allowing for setting nom_cap_specifics the "old" way:
