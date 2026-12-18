@@ -154,18 +154,19 @@ def test_two_stage_load_reads_the_hdf_once(hdf_select_counter, datetime_apply_sp
 
 
 @pytest.mark.essential
-def test_prefetch_failure_still_runs_the_legacy_post_process(
+def test_legacy_path_still_runs_the_legacy_post_process(
     monkeypatch, datetime_apply_spy
 ):
-    """When harmonize cannot run, the legacy datetime decode is still applied."""
-    import cellpy
-    from cellpy.readers import cellreader
+    """On the legacy path (harmonized raw switched off) the legacy datetime decode runs.
 
-    monkeypatch.setattr(
-        cellreader.CellpyCell,
-        "_try_harmonized_raw_frame",
-        lambda self, **kwargs: None,
-    )
+    Since Stage 6 P1 (#1366) there is no silent fallback from the contract
+    path to the legacy one; ``config.reader.use_harmonized_raw = False`` is
+    the way onto it.
+    """
+    import cellpy
+    from cellpy import config
+
+    monkeypatch.setattr(config.reader, "use_harmonized_raw", False)
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")

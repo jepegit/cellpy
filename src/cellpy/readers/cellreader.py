@@ -1480,28 +1480,22 @@ class CellpyCell:
         _module_logger.debug("start iterating through file(s)")
         recalc = kwargs.pop("recalc", True)
 
-        # #560 Phase C: for single-file + flip-on, run harmonize(parse()) *before*
-        # the legacy loader so the vendor file is read once. Loaders that cache
-        # their parse result (AutoLoader, arbin_res, biologics_mpr, …) reuse it
-        # when building the Data shell below.
-        prefetched_harmonized_raw = None
-        if (
-            self.native_schema
-            and getattr(config.reader, "use_harmonized_raw", True)
-            and len(self.file_names) == 1
-        ):
-            # Forward loader knobs (bad_steps, data_points, …) so parse and the
-            # cached Data shell see the same filters as loader() would.
-            prefetched_harmonized_raw = self._try_harmonized_raw_frame(
-                refuse_copying=refuse_copying, **kwargs
-            )
-        if self.loader_class is not None:
-            # Loaders may skip work whose only product is the legacy raw frame
-            # that the harmonized frame replaces below (#902).
-            self.loader_class._harmonized_prefetch_ok = (
-                prefetched_harmonized_raw is not None
+        if self.native_schema and getattr(config.reader, "use_harmonized_raw", True):
+            # Stage 6 P1 (#1366): every raw file, single or multi-file, goes
+            # through the loader contract and arrives in native names.
+            return self._from_raw_native(
+                pre_processor_hook=pre_processor_hook,
+                post_processor_hook=post_processor_hook,
+                is_a_file=is_a_file,
+                refuse_copying=refuse_copying,
+                recalc=recalc,
+                **kwargs,
             )
 
+        # Legacy path: native_schema=False (v1.x frames, until the sunset) or
+        # the emergency off-switch config.reader.use_harmonized_raw = False.
+        if self.loader_class is not None:
+            self.loader_class._harmonized_prefetch_ok = False
         # Collect the (offset) raw frames and concat once after the loop: a
         # concat per file re-copies the growing frame (O(N^2) for N files).
         data = None
@@ -1600,41 +1594,135 @@ class CellpyCell:
 
         self.data = data
         if self.native_schema:
-            # #511 / #560: prefer two-stage harmonize(parse()) for single-file
-            # raw; fall back to loader()+to_native when that path is off or
-            # unavailable. Steps/summary still go through to_native either way
-            # (multi-file merge stays on the legacy _append path — follow-up).
             from cellpy.readers.cellpy_file import translate as cellpy_file_translate
 
-            harmonized_raw = prefetched_harmonized_raw
-            if harmonized_raw is not None:
-                # Raw is already native — only rename steps/summary so we do
-                # not pay for a redundant raw_to_native pass (#560 Phase C).
-                # Stamp the grouping key now that the loader set active_test_id
-                # (in place: the prefetched frame is not shared).
-                harmonized_raw[cellpy_file_translate._TEST_ID] = data.active_test_id
-                if getattr(data, "steps", None) is not None and len(data.steps.columns):
-                    steps = cellpy_file_translate.steps_to_native(data.steps)
-                    if cellpy_file_translate._TEST_ID not in steps.columns:
-                        steps = steps.assign(**{cellpy_file_translate._TEST_ID: 0})
-                    data.steps = steps
-                if (
-                    getattr(data, "summary", None) is not None
-                    and len(data.summary.columns)
-                ):
-                    summary = cellpy_file_translate.summary_to_native(data.summary)
-                    if cellpy_file_translate._TEST_ID not in summary.columns:
-                        summary = summary.assign(
-                            **{cellpy_file_translate._TEST_ID: 0}
-                        )
-                    data.summary = summary
-                data.raw = harmonized_raw
-                _module_logger.debug(
-                    f"using harmonized native raw "
-                    f"({len(harmonized_raw.columns)} columns)"
+            cellpy_file_translate.to_native(self.data)
+        self._invent_a_cell_name(self.file_names)  # TODO (v1.0.0): fix me
+        self.last_uploaded_from = "raw"
+        self.last_uploaded_at = datetime.datetime.now()
+        return self
+
+    def _from_raw_native(
+        self,
+        *,
+        pre_processor_hook=None,
+        post_processor_hook=None,
+        is_a_file=True,
+        refuse_copying=False,
+        recalc=True,
+        **kwargs,
+    ):
+        """`from_raw` through the loader contract (Stage 6 P1, #1366).
+
+        Each file is read by `legacy_adapter.read_legacy` with the loader that
+        `set_instrument` configured: the raw frame is ``harmonize(parse())`` in
+        native names, and the legacy ``loader()`` shell supplies the
+        ``FileID``, the vendor summary and the metadata boxes. Continuation
+        files are offset on native names and concatenated (columns a file
+        lacks become nulls), so one file and several files give the same raw
+        dialect.
+        """
+        from cellpy.readers.cellpy_file import translate as cellpy_file_translate
+        from cellpy.readers.instruments.harmonize import ResetGranularityWarning
+        from cellpy.readers.instruments.legacy_adapter import read_legacy
+        from cellpy.readers.thread_warnings import capture
+        from cellpycore.config import default_schema
+
+        # Native names, whatever core is injected: harmonize always emits them.
+        s = default_schema().raw
+        data = None
+        raw_frames = []
+        last_data_point = last_cycle = None
+        for file_name in self.file_names:
+            _module_logger.debug(f"loading raw file: {file_name}")
+            if is_a_file:
+                file_name = internals.OtherPath(file_name)
+                # Remote files: skip the pre-copy STAT (an SSH handshake per
+                # cell, #901); the loader raises if the file is missing.
+                if not file_name.is_external and not file_name.is_file():
+                    raise NoDataFound(f"Could not find the file {file_name}")
+
+            # Vendor parse warnings stay silent, as before, but a rebase or a
+            # suspicious reset declaration must reach the user (#989, #1290).
+            with capture(record=True) as caught:
+                result, new_data = read_legacy(
+                    self.loader_class,
+                    file_name,
+                    refuse_copying=refuse_copying,
+                    pre_processor_hook=pre_processor_hook,
+                    wrap_errors=False,
+                    **kwargs,
                 )
+            for item in caught:
+                if issubclass(item.category, ResetGranularityWarning):
+                    warnings.warn(item.message, stacklevel=2)
+
+            if post_processor_hook is not None:
+                new_data = post_processor_hook(new_data)
+
+            raw = result.raw.to_pandas()
+            if data is None:
+                data = new_data
             else:
-                cellpy_file_translate.to_native(self.data)
+                if recalc:
+                    _shift_continuation_raw(
+                        raw,
+                        last_data_point=last_data_point,
+                        last_cycle=last_cycle,
+                        diff_time=self._continuation_time_shift(
+                            data.meta_common.start_datetime,
+                            new_data.meta_common.start_datetime,
+                        ),
+                        data_point_col=s.datapoint_num,
+                        cycle_col=s.cycle_num,
+                        test_time_col=s.test_time,
+                    )
+                if not isinstance(data.loaded_from, (list, tuple)):
+                    data.loaded_from = [data.loaded_from]
+                data.loaded_from.append(new_data.loaded_from)
+                data.raw_data_files.extend(new_data.raw_data_files)
+                data.raw_data_files_length.extend(new_data.raw_data_files_length)
+            raw_frames.append(raw)
+            last_data_point = _max_or(raw, s.datapoint_num, last_data_point)
+            last_cycle = _max_or(raw, s.cycle_num, last_cycle)
+
+        if len(raw_frames) > 1:
+            raw = externals.pandas.concat(raw_frames, ignore_index=True)
+        else:
+            raw = raw_frames[0]
+        del raw_frames
+        if not config.reader.sorted_data and s.datapoint_num in raw.columns:
+            raw = raw.sort_values(s.datapoint_num).reset_index(drop=True)
+
+        data.raw_units = self._set_raw_units()
+        # Route loader-parsed attributes into the meta boxes and stamp the
+        # compact test_id grouping key (0 for a single, unmerged test).
+        self._route_loader_meta_to_boxes(data)
+        raw[cellpy_file_translate._TEST_ID] = data.active_test_id
+        data.raw = raw
+        data._provenance = {
+            "uuid": str(uuid.uuid4()),
+            "source_kind": "db" if self.tester in DB_READER_INSTRUMENTS else "file",
+            "source_type": self.tester,
+            "source_uri": str(data.loaded_from),
+            "raw_file_names": [f.name for f in data.raw_data_files],
+            "loaded_datetime": datetime.datetime.now().isoformat(),
+        }
+        # The vendor summary / steps tables from the shell are still in
+        # legacy names.
+        if getattr(data, "steps", None) is not None and len(data.steps.columns):
+            steps = cellpy_file_translate.steps_to_native(data.steps)
+            if cellpy_file_translate._TEST_ID not in steps.columns:
+                steps = steps.assign(**{cellpy_file_translate._TEST_ID: 0})
+            data.steps = steps
+        if getattr(data, "summary", None) is not None and len(data.summary.columns):
+            summary = cellpy_file_translate.summary_to_native(data.summary)
+            if cellpy_file_translate._TEST_ID not in summary.columns:
+                summary = summary.assign(**{cellpy_file_translate._TEST_ID: 0})
+            data.summary = summary
+
+        self.data = data
+        _module_logger.debug(f"raw read through the loader contract ({len(raw.columns)} columns)")
         self._invent_a_cell_name(self.file_names)  # TODO (v1.0.0): fix me
         self.last_uploaded_from = "raw"
         self.last_uploaded_at = datetime.datetime.now()
