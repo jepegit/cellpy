@@ -59,7 +59,7 @@ def test_collect_dva_forwards_capacity_resolution_not_voltage_resolution(
     """dvdq differentiates along capacity: capacity_resolution must reach it,
     not voltage_resolution (the dqdv knob) -- guards the resolution-knob
     mixup between collect_ica and collect_dva."""
-    from cellpy.utils import ica as ica_mod
+    from cellpy import ica as ica_mod
 
     captured: dict = {}
     original = ica_mod.dvdq

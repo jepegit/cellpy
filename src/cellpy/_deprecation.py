@@ -192,6 +192,16 @@ def _seed_known_deprecations() -> None:
     ):
         _register(f"cellpy.utils.batch.{name}", replacement, removal="2.4", introduced="2.2")
 
+    # The cellpy.utils.ica and cellpy.utils.collectors re-export modules warn on
+    # import and go in 2.5 (#1327).
+    _register("cellpy.utils.ica", "cellpy.ica", removal="2.5", introduced="2.3")
+    _register(
+        "cellpy.utils.collectors",
+        "cellpy.collect (collectors) / cellpy.plotting (figure and legend helpers)",
+        removal="2.5",
+        introduced="2.3",
+    )
+
 
 if __name__ == "__main__":
     _seed_known_deprecations()

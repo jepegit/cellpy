@@ -2,8 +2,8 @@
 
 The shared plotting machinery. Figure loading and saving, legend and marker
 post-processing, and the plotly templates all live here in **one** copy —
-`cellpy.utils.plotutils` and `cellpy.utils.collectors` re-export from it, so
-existing imports keep working. `Batch.plot` delegates to
+`cellpy.utils.plotutils` re-exports from it, so existing imports keep working
+(`cellpy.utils.collectors` does too, but is deprecated and removed in 2.5). `Batch.plot` delegates to
 `cellpy.plotting.batch_summary_plot` (#658); the old
 `cellpy.utils.batch_tools.batch_plotters` module is gone.
 

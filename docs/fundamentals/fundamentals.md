@@ -57,7 +57,7 @@ formats or selecting data for specified step-types, are implemented as methods o
 addition, the `cellpy` library also consists of a rich set of utilities that can be
 used for further processing the data, both individually and within batch routines. Incremental capacity
 and differential voltage live on [`cellpy.ica`](../api/ica.md) (`dqdv` / `dvdq`);
-`cellpy.utils.ica` re-exports the same API. Other helpers include OCV
+`cellpy.utils.ica` is a deprecated re-export (removed in 2.5). Other helpers include OCV
 relaxation analysis.
 
 

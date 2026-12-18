@@ -30,7 +30,13 @@ plotly_available = importlib.util.find_spec("plotly") is not None
 # --- one implementation, reachable from the old names ------------------------
 
 
+# The shim warns on import (removed in 2.5, #1327); these tests check what it
+# still re-exports, so the warning is expected here.
+_SHIM_WARNING = "ignore:cellpy.utils.collectors is deprecated:DeprecationWarning"
+
+
 @pytest.mark.essential
+@pytest.mark.filterwarnings(_SHIM_WARNING)
 def test_figure_io_is_one_implementation():
     """These five existed as full copies in plotutils *and* collectors."""
     from cellpy.utils import collectors, plotutils
@@ -48,6 +54,7 @@ def test_figure_io_is_one_implementation():
 
 
 @pytest.mark.essential
+@pytest.mark.filterwarnings(_SHIM_WARNING)
 def test_legend_and_marker_helpers_are_one_implementation():
     """These existed in three places under two naming conventions."""
     from cellpy.utils import collectors, plotutils

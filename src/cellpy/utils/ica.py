@@ -1,20 +1,23 @@
-"""Compatibility re-export of [`cellpy.ica`][cellpy.ica].
+"""Deprecated compatibility re-export of [`cellpy.ica`][cellpy.ica].
 
 Incremental capacity analysis moved from ``cellpy.utils.ica`` to ``cellpy.ica``
 in 2.0: it is a first-class analysis, not a utility, and it now has a
 sibling in ``dvdq`` (differential voltage analysis).
 
 ```python
-from cellpy import ica          # preferred
-from cellpy.utils import ica    # still works
+from cellpy import ica          # use this
+from cellpy.utils import ica    # deprecated: warns once, removed in 2.5
 ```
 
-Both names refer to the same objects, so nothing breaks. This module carries no
-logic of its own — see [`cellpy.ica`][cellpy.ica] for the API. The 1.x helpers
+Both names refer to the same objects. Importing this module emits a
+``DeprecationWarning`` (once per process); it is **removed in 2.5**. This
+module carries no logic of its own — see [`cellpy.ica`][cellpy.ica] for the API. The 1.x helpers
 (`Converter`, `dqdv_cycle`, …) were removed in 2.1; see the migration guide.
 """
 
 from __future__ import annotations
+
+from cellpy._deprecation import warn_once
 
 from cellpy.ica import (  # noqa: F401
     CHARGE,
@@ -51,3 +54,7 @@ __all__ = [
     "transform_half_cycle",
     "value_bounds",
 ]
+
+# Module-level: the body runs once per process, so this warns once, pointing at
+# the importing line (importlib's own frames are skipped by ``warnings``).
+warn_once("cellpy.utils.ica", "cellpy.ica", removal="2.5", introduced="2.3")

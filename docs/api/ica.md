@@ -4,12 +4,14 @@ Incremental capacity analysis (dQ/dV) and differential voltage analysis
 (dV/dQ).
 
 ```python
-from cellpy import ica          # preferred
-from cellpy.utils import ica    # same objects; kept as a re-export
+from cellpy import ica
 
 frame = ica.dqdv(c)                      # cycle, direction, voltage, capacity, dqdv
 frame = ica.dvdq(c, direction="charge")  # cycle, direction, capacity, voltage, dvdq
 ```
+
+`cellpy.utils.ica` is a deprecated re-export of the same objects: it warns on
+import and is removed in 2.5.
 
 Both verbs accept the same three kinds of source — a `CellpyCell`, a curve
 frame from `get_cap`, or a bare `(voltage, capacity)` pair — and the same
