@@ -484,16 +484,126 @@ def sequence_plotter(
         print(f"Backend '{backend}' not supported", end="")
         print(f" - supported backends: {supported_backends}")
         return
-    curves = None
 
     # Shared legend-vs-colorbar policy for cycle-coloured figures (#928).
     # Popped here so the knobs never leak into a backend call, whatever the
     # method; only the cycle-coloured layouts act on the result.
     cycle_legend_options = pop_cycle_legend_options(None, kwargs)
-    cycle_legend_mode = "legend"
 
-    # ----------------- parsing arguments -----------------------------
+    labels, plotly_arguments, seaborn_arguments = _sequence_base_arguments(
+        collected_curves,
+        method=method,
+        x=x,
+        y=y,
+        z=z,
+        g=g,
+        group=group,
+        subgroup=subgroup,
+        x_label=x_label,
+        x_unit=x_unit,
+        y_label=y_label,
+        y_unit=y_unit,
+        z_label=z_label,
+        z_unit=z_unit,
+        standard_deviation=standard_deviation,
+        markers=markers,
+        cols=cols,
+        nbinsx=nbinsx,
+        histfunc=histfunc,
+    )
+    curves, z, g, group_cells = _sequence_layout(
+        collected_curves,
+        plotly_arguments,
+        seaborn_arguments,
+        method=method,
+        y=y,
+        z=z,
+        g=g,
+        group=group,
+        subgroup=subgroup,
+        cycles=cycles,
+        direction=direction,
+        direction_col=direction_col,
+        histscale=histscale,
+        markers=markers,
+        group_cells=group_cells,
+        facetplot=facetplot,
+    )
 
+    if backend == "plotly":
+        return _sequence_plotly(
+            curves,
+            plotly_arguments,
+            kwargs,
+            method=method,
+            z=z,
+            g=g,
+            group=group,
+            y_label=y_label,
+            y_unit=y_unit,
+            z_label=z_label,
+            y_label_mapper=y_label_mapper,
+            histscale=histscale,
+            direction=direction,
+            direction_col=direction_col,
+            markers=markers,
+            group_cells=group_cells,
+            group_legend_muting=group_legend_muting,
+            palette_discrete=palette_discrete,
+            palette_continuous=palette_continuous,
+            palette_range=palette_range,
+            cycle_legend_options=cycle_legend_options,
+            height=height,
+            width=width,
+            spread=spread,
+        )
+
+    if backend == "seaborn":
+        return _sequence_seaborn(
+            curves,
+            seaborn_arguments,
+            labels,
+            kwargs,
+            method=method,
+            x=x,
+            y=y,
+            z=z,
+            x_label=x_label,
+            y_label=y_label,
+            y_label_mapper=y_label_mapper,
+            palette_discrete=palette_discrete,
+            palette_continuous=palette_continuous,
+        )
+
+    print(f"{backend} not implemented yet")
+
+
+# ----------------- sequence_plotter helpers (#1332) -----------------------------
+
+
+def _sequence_base_arguments(
+    collected_curves: pd.DataFrame,
+    *,
+    method: str,
+    x: str,
+    y: str,
+    z: str,
+    g: str,
+    group: str,
+    subgroup: str,
+    x_label: str,
+    x_unit: str,
+    y_label: str,
+    y_unit: str,
+    z_label: str,
+    z_unit: str,
+    standard_deviation: Optional[str],
+    markers: bool,
+    cols: int,
+    nbinsx: int,
+    histfunc: str,
+) -> tuple[dict, dict, dict]:
+    """Axis labels and the method's base plotly / seaborn arguments."""
     if method == "film":
         labels = {
             f"{x}": f"{x_label} ({x_unit})",
@@ -508,7 +618,6 @@ def sequence_plotter(
             nbinsx=nbinsx,
             histfunc=histfunc,
         )
-
         seaborn_arguments = dict(x=x, y=z, z=y, labels=labels, row=g, col=subgroup)
 
     elif method == "summary":
@@ -534,6 +643,60 @@ def sequence_plotter(
         plotly_arguments = dict(x=x, y=y, labels=labels, facet_col_wrap=cols)
         seaborn_arguments = dict(x=x, y=y, labels=labels, row=group, col=subgroup)
 
+    return labels, plotly_arguments, seaborn_arguments
+
+
+def _filter_cycles(collected_curves: pd.DataFrame, cycle_col: str, cycles) -> pd.DataFrame:
+    """Keep only ``cycles`` (all rows when ``cycles`` is None)."""
+    if cycles is not None:
+        return collected_curves.loc[collected_curves[cycle_col].isin(cycles), :]
+    return collected_curves
+
+
+def _color_by_group(plotly_arguments: dict, seaborn_arguments: dict, group: str, subgroup: str) -> None:
+    """Colour by group and mark the sub-group with a symbol / line style."""
+    plotly_arguments["color"] = group
+    plotly_arguments["symbol"] = subgroup
+    seaborn_arguments["hue"] = group
+    seaborn_arguments["style"] = subgroup
+
+
+def _scale_film_values(curves: pd.DataFrame, y: str, histscale: Optional[str]) -> None:
+    """Rescale the film value column in place (assuming ``y`` is the value axis)."""
+    if histscale == "abs-log":
+        curves[y] = curves[y].apply(np.abs).apply(np.log)
+    elif histscale == "abs":
+        curves[y] = curves[y].apply(np.abs)
+    elif histscale == "norm":
+        curves[y] = curves[y].apply(np.abs)
+
+
+def _sequence_layout(
+    collected_curves: pd.DataFrame,
+    plotly_arguments: dict,
+    seaborn_arguments: dict,
+    *,
+    method: str,
+    y: str,
+    z: str,
+    g: str,
+    group: str,
+    subgroup: str,
+    cycles,
+    direction: str,
+    direction_col: str,
+    histscale: Optional[str],
+    markers: bool,
+    group_cells: bool,
+    facetplot: bool,
+):
+    """Select the rows to plot and add the layout's facet / colour arguments.
+
+    Updates the argument dicts in place. Returns ``(curves, z, g, group_cells)``;
+    ``fig_pr_cycle`` swaps ``z`` and ``g``, the cycle-coloured layouts turn
+    ``group_cells`` off, and an unknown method gives ``curves=None``.
+    """
+    curves = None
     if method in ["fig_pr_cell", "film"]:
         group_cells = False
         if method == "fig_pr_cell":
@@ -549,29 +712,17 @@ def sequence_plotter(
 
         # Filter on ``z`` (cycle column) — capacity curves use ``cycle_num``,
         # ICA uses ``cycle`` (#679). Do not hardcode ``.cycle``.
-        if cycles is not None:
-            curves = collected_curves.loc[collected_curves[z].isin(cycles), :]
-        else:
-            curves = collected_curves
+        curves = _filter_cycles(collected_curves, z, cycles)
         # Line + film honour direction (#821); film used to be the only path.
         curves = _select_direction(curves, direction, direction_col)
         logger.debug(f"filtered_curves:\n{curves}")
 
         if method == "film":
-            # scaling (assuming 'y' is the "value" axis):
-            if histscale == "abs-log":
-                curves[y] = curves[y].apply(np.abs).apply(np.log)
-            elif histscale == "abs":
-                curves[y] = curves[y].apply(np.abs)
-            elif histscale == "norm":
-                curves[y] = curves[y].apply(np.abs)
+            _scale_film_values(curves, y, histscale)
 
     elif method == "fig_pr_cycle":
         # Filter before swapping ``z``/``g`` so ``z`` is still the cycle column.
-        if cycles is not None:
-            curves = collected_curves.loc[collected_curves[z].isin(cycles), :]
-        else:
-            curves = collected_curves
+        curves = _filter_cycles(collected_curves, z, cycles)
         curves = _select_direction(curves, direction, direction_col)
 
         z, g = g, z
@@ -579,10 +730,7 @@ def sequence_plotter(
         seaborn_arguments["col"] = g
 
         if group_cells:
-            plotly_arguments["color"] = group
-            plotly_arguments["symbol"] = subgroup
-            seaborn_arguments["hue"] = group
-            seaborn_arguments["style"] = subgroup
+            _color_by_group(plotly_arguments, seaborn_arguments, group, subgroup)
         else:
             plotly_arguments["markers"] = markers
             plotly_arguments["color"] = z
@@ -591,430 +739,572 @@ def sequence_plotter(
 
     elif method == "summary":
         # Summary collectors label the cycle column ``cycle``.
-        if cycles is not None:
-            curves = collected_curves.loc[collected_curves.cycle.isin(cycles), :]
-        else:
-            curves = collected_curves
+        curves = _filter_cycles(collected_curves, "cycle", cycles)
 
         if group_cells:
-            plotly_arguments["color"] = group
-            plotly_arguments["symbol"] = subgroup
-            seaborn_arguments["hue"] = group
-            seaborn_arguments["style"] = subgroup
+            _color_by_group(plotly_arguments, seaborn_arguments, group, subgroup)
         else:
             plotly_arguments["color"] = z
             seaborn_arguments["hue"] = z
 
-    # ----------------- individual plotting calls  -----------------------------
-    # TODO: move as much as possible up to the parsing of arguments
-    #   (i.e. prepare for future refactoring)
+    return curves, z, g, group_cells
 
-    if backend == "plotly":
-        if method == "fig_pr_cell":
-            start, end = 0.0, 1.0
-            if palette_range is not None:
-                start, end = palette_range
-            unique_cycle_numbers = curves[z].unique()
-            number_of_colors = len(unique_cycle_numbers)
-            # Same rule (and same default limit) as the single-cell
-            # ``cycles_plot`` / ``ica_plot``: a long discrete legend becomes a
-            # colorbar (#928).
-            cycle_legend_mode = resolve_cycle_legend_mode(
-                number_of_colors, **cycle_legend_options
-            )
-            if number_of_colors > 1:
-                selected_colors = px.colors.sample_colorscale(
-                    palette_continuous, number_of_colors, low=start, high=end
-                )
-                plotly_arguments["color_discrete_sequence"] = selected_colors
-        elif method == "fig_pr_cycle":
-            if palette_discrete is not None:
-                # plotly_arguments["color_discrete_sequence"] = getattr(px.colors.sequential, palette_discrete)
-                logger.debug(
-                    f"palette_discrete is not implemented yet ({palette_discrete})"
-                )
 
-        elif method == "film":
-            number_of_colors = 10
-            start, end = 0.0, 1.0
-            if palette_range is not None:
-                start, end = palette_range
-            plotly_arguments["color_continuous_scale"] = px.colors.sample_colorscale(
+# ----------------- plotly ---------------------------------------------------------
+
+
+def _plotly_color_arguments(
+    curves: pd.DataFrame,
+    plotly_arguments: dict,
+    *,
+    method: str,
+    z: str,
+    palette_discrete: Optional[str],
+    palette_continuous: str,
+    palette_range: Optional[tuple],
+    cycle_legend_options: dict,
+):
+    """Add palette arguments; return ``(cycle_legend_mode, unique_cycle_numbers)``."""
+    cycle_legend_mode = "legend"
+    unique_cycle_numbers = None
+    if method == "fig_pr_cell":
+        start, end = 0.0, 1.0
+        if palette_range is not None:
+            start, end = palette_range
+        unique_cycle_numbers = curves[z].unique()
+        number_of_colors = len(unique_cycle_numbers)
+        # Same rule (and same default limit) as the single-cell
+        # ``cycles_plot`` / ``ica_plot``: a long discrete legend becomes a
+        # colorbar (#928).
+        cycle_legend_mode = resolve_cycle_legend_mode(number_of_colors, **cycle_legend_options)
+        if number_of_colors > 1:
+            selected_colors = px.colors.sample_colorscale(
                 palette_continuous, number_of_colors, low=start, high=end
             )
+            plotly_arguments["color_discrete_sequence"] = selected_colors
+    elif method == "fig_pr_cycle":
+        if palette_discrete is not None:
+            # plotly_arguments["color_discrete_sequence"] = getattr(px.colors.sequential, palette_discrete)
+            logger.debug(f"palette_discrete is not implemented yet ({palette_discrete})")
 
-        elif method == "summary":
-            logger.info("sequence-plotter - summary plotly")
-
-        # Must not reach px.line / spread_plot (unknown kwarg).
-        y_ranges = kwargs.pop("y_ranges", None) or {}
-
-        abs_facet_row_spacing = kwargs.pop("abs_facet_row_spacing", 20)
-        abs_facet_col_spacing = kwargs.pop("abs_facet_col_spacing", 20)
-        facet_row_spacing = kwargs.pop(
-            "facet_row_spacing", abs_facet_row_spacing / height if height else 0.1
+    elif method == "film":
+        number_of_colors = 10
+        start, end = 0.0, 1.0
+        if palette_range is not None:
+            start, end = palette_range
+        plotly_arguments["color_continuous_scale"] = px.colors.sample_colorscale(
+            palette_continuous, number_of_colors, low=start, high=end
         )
-        facet_col_spacing = kwargs.pop(
-            "facet_col_spacing", abs_facet_col_spacing / (width or 1000)
+
+    elif method == "summary":
+        logger.info("sequence-plotter - summary plotly")
+
+    return cycle_legend_mode, unique_cycle_numbers
+
+
+def _plotly_facet_spacing(plotly_arguments: dict, kwargs: dict, height, width) -> None:
+    """Pop the facet-spacing knobs from ``kwargs`` into ``plotly_arguments``."""
+    abs_facet_row_spacing = kwargs.pop("abs_facet_row_spacing", 20)
+    abs_facet_col_spacing = kwargs.pop("abs_facet_col_spacing", 20)
+    facet_row_spacing = kwargs.pop(
+        "facet_row_spacing", abs_facet_row_spacing / height if height else 0.1
+    )
+    facet_col_spacing = kwargs.pop("facet_col_spacing", abs_facet_col_spacing / (width or 1000))
+
+    plotly_arguments["facet_row_spacing"] = facet_row_spacing
+    plotly_arguments["facet_col_spacing"] = facet_col_spacing
+
+
+def _plotly_group_legends(fig, curves, *, group_legend_muting: bool, markers: bool) -> None:
+    """One legend entry per group (all cells in a group share a colour)."""
+    fig.for_each_trace(
+        functools.partial(
+            legend_replacer,
+            df=curves,
+            group_legends=group_legend_muting,
         )
+    )
+    if markers is not True:
+        fig.for_each_trace(remove_markers)
 
-        plotly_arguments["facet_row_spacing"] = facet_row_spacing
-        plotly_arguments["facet_col_spacing"] = facet_col_spacing
 
-        # direction="both": separate traces per half-cycle so Plotly does not
-        # join charge→discharge within a cycle (#821).
-        if (
-            method in ("fig_pr_cell", "fig_pr_cycle")
-            and _normalize_direction(direction) == "both"
-            and direction_col in curves.columns
-        ):
-            plotly_arguments["line_dash"] = direction_col
+def _plotly_line_figure(
+    curves: pd.DataFrame,
+    plotly_arguments: dict,
+    kwargs: dict,
+    *,
+    method: str,
+    z: str,
+    z_label: str,
+    palette_continuous: str,
+    cycle_legend_mode: str,
+    unique_cycle_numbers,
+    group_cells: bool,
+    group_legend_muting: bool,
+    markers: bool,
+):
+    """Per-cell / per-cycle line figure (``fig_pr_cell`` / ``fig_pr_cycle``)."""
+    fig = px.line(
+        curves,
+        **plotly_arguments,
+        **kwargs,
+    )
 
-        logger.debug(f"{plotly_arguments=}")
-        logger.debug(f"{kwargs=}")
-
-        fig = None
-        if method in ["fig_pr_cycle", "fig_pr_cell"]:
-            fig = px.line(
-                curves,
-                **plotly_arguments,
-                **kwargs,
+    if method == "fig_pr_cell" and cycle_legend_mode == "colorbar":
+        # Keep the per-cycle trace colours, drop the long legend and
+        # show the scale instead (#928).
+        try:
+            add_plotly_cycle_colorbar(
+                fig,
+                cycles=sorted(unique_cycle_numbers),
+                colormap=palette_continuous,
+                title=z_label,
             )
-
-            if method == "fig_pr_cell" and cycle_legend_mode == "colorbar":
-                # Keep the per-cycle trace colours, drop the long legend and
-                # show the scale instead (#928).
-                try:
-                    add_plotly_cycle_colorbar(
-                        fig,
-                        cycles=sorted(unique_cycle_numbers),
-                        colormap=palette_continuous,
-                        title=z_label,
-                    )
-                except (TypeError, ValueError) as e:
-                    logger.debug(f"sequence_plotter - no cycle colorbar: {e}")
-                else:
-                    fig.update_traces(showlegend=False)
-
-            if method == "fig_pr_cycle" and group_cells:
-                try:
-                    fig.for_each_trace(
-                        functools.partial(
-                            legend_replacer,
-                            df=curves,
-                            group_legends=group_legend_muting,
-                        )
-                    )
-                    if markers is not True:
-                        fig.for_each_trace(remove_markers)
-                except Exception as e:
-                    print(f"sequence_plotter - fig_pr_cycle - failed {e} [{z}]")
-
-        elif method == "film":
-            fig = px.density_heatmap(curves, **plotly_arguments, **kwargs)
-            if histscale is None:
-                color_bar_txt = f"{y_label} ({y_unit})"
-            else:
-                color_bar_txt = f"{y_label} ({histscale})"
-
-            if histscale == "hist-eq":
-                fig = fig.for_each_trace(lambda _x: _hist_eq(_x))
-
-            fig.update_layout(coloraxis_colorbar_title_text=color_bar_txt)
-
-        elif method == "summary":
-            if spread:
-                logger.info(
-                    "using spread is an experimental feature and might not work as expected"
-                )
-                fig = spread_plot(
-                    curves,
-                    plotly_arguments=plotly_arguments,
-                    y_label_mapper=y_label_mapper,
-                    **kwargs,
-                )
-            else:
-                # remove all kwargs that are only intended for spread_plot
-                _ = kwargs.pop("height_fractions_spread", None)
-                _ = plotly_arguments.pop("plotly_start_cell", None)
-                _ = plotly_arguments.pop("plotly_shared_xaxes", None)
-                _ = plotly_arguments.pop("plotly_vertical_spacing", None)
-                _ = kwargs.pop("plotly_start_cell", None)
-                _ = kwargs.pop("plotly_shared_xaxes", None)
-                _ = kwargs.pop("plotly_vertical_spacing", None)
-
-                fig = px.line(
-                    curves,
-                    **plotly_arguments,
-                    **kwargs,
-                )
-
-            if group_cells:  # all cells in same group has same color
-                try:
-                    fig.for_each_trace(
-                        functools.partial(
-                            legend_replacer,
-                            df=curves,
-                            group_legends=group_legend_muting,
-                        )
-                    )
-                    if markers is not True:
-                        fig.for_each_trace(remove_markers)
-                except Exception as e:
-                    print(f"sequence_plotter - summary - failed {e} [{group}]")
-
-            # Apply per-panel y-limits while facet annotations still spell
-            # ``variable=…`` (#804 / #801). Pretty-label cleanup clears them.
-            # Spread figures have no facet strips; lookup falls back to y-axis
-            # titles set by spread_plot (#817).
-            if y_ranges:
-                _apply_summary_y_ranges(fig, y_ranges, facet=g)
-
-            if y_label_mapper and not spread:
-                y_label_mapper = _plotly_y_label_cleaner(y_label_mapper)
-                annotations = fig.layout.annotations
-                if annotations:
-                    try:
-                        for annotation in annotations:
-                            text = annotation.text or ""
-                            if text.startswith("variable="):
-                                variable = text.split("=", 1)[1]
-                                label = y_label_mapper.get(variable)
-                            else:
-                                label = next(
-                                    (
-                                        v
-                                        for k, v in y_label_mapper.items()
-                                        if text.endswith(k)
-                                    ),
-                                    None,
-                                )
-                            if label is None:
-                                continue
-                            # Resolve the axis from the strip's own position
-                            # rather than assuming the annotation order lines
-                            # up with Plotly's row numbering (#923).
-                            key = _yaxis_key_for_facet_label(fig, text)
-                            if key is not None:
-                                y_axis_replacer(fig.layout[key], label)
-
-                        fig.update_annotations(text="")
-
-                    except Exception as e:
-                        print(
-                            f"sequence_plotter - summary - y-label mapper failed {e} [{group}]"
-                        )
-                else:
-                    try:
-                        fig.for_each_yaxis(
-                            functools.partial(y_axis_replacer, label=y_label_mapper),
-                        )
-                    except Exception as e:
-                        print(
-                            f"sequence_plotter - summary - y-label mapper - no annotations - failed {e} [{group}]"
-                        )
-                        print(f"y_label_mapper: {y_label_mapper}")
-                        print(f"annotations: {annotations}")
-
+        except (TypeError, ValueError) as e:
+            logger.debug(f"sequence_plotter - no cycle colorbar: {e}")
         else:
-            print(f"method '{method}' is not supported by plotly")
+            fig.update_traces(showlegend=False)
 
-        # Cycles / film / ICA: pretty facet strips (keep strip; #820).
-        # Summary keeps its own clear-strip + y-title path above (#801).
-        if fig is not None and method in ("fig_pr_cell", "fig_pr_cycle", "film"):
-            _pretty_print_facet_strips(fig)
+    if method == "fig_pr_cycle" and group_cells:
+        try:
+            _plotly_group_legends(fig, curves, group_legend_muting=group_legend_muting, markers=markers)
+        except Exception as e:
+            print(f"sequence_plotter - fig_pr_cycle - failed {e} [{z}]")
+    return fig
 
-        return fig
 
-    if backend == "seaborn":
-        number_of_data_points = len(curves)
-        if number_of_data_points > MAX_POINTS_SEABORN_FACET_GRID:
-            print(
-                f"WARNING! Too many data points for seaborn to plot: "
-                f"{number_of_data_points} > {MAX_POINTS_SEABORN_FACET_GRID}"
-            )
-            print(
-                "  - Try to reduce the number of data points "
-                "e.g. by selecting fewer cycles and interpolating "
-                "using the `number_of_points` and `max_cycle` or `cycles_to_plot` arguments."
-            )
-            return
-
-        if method == "fig_pr_cell":
-            seaborn_arguments["height"] = kwargs.pop("height", 3)
-            seaborn_arguments["aspect"] = kwargs.pop("height", 1)
-            sns.set_theme(style="darkgrid")
-            x = seaborn_arguments.get("x", _CCOLS.capacity)
-            y = seaborn_arguments.get("y", _CCOLS.potential)
-            row = seaborn_arguments.get("row", hdr_journal.group)
-            hue = seaborn_arguments.get("hue", _CCOLS.cycle_num)
-            col = seaborn_arguments.get("col", hdr_journal.sub_group)
-            height = seaborn_arguments.get("height", 3)
-            aspect = seaborn_arguments.get("aspect", 1)
-
-            if palette_discrete is not None:
-                seaborn_arguments["palette"] = getattr(
-                    sns.color_palette, palette_discrete
-                )
-
-            number_of_columns = len(curves[col].unique())
-            if number_of_columns > 6:
-                print(
-                    f"WARNING! {number_of_columns} columns is a lot for seaborn to plot"
-                )
-                print(
-                    "  - consider making the plot manually (use the `.data` attribute to get the data)"
-                )
-
-            legend_items = curves[hue].unique()
-            number_of_legends = len(legend_items)
-            palette = (
-                seaborn_arguments.get("palette", "viridis")
-                if number_of_legends > 10
-                else None
-            )
-
-            g = sns.FacetGrid(
-                curves,
-                hue=hue,
-                row=row,
-                col=col,
-                height=height,
-                aspect=aspect,
-                palette=palette,
-            )
-
-            g.map(plt.plot, x, y)
-
-            if number_of_legends > 10:
-                vmin = legend_items.min()
-                vmax = legend_items.max()
-
-                sm = plt.cm.ScalarMappable(
-                    cmap=palette, norm=plt.Normalize(vmin=vmin, vmax=vmax)
-                )
-                cbar = g.figure.colorbar(
-                    sm,
-                    ax=g.figure.axes,
-                    location="right",
-                    extend="max",
-                    # pad=0.05/number_of_columns,
-                )
-                cbar.ax.set_title("Cycle")
-            else:
-                g.add_legend()
-
-            fig = g.fig
-            g.set_xlabels(labels[x])
-            g.set_ylabels(labels[y])
-            return fig
-
-        if method == "fig_pr_cycle":
-            sns.set_theme(style="darkgrid")
-            seaborn_arguments["height"] = 4
-            seaborn_arguments["aspect"] = 3
-            seaborn_arguments["linewidth"] = 2.0
-            g = sns.FacetGrid(
-                curves,
-                hue=z,
-                height=seaborn_arguments["height"],
-                aspect=seaborn_arguments["aspect"],
-            )
-            g.map(plt.plot, x, y)
-            fig = g.fig
-            g.set_xlabels(x_label)
-            g.set_ylabels(y_label)
-            g.add_legend()
-            return fig
-
-        if method == "film":
-            sns.set_theme(style="darkgrid")
-            seaborn_arguments["height"] = 4
-            seaborn_arguments["aspect"] = 3
-            seaborn_arguments["linewidth"] = 2.0
-            g = sns.FacetGrid(
-                curves,
-                hue=z,
-                height=seaborn_arguments["height"],
-                aspect=seaborn_arguments["aspect"],
-            )
-            g.map(
-                sns.kdeplot,
-                y,
-                x,
-                fill=True,
-                thresh=0,
-                levels=100,
-                cmap=palette_continuous,
-            )
-            fig = g.fig
-            g.set_xlabels(x_label)
-            g.set_ylabels(y_label)
-            g.add_legend()
-            return fig
-
-        if method == "summary":
-            sns.set_theme(style="darkgrid")
-            seaborn_arguments["height"] = 4
-            seaborn_arguments["aspect"] = 3
-            seaborn_arguments["linewidth"] = 2.0
-
-            x = seaborn_arguments.get("x", "cycle")
-            y = seaborn_arguments.get("y", "mean")
-            hue = seaborn_arguments.get("hue", None)
-
-            labels = seaborn_arguments.get("labels", None)
-            x_label = labels.get(x, x)
-
-            std = seaborn_arguments.get("error_y", None)
-            marker = "o" if seaborn_arguments.get("markers", False) else None
-            row = seaborn_arguments.get("row", None)
-
-            g = sns.FacetGrid(
-                curves,
-                hue=hue,
-                height=seaborn_arguments["height"],
-                aspect=seaborn_arguments["aspect"],
-                row=row,
-            )
-
-            if std:
-                g.map(plt.errorbar, x, y, std, marker=marker, elinewidth=0.5, capsize=2)
-            else:
-                g.map(plt.plot, x, y, marker=marker)
-
-            fig = g.figure
-
-            g.set_xlabels(x_label)
-            if y_label_mapper:
-                # ``y_label_mapper`` is keyed by variable name (summary_plotter
-                # builds one by default); the FacetGrid rows are in
-                # ``g.row_names`` order. Fall back to positional keys for the
-                # legacy list/dict-by-index shape (#925).
-                row_names = list(getattr(g, "row_names", None) or [])
-                mapper = y_label_mapper if isinstance(y_label_mapper, dict) else None
-                for i, ax in enumerate(g.axes.flat):
-                    label = None
-                    if mapper is not None and i < len(row_names):
-                        label = mapper.get(row_names[i])
-                    if label is None:
-                        try:
-                            label = y_label_mapper[i]
-                        except (KeyError, IndexError, TypeError):
-                            label = None
-                    if label is not None:
-                        ax.set_ylabel(label)
-            g.add_legend()
-            return fig
-
-    elif backend == "matplotlib":
-        print(f"{backend} not implemented yet")
-
-    elif backend == "bokeh":
-        print(f"{backend} not implemented yet")
-
+def _plotly_film_figure(
+    curves: pd.DataFrame,
+    plotly_arguments: dict,
+    kwargs: dict,
+    *,
+    y_label: str,
+    y_unit: str,
+    histscale: Optional[str],
+):
+    """Film (density heatmap) figure."""
+    fig = px.density_heatmap(curves, **plotly_arguments, **kwargs)
+    if histscale is None:
+        color_bar_txt = f"{y_label} ({y_unit})"
     else:
-        print(f"{backend} not implemented yet")
+        color_bar_txt = f"{y_label} ({histscale})"
+
+    if histscale == "hist-eq":
+        fig = fig.for_each_trace(lambda _x: _hist_eq(_x))
+
+    fig.update_layout(coloraxis_colorbar_title_text=color_bar_txt)
+    return fig
+
+
+def _apply_summary_y_label_mapper(fig, y_label_mapper: dict, *, group: str) -> None:
+    """Move facet-strip labels to the y-axis titles (summary, non-spread)."""
+    y_label_mapper = _plotly_y_label_cleaner(y_label_mapper)
+    annotations = fig.layout.annotations
+    if annotations:
+        try:
+            for annotation in annotations:
+                text = annotation.text or ""
+                if text.startswith("variable="):
+                    variable = text.split("=", 1)[1]
+                    label = y_label_mapper.get(variable)
+                else:
+                    label = next(
+                        (v for k, v in y_label_mapper.items() if text.endswith(k)),
+                        None,
+                    )
+                if label is None:
+                    continue
+                # Resolve the axis from the strip's own position
+                # rather than assuming the annotation order lines
+                # up with Plotly's row numbering (#923).
+                key = _yaxis_key_for_facet_label(fig, text)
+                if key is not None:
+                    y_axis_replacer(fig.layout[key], label)
+
+            fig.update_annotations(text="")
+
+        except Exception as e:
+            print(f"sequence_plotter - summary - y-label mapper failed {e} [{group}]")
+    else:
+        try:
+            fig.for_each_yaxis(
+                functools.partial(y_axis_replacer, label=y_label_mapper),
+            )
+        except Exception as e:
+            print(
+                f"sequence_plotter - summary - y-label mapper - no annotations - failed {e} [{group}]"
+            )
+            print(f"y_label_mapper: {y_label_mapper}")
+            print(f"annotations: {annotations}")
+
+
+def _plotly_summary_figure(
+    curves: pd.DataFrame,
+    plotly_arguments: dict,
+    kwargs: dict,
+    *,
+    g: str,
+    group: str,
+    y_label_mapper,
+    y_ranges: dict,
+    group_cells: bool,
+    group_legend_muting: bool,
+    markers: bool,
+    spread: bool,
+):
+    """Summary figure (value vs cycle, one facet row per variable)."""
+    if spread:
+        logger.info("using spread is an experimental feature and might not work as expected")
+        fig = spread_plot(
+            curves,
+            plotly_arguments=plotly_arguments,
+            y_label_mapper=y_label_mapper,
+            **kwargs,
+        )
+    else:
+        # remove all kwargs that are only intended for spread_plot
+        _ = kwargs.pop("height_fractions_spread", None)
+        _ = plotly_arguments.pop("plotly_start_cell", None)
+        _ = plotly_arguments.pop("plotly_shared_xaxes", None)
+        _ = plotly_arguments.pop("plotly_vertical_spacing", None)
+        _ = kwargs.pop("plotly_start_cell", None)
+        _ = kwargs.pop("plotly_shared_xaxes", None)
+        _ = kwargs.pop("plotly_vertical_spacing", None)
+
+        fig = px.line(
+            curves,
+            **plotly_arguments,
+            **kwargs,
+        )
+
+    if group_cells:  # all cells in same group has same color
+        try:
+            _plotly_group_legends(fig, curves, group_legend_muting=group_legend_muting, markers=markers)
+        except Exception as e:
+            print(f"sequence_plotter - summary - failed {e} [{group}]")
+
+    # Apply per-panel y-limits while facet annotations still spell
+    # ``variable=…`` (#804 / #801). Pretty-label cleanup clears them.
+    # Spread figures have no facet strips; lookup falls back to y-axis
+    # titles set by spread_plot (#817).
+    if y_ranges:
+        _apply_summary_y_ranges(fig, y_ranges, facet=g)
+
+    if y_label_mapper and not spread:
+        _apply_summary_y_label_mapper(fig, y_label_mapper, group=group)
+    return fig
+
+
+def _sequence_plotly(
+    curves: pd.DataFrame,
+    plotly_arguments: dict,
+    kwargs: dict,
+    *,
+    method: str,
+    z: str,
+    g: str,
+    group: str,
+    y_label: str,
+    y_unit: str,
+    z_label: str,
+    y_label_mapper,
+    histscale: Optional[str],
+    direction: str,
+    direction_col: str,
+    markers: bool,
+    group_cells: bool,
+    group_legend_muting: bool,
+    palette_discrete: Optional[str],
+    palette_continuous: str,
+    palette_range: Optional[tuple],
+    cycle_legend_options: dict,
+    height,
+    width,
+    spread: bool,
+):
+    """Plotly backend of `sequence_plotter`."""
+    cycle_legend_mode, unique_cycle_numbers = _plotly_color_arguments(
+        curves,
+        plotly_arguments,
+        method=method,
+        z=z,
+        palette_discrete=palette_discrete,
+        palette_continuous=palette_continuous,
+        palette_range=palette_range,
+        cycle_legend_options=cycle_legend_options,
+    )
+
+    # Must not reach px.line / spread_plot (unknown kwarg).
+    y_ranges = kwargs.pop("y_ranges", None) or {}
+    _plotly_facet_spacing(plotly_arguments, kwargs, height, width)
+
+    # direction="both": separate traces per half-cycle so Plotly does not
+    # join charge→discharge within a cycle (#821).
+    if (
+        method in ("fig_pr_cell", "fig_pr_cycle")
+        and _normalize_direction(direction) == "both"
+        and direction_col in curves.columns
+    ):
+        plotly_arguments["line_dash"] = direction_col
+
+    logger.debug(f"{plotly_arguments=}")
+    logger.debug(f"{kwargs=}")
+
+    fig = None
+    if method in ["fig_pr_cycle", "fig_pr_cell"]:
+        fig = _plotly_line_figure(
+            curves,
+            plotly_arguments,
+            kwargs,
+            method=method,
+            z=z,
+            z_label=z_label,
+            palette_continuous=palette_continuous,
+            cycle_legend_mode=cycle_legend_mode,
+            unique_cycle_numbers=unique_cycle_numbers,
+            group_cells=group_cells,
+            group_legend_muting=group_legend_muting,
+            markers=markers,
+        )
+    elif method == "film":
+        fig = _plotly_film_figure(
+            curves, plotly_arguments, kwargs, y_label=y_label, y_unit=y_unit, histscale=histscale
+        )
+    elif method == "summary":
+        fig = _plotly_summary_figure(
+            curves,
+            plotly_arguments,
+            kwargs,
+            g=g,
+            group=group,
+            y_label_mapper=y_label_mapper,
+            y_ranges=y_ranges,
+            group_cells=group_cells,
+            group_legend_muting=group_legend_muting,
+            markers=markers,
+            spread=spread,
+        )
+    else:
+        print(f"method '{method}' is not supported by plotly")
+
+    # Cycles / film / ICA: pretty facet strips (keep strip; #820).
+    # Summary keeps its own clear-strip + y-title path above (#801).
+    if fig is not None and method in ("fig_pr_cell", "fig_pr_cycle", "film"):
+        _pretty_print_facet_strips(fig)
+
+    return fig
+
+
+# ----------------- seaborn --------------------------------------------------------
+
+
+def _seaborn_per_cell(
+    curves: pd.DataFrame,
+    seaborn_arguments: dict,
+    labels: dict,
+    kwargs: dict,
+    *,
+    palette_discrete: Optional[str],
+):
+    seaborn_arguments["height"] = kwargs.pop("height", 3)
+    seaborn_arguments["aspect"] = kwargs.pop("height", 1)
+    sns.set_theme(style="darkgrid")
+    x = seaborn_arguments.get("x", _CCOLS.capacity)
+    y = seaborn_arguments.get("y", _CCOLS.potential)
+    row = seaborn_arguments.get("row", hdr_journal.group)
+    hue = seaborn_arguments.get("hue", _CCOLS.cycle_num)
+    col = seaborn_arguments.get("col", hdr_journal.sub_group)
+    height = seaborn_arguments.get("height", 3)
+    aspect = seaborn_arguments.get("aspect", 1)
+
+    if palette_discrete is not None:
+        seaborn_arguments["palette"] = getattr(sns.color_palette, palette_discrete)
+
+    number_of_columns = len(curves[col].unique())
+    if number_of_columns > 6:
+        print(f"WARNING! {number_of_columns} columns is a lot for seaborn to plot")
+        print("  - consider making the plot manually (use the `.data` attribute to get the data)")
+
+    legend_items = curves[hue].unique()
+    number_of_legends = len(legend_items)
+    palette = seaborn_arguments.get("palette", "viridis") if number_of_legends > 10 else None
+
+    g = sns.FacetGrid(
+        curves,
+        hue=hue,
+        row=row,
+        col=col,
+        height=height,
+        aspect=aspect,
+        palette=palette,
+    )
+
+    g.map(plt.plot, x, y)
+
+    if number_of_legends > 10:
+        vmin = legend_items.min()
+        vmax = legend_items.max()
+
+        sm = plt.cm.ScalarMappable(cmap=palette, norm=plt.Normalize(vmin=vmin, vmax=vmax))
+        cbar = g.figure.colorbar(
+            sm,
+            ax=g.figure.axes,
+            location="right",
+            extend="max",
+            # pad=0.05/number_of_columns,
+        )
+        cbar.ax.set_title("Cycle")
+    else:
+        g.add_legend()
+
+    fig = g.fig
+    g.set_xlabels(labels[x])
+    g.set_ylabels(labels[y])
+    return fig
+
+
+def _seaborn_facet_grid(curves: pd.DataFrame, seaborn_arguments: dict, **grid_kwargs):
+    """Darkgrid ``FacetGrid`` with the wide (4 x 3) default panel."""
+    sns.set_theme(style="darkgrid")
+    seaborn_arguments["height"] = 4
+    seaborn_arguments["aspect"] = 3
+    seaborn_arguments["linewidth"] = 2.0
+    return sns.FacetGrid(
+        curves,
+        height=seaborn_arguments["height"],
+        aspect=seaborn_arguments["aspect"],
+        **grid_kwargs,
+    )
+
+
+def _seaborn_per_cycle(curves, seaborn_arguments, *, x, y, z, x_label, y_label):
+    g = _seaborn_facet_grid(curves, seaborn_arguments, hue=z)
+    g.map(plt.plot, x, y)
+    fig = g.fig
+    g.set_xlabels(x_label)
+    g.set_ylabels(y_label)
+    g.add_legend()
+    return fig
+
+
+def _seaborn_film(curves, seaborn_arguments, *, x, y, z, x_label, y_label, palette_continuous):
+    g = _seaborn_facet_grid(curves, seaborn_arguments, hue=z)
+    g.map(
+        sns.kdeplot,
+        y,
+        x,
+        fill=True,
+        thresh=0,
+        levels=100,
+        cmap=palette_continuous,
+    )
+    fig = g.fig
+    g.set_xlabels(x_label)
+    g.set_ylabels(y_label)
+    g.add_legend()
+    return fig
+
+
+def _seaborn_summary_y_labels(g, y_label_mapper) -> None:
+    # ``y_label_mapper`` is keyed by variable name (summary_plotter
+    # builds one by default); the FacetGrid rows are in
+    # ``g.row_names`` order. Fall back to positional keys for the
+    # legacy list/dict-by-index shape (#925).
+    row_names = list(getattr(g, "row_names", None) or [])
+    mapper = y_label_mapper if isinstance(y_label_mapper, dict) else None
+    for i, ax in enumerate(g.axes.flat):
+        label = None
+        if mapper is not None and i < len(row_names):
+            label = mapper.get(row_names[i])
+        if label is None:
+            try:
+                label = y_label_mapper[i]
+            except (KeyError, IndexError, TypeError):
+                label = None
+        if label is not None:
+            ax.set_ylabel(label)
+
+
+def _seaborn_summary(curves, seaborn_arguments, *, y_label_mapper):
+    x = seaborn_arguments.get("x", "cycle")
+    y = seaborn_arguments.get("y", "mean")
+    hue = seaborn_arguments.get("hue", None)
+
+    labels = seaborn_arguments.get("labels", None)
+    x_label = labels.get(x, x)
+
+    std = seaborn_arguments.get("error_y", None)
+    marker = "o" if seaborn_arguments.get("markers", False) else None
+    row = seaborn_arguments.get("row", None)
+
+    g = _seaborn_facet_grid(curves, seaborn_arguments, hue=hue, row=row)
+
+    if std:
+        g.map(plt.errorbar, x, y, std, marker=marker, elinewidth=0.5, capsize=2)
+    else:
+        g.map(plt.plot, x, y, marker=marker)
+
+    fig = g.figure
+
+    g.set_xlabels(x_label)
+    if y_label_mapper:
+        _seaborn_summary_y_labels(g, y_label_mapper)
+    g.add_legend()
+    return fig
+
+
+def _sequence_seaborn(
+    curves: pd.DataFrame,
+    seaborn_arguments: dict,
+    labels: dict,
+    kwargs: dict,
+    *,
+    method: str,
+    x: str,
+    y: str,
+    z: str,
+    x_label: str,
+    y_label: str,
+    y_label_mapper,
+    palette_discrete: Optional[str],
+    palette_continuous: str,
+):
+    """Seaborn backend of `sequence_plotter`."""
+    number_of_data_points = len(curves)
+    if number_of_data_points > MAX_POINTS_SEABORN_FACET_GRID:
+        print(
+            f"WARNING! Too many data points for seaborn to plot: "
+            f"{number_of_data_points} > {MAX_POINTS_SEABORN_FACET_GRID}"
+        )
+        print(
+            "  - Try to reduce the number of data points "
+            "e.g. by selecting fewer cycles and interpolating "
+            "using the `number_of_points` and `max_cycle` or `cycles_to_plot` arguments."
+        )
+        return
+
+    if method == "fig_pr_cell":
+        return _seaborn_per_cell(
+            curves, seaborn_arguments, labels, kwargs, palette_discrete=palette_discrete
+        )
+    if method == "fig_pr_cycle":
+        return _seaborn_per_cycle(
+            curves, seaborn_arguments, x=x, y=y, z=z, x_label=x_label, y_label=y_label
+        )
+    if method == "film":
+        return _seaborn_film(
+            curves,
+            seaborn_arguments,
+            x=x,
+            y=y,
+            z=z,
+            x_label=x_label,
+            y_label=y_label,
+            palette_continuous=palette_continuous,
+        )
+    if method == "summary":
+        return _seaborn_summary(curves, seaborn_arguments, y_label_mapper=y_label_mapper)
+    return None
 
 
 def _resolve_share_y(

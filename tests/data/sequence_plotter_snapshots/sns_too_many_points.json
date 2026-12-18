@@ -1,0 +1,1 @@
+{"error": null, "figure": {"kind": "none"}, "stdout": "WARNING! Too many data points for seaborn to plot: 60003 > 60000\n  - Try to reduce the number of data points e.g. by selecting fewer cycles and interpolating using the `number_of_points` and `max_cycle` or `cycles_to_plot` arguments.\n", "warnings": []}
