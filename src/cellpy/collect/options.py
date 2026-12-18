@@ -17,7 +17,7 @@ from typing import Any, Callable
 from cellpy._deprecation import warn_once
 
 #: A transform is a pure frame -> frame step applied after collection.
-Transform = Callable[["object"], "object"]
+Transform = Callable[[Any], Any]
 
 
 @dataclass(frozen=True)

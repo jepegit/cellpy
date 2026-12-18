@@ -177,7 +177,7 @@ def _strip_none_values(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def _collect_env_overrides(env_file: Path | None) -> dict[str, Any]:
-    raw: dict[str, str | None] = {}
+    raw: dict[str, str] = {}
     if env_file and env_file.is_file():
         raw.update({k: v for k, v in dotenv_values(env_file).items() if v is not None})
     elif env_file:

@@ -158,7 +158,7 @@ def collect_summaries(
 
     if frame.height and (opts.replace_inf_with_nan or opts.replace_extremes_with_nan):
         if grouped:
-            clean_cols = [c for c in ("mean", "std") if c in frame.columns]
+            clean_cols: list[str] = [c for c in ("mean", "std") if c in frame.columns]
         else:
             clean_cols = ops._numeric_value_columns(frame, _KEYS)
         frame = ops.clean_extremes(
@@ -173,7 +173,7 @@ def collect_summaries(
     for transform in opts.transforms:
         frame = transform(frame)
 
-    meta = CollectionMeta(
+    collection_meta = CollectionMeta(
         kind="summary",
         batch_name=batch.journal.name,
         options={
@@ -190,5 +190,5 @@ def collect_summaries(
         data=frame,
         kind="summary",
         name=f"{batch.journal.name or 'batch'}_summary",
-        meta=meta,
+        meta=collection_meta,
     )
