@@ -301,7 +301,3 @@ class DataLoader(BaseLoader):
         )
         raw_frame = pd.concat(raw_frames)
         return raw_frame
-
-
-if __name__ == "__main__":
-    print("Nothing here")
