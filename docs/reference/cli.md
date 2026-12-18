@@ -188,20 +188,26 @@ a scheduler.
 ```console
 cellpy run --list
 cellpy run -j cellpy_batch_paper01.json
+cellpy run -f path/to/journals
 ```
+
+Each run loads the cells with `cellpy.batch.load` and saves the `.cellpy`
+files and the journal. `-f` runs every `cellpy*.json` journal in the folder,
+one after the other. A journal that fails does not stop the others; the
+command lists the failures at the end and exits with code 1.
 
 | Option | Effect |
 | --- | --- |
 | `-l`, `--list` | list the batch (journal) files it can see |
 | `-j`, `--journal` | run the batch described by a journal file |
 | `-k`, `--key` | run the batch with this name |
-| `-f`, `--folder` | run every batch job in a folder |
+| `-f`, `--folder` | run every journal (`cellpy*.json`) in a folder |
 | `-p`, `--cellpy-project` | run a project folder's notebooks with PaperMill |
-| `--raw` / `--cellpyfile` | force loading from raw files / from cellpy files |
-| `--minimal` | minimal processing |
-| `--nom-cap <float>` | nominal capacity, for rates |
+| `--raw` / `--cellpyfile` | force loading from raw files / from cellpy files (not both) |
+| `--minimal` | no effect (kept for old scripts; the batch exports it skipped are gone) |
+| `--nom-cap <float>` | nominal capacity applied to every cell (summaries are recalculated) |
 | `--batch_col <str>` / `--project <str>` | batch column and project, when running from the database |
-| `-d`, `--debug` / `-s`, `--silent` | more or less output |
+| `-d`, `--debug` / `-s`, `--silent` | more output (and DEBUG logging) / less output |
 
 !!! note "Windows paths"
     `--cellpy-project` interprets the name as a Python string, so a single

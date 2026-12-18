@@ -243,16 +243,52 @@ def convert(
 # -- run ------------------------------------------------------------------------
 
 
-def _batch_kwargs(debug: bool, minimal: bool) -> dict[str, Any]:
-    """The export/log-level knobs the run commands share."""
-    kwargs: dict[str, Any] = {}
+def _run_policy(raw: bool, cellpyfile: bool, nom_cap: Optional[float]) -> Any:
+    """Build the batch `LoadPolicy` the run flags ask for.
+
+    ``--raw`` and ``--cellpyfile`` pick the data source; ``--nom-cap`` is
+    applied to every cell, which needs a recalculation of the summaries.
+    """
+    from cellpy.batch import LoadPolicy, SourcePreference
+
+    if raw and cellpyfile:
+        raise ValueError("use either --raw or --cellpyfile, not both")
+    if raw:
+        source = SourcePreference.RAW_ONLY
+    elif cellpyfile:
+        source = SourcePreference.CELLPY_ONLY
+    else:
+        source = SourcePreference.AUTO
+
+    if nom_cap is None:
+        return LoadPolicy(source=source)
+    return LoadPolicy(source=source, recalc=True, overrides={"nom_cap": nom_cap})
+
+
+def _start_debug_logging(debug: bool) -> None:
+    """Logging is opt-in; ``--debug`` is the CLI's way of opting in."""
     if debug:
-        kwargs["default_log_level"] = "DEBUG"
-    if not minimal:
-        kwargs["export_raw"] = False
-        kwargs["export_cycles"] = False
-        kwargs["export_ica"] = False
-    return kwargs
+        from cellpy import log
+
+        log.setup_logging(default_level="DEBUG")
+
+
+def _find_journal(journal: PathLike, say: Echo) -> Optional[pathlib.Path]:
+    """Resolve a journal path; a bare name is looked up in ``batchfiledir``."""
+    file = pathlib.Path(journal)
+    if file.is_file():
+        return file
+
+    say(f"file_name={journal} not found - looking into batchfiledir")
+    batchfiledir = pathlib.Path(config.paths.batchfiledir)
+    if not batchfiledir.is_dir():
+        say("batchfiledir not found - aborting")
+        return None
+    file = batchfiledir / file.name
+    if not file.is_file():
+        say(f"{file} not found - aborting")
+        return None
+    return file
 
 
 def run_journal(
@@ -268,50 +304,37 @@ def run_journal(
 ) -> Any:
     """Process one batch journal.
 
+    Loads every cell in the journal with `cellpy.batch.load`, which also
+    saves the ``.cellpy`` files and the journal.
+
     Args:
         journal: journal file. A bare name is looked up in the configured
             ``batchfiledir``, as the CLI has always done.
-        debug: raise the log level to DEBUG.
+        debug: switch on logging at DEBUG level.
         silent: do not print the resulting batch object.
         raw: force re-reading the raw files.
         cellpyfile: force using the cellpy files.
-        minimal: skip the raw/cycles/ica exports.
-        nom_cap: nominal capacity override.
+        minimal: kept for compatibility. The raw/cycles/ica exports it used
+            to skip were removed in batch v3, so it has no effect.
+        nom_cap: nominal capacity applied to every cell.
         echo: progress reporter; quiet by default.
 
     Returns:
-        The batch object, or None if the journal could not be found.
+        The `cellpy.batch.Batch`, or None if the journal could not be found.
     """
+    _ = minimal
     say = _resolve_echo(echo)
     say(f"running journal {journal}")
 
-    from cellpy.utils import batch
-
-    kwargs = _batch_kwargs(debug, minimal)
-
-    batchfiledir = pathlib.Path(config.paths.batchfiledir)
-    file = pathlib.Path(journal)
-    if not file.is_file():
-        say(f"file_name={journal} not found - looking into batchfiledir")
-        if not batchfiledir.is_dir():
-            say("batchfiledir not found - aborting")
-            return None
-        file = batchfiledir / file.name
-
-    if not file.is_file():
-        say(f"{file} not found - aborting")
+    file = _find_journal(journal, say)
+    if file is None:
         return None
 
-    result = batch.process_batch(
-        file,
-        force_raw_file=raw,
-        force_cellpy=cellpyfile,
-        nom_cap=nom_cap,
-        backend="matplotlib",
-        **kwargs,
-    )
-    if result is not None and not silent:
-        # was a bare print(), so it escaped both the echo contract and --silent
+    from cellpy import batch
+
+    _start_debug_logging(debug)
+    result = batch.load(journal_file=file, policy=_run_policy(raw, cellpyfile, nom_cap))
+    if not silent:
         say(str(result))
     return result
 
@@ -324,28 +347,55 @@ def run_journals(
     raw: bool = False,
     cellpyfile: bool = False,
     minimal: bool = False,
+    nom_cap: Optional[float] = None,
     echo: Optional[Echo] = None,
-) -> None:
-    """Process every journal in a folder."""
+) -> dict[pathlib.Path, Any]:
+    """Process every journal (``cellpy*.json``) in a folder.
+
+    The journals are run one at a time, in sorted order. A journal that
+    fails does not stop the rest; its exception is reported and kept in the
+    result.
+
+    Returns:
+        A dict mapping each journal path to its `cellpy.batch.Batch`, or
+        to the exception it raised. Empty if the folder does not exist or
+        holds no journals.
+    """
     say = _resolve_echo(echo)
-    say(f"running journals in {folder}")
-
-    from cellpy.utils import batch
-
-    kwargs = _batch_kwargs(debug, minimal)
     folder_path = pathlib.Path(folder).resolve()
+    say(f"running journals in {folder_path}")
 
     if not folder_path.is_dir():
         say(f"{folder_path} not found - aborting")
-        return
+        return {}
 
-    batch.iterate_batches(
-        folder_path,
-        force_raw_file=raw,
-        force_cellpy=cellpyfile,
-        silent=True,
-        **kwargs,
-    )
+    journals = sorted(folder_path.glob("cellpy*.json"))
+    if not journals:
+        say("no journals (cellpy*.json) found - nothing to run")
+        return {}
+
+    results: dict[pathlib.Path, Any] = {}
+    for journal in journals:
+        try:
+            results[journal] = run_journal(
+                journal,
+                debug=debug,
+                silent=silent,
+                raw=raw,
+                cellpyfile=cellpyfile,
+                minimal=minimal,
+                nom_cap=nom_cap,
+                echo=say,
+            )
+        except Exception as exc:  # keep going; one bad journal should not stop the rest
+            say(f"{journal.name} failed: {exc!r}")
+            results[journal] = exc
+
+    failed = [path.name for path, value in results.items() if isinstance(value, Exception)]
+    say(f"ran {len(results)} journal(s), {len(failed)} failed")
+    for name in failed:
+        say(f"  failed: {name}")
+    return results
 
 
 def run_from_db(
@@ -361,29 +411,33 @@ def run_from_db(
     project: Optional[str] = None,
     echo: Optional[Echo] = None,
 ) -> Any:
-    """Process a batch selected from the database."""
+    """Process a batch selected from the database.
+
+    Args:
+        name: batch name (the value in the batch column).
+        batch_col: database batch column (default from the db reader).
+        project: project name (default "various").
+
+    The other arguments are as for `run_journal`.
+
+    Returns:
+        The `cellpy.batch.Batch`.
+    """
+    _ = minimal
     say = _resolve_echo(echo)
+    project = "various" if project is None else project
     say(f"running from db \nkey={name}, batch_col={batch_col}, project={project}")
 
-    from cellpy.utils import batch
+    from cellpy import batch
 
-    kwargs = _batch_kwargs(debug, minimal)
-    kwargs["name"] = name
-    if batch_col is not None:
-        kwargs["batch_col"] = batch_col
-    kwargs["project"] = "various" if project is None else project
-
-    say("Warming up ...")
-    say("  - starting batch processing")
-    result = batch.process_batch(
-        force_raw_file=raw,
-        force_cellpy=cellpyfile,
-        nom_cap=nom_cap,
-        backend="matplotlib",
-        **kwargs,
+    _start_debug_logging(debug)
+    result = batch.load(
+        name,
+        project,
+        batch_col=batch_col,
+        policy=_run_policy(raw, cellpyfile, nom_cap),
     )
-    if result is not None and not silent:
-        # was a bare print(), so it escaped both the echo contract and --silent
+    if not silent:
         say(str(result))
     return result
 
