@@ -153,9 +153,9 @@ def _image_exporter_plotly(figure, filename, timeout=IMAGE_TO_FILE_TIMEOUT, **kw
     p.join(timeout=timeout)
     p.terminate()
     if p.exitcode is None:
-        print(f"Oops, {p} timeouts! Could not save {filename}")
+        logger.warning("Saving %s timed out after %s s (%s)", filename, timeout, p)
     if p.exitcode == 0:
-        print(f" - saved image file: {filename}")
+        logger.info("saved image file: %s", filename)
 
 
 @notebook_docstring_printer
@@ -200,23 +200,27 @@ def save_image_files(
             _image_exporter_plotly(figure, filename_svg)
         if "json" in formats:
             figure.write_json(filename_json)
-            print(f" - saved plotly json file: {filename_json}")
+            logger.info("saved plotly json file: %s", filename_json)
 
     elif backend in ["seaborn", "matplotlib"]:
         if "png" in formats:
             figure.savefig(filename_png, dpi=dpi)
-            print(f" - saved png file: {filename_png}")
+            logger.info("saved png file: %s", filename_png)
         if "svg" in formats:
             figure.savefig(filename_svg)
-            print(f" - saved svg file: {filename_svg}")
+            logger.info("saved svg file: %s", filename_svg)
         if "pickle" in formats:
             save_matplotlib_figure(figure, filename_pickle)
-            print(f" - pickled to file: {filename_pickle}")
+            logger.info("pickled to file: %s", filename_pickle)
 
     else:
-        print(f"TODO: implement saving {filename_png}")
-        print(f"TODO: implement saving {filename_svg}")
-        print(f"TODO: implement saving {filename_json}")
+        logger.warning(
+            "save_image_files: backend %r is not supported; nothing saved (%s, %s, %s)",
+            backend,
+            filename_png,
+            filename_svg,
+            filename_json,
+        )
 
 
 
