@@ -14,6 +14,7 @@ from cellpycore.config import StepType
 import cellpy
 import cellpy.config as config
 from cellpy import prms
+from cellpy._deprecation import warn_once
 from cellpy.parameters.internal_settings import (
     get_headers_journal,
     get_headers_summary,
@@ -1066,6 +1067,8 @@ def concat_summaries(
 ) -> pd.DataFrame:
     """Merge all summaries in a batch into a gigantic summary data frame.
 
+    Deprecated: use `cellpy.collect.collect_summaries` instead (removed in 2.5).
+
     Args:
         b (cellpy.batch object): the batch with the cells.
         max_cycle (int): drop all cycles above this value.
@@ -1114,6 +1117,12 @@ def concat_summaries(
     Returns:
         ``pandas.DataFrame``
     """
+    warn_once(
+        "cellpy.utils.helpers.concat_summaries",
+        "cellpy.collect.collect_summaries",
+        removal="2.5",
+        introduced="2.3",
+    )
 
     remove_last = kwargs.pop("remove_last", False)
 
