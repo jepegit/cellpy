@@ -726,15 +726,6 @@ class DataLoader(BaseLoader):
         self.logger.info(start_date)
         return df_summary
 
-    def __raw_export(self, filename, df):
-        filename_out = os.path.splitext(filename)[0] + "_test_out.csv"
-        print("\n--------EXPORTING----------------------------")
-        print(filename)
-        print("->")
-        print(filename_out)
-        df.to_csv(filename_out, sep=";")
-        print("------OK--------------------------------------")
-
     def _clean_up(self, tmp_filename):
         if os.path.isfile(tmp_filename):
             try:
@@ -745,84 +736,3 @@ class DataLoader(BaseLoader):
                 )
         pass
 
-
-def _main():
-    # This is just for testing
-    import logging
-    import os
-    import pathlib
-    import sys
-
-    import pandas as pd
-
-    import cellpy
-    from cellpy import cellreader, log
-
-    # -------- defining overall path-names etc ----------
-    # galvanostatic with steps (but only one cycle): Bec_03_02_formation_20170314_C02.mpr
-    # with several cycles (at least one) [VSP]: Mel495_GEIS_cycle4_all_temps.mpr
-
-    mpr_file_path = pathlib.Path(r"C:\scripting\cellpy_dev_resources\dev_data\biologic")
-    mpr_file = mpr_file_path / "Bec_03_02_formation_20170314_C02.mpr"
-
-    out_dir = pathlib.Path(r"C:\scripting\cellpy_dev_resources\dev_data\biologic\out")
-
-    print("\n======================mpr-dev===========================")
-    print(f"Test-file: {mpr_file}")
-    log.setup_logging(default_level="DEBUG")
-    instrument = "biologics_mpr"
-
-    c = cellpy.get(mpr_file, instrument=instrument, mass=0.1, area=0.785)
-    c.to_csv(out_dir, sep=";")
-
-
-def _main0():
-    # This is just for testing
-    import logging
-    import os
-    import pathlib
-    import sys
-
-    import pandas as pd
-
-    import cellpy
-    from cellpy import cellreader, log
-
-    # -------- defining overall path-names etc ----------
-    # galvanostatic with steps (but only one cycle): Bec_03_02_formation_20170314_C02.mpr
-    # with several cycles (at least one) [VSP]: Mel495_GEIS_cycle4_all_temps.mpr
-
-    mpr_file_path = pathlib.Path(r"C:\scripting\cellpy_dev_resources\dev_data\biologic")
-    mpr_file = mpr_file_path / "Mel495_GEIS_cycle4_all_temps.mpr"
-
-    out_dir = pathlib.Path(r"C:\scripting\cellpy_dev_resources\dev_data\biologic\out")
-
-    print("\n======================mpr-dev===========================")
-    print(f"Test-file: {mpr_file}")
-    log.setup_logging(default_level="DEBUG")
-    instrument = "biologics_mpr"
-    cellpy_data_instance = cellreader.CellpyCell()
-    cellpy_data_instance.set_instrument(instrument=instrument)
-    print("starting to load the file")
-    cellpy_data_instance.from_raw(mpr_file, mass=0.1, area=0.785)
-    print("printing cellpy instance:")
-    raw = cellpy_data_instance.data.raw
-    print(raw.head())
-    out_name = f"{mpr_file.stem}_cellpy.csv"
-    raw.to_csv(out_dir / out_name, sep=";")
-
-    print("---make step table")
-    cellpy_data_instance.make_step_table()
-    steps = cellpy_data_instance.data.steps
-    out_name = f"{mpr_file.stem}_cellpy_steps.csv"
-    steps.to_csv(out_dir / out_name, sep=";")
-
-    print("---make summary")
-    cellpy_data_instance.make_summary()
-    summary = cellpy_data_instance.data.summary
-    out_name = f"{mpr_file.stem}_cellpy_summary.csv"
-    summary.to_csv(out_dir / out_name, sep=";")
-
-
-if __name__ == "__main__":
-    _main()
