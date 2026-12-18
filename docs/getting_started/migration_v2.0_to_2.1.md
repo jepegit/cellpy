@@ -86,7 +86,7 @@ The 1.x ICA compatibility layer is removed.
 For **multi-cell** ICA / DVA collection, prefer
 `cellpy.collect.collect_ica(batch, options=ica.IcaOptions(...), cycles=…)` /
 `collect_dva(batch, …)` (see the batch section below). One-cell plots:
-`cellpy.utils.plotutils.ica_plot` / `dva_plot`. The collect-only
+`cellpy.plotting.ica_plot` / `dva_plot`. The collect-only
 `cellpy.collect.IcaOptions` bag is deprecated; use `cellpy.ica.IcaOptions`
 plus `cycles=`.
 
@@ -106,7 +106,7 @@ Only **plotly** (default) and **matplotlib** remain. `backend="seaborn"` and
 `backend="bokeh"` now raise `ValueError`:
 
 ```python
-from cellpy.utils.plotutils import summary_plot
+from cellpy.plotting import summary_plot
 
 # 2.0: summary_plot(c, interactive=True, backend="seaborn")
 # 2.1:

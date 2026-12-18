@@ -376,8 +376,8 @@ class PlotlyBackend:
             else:
                 plotly_kwargs["height"] = 200 + 200 * number_of_rows
 
-        # Lazy import avoids a circular import with plotutils at module load.
-        from cellpy.utils.plotutils import set_plotly_template
+        # Lazy import avoids a circular import with plotting.cell at module load.
+        from cellpy.plotting.cell import set_plotly_template
 
         set_plotly_template(render.get("plotly_template"))
 
@@ -585,7 +585,7 @@ class PlotlyBackend:
         import plotly.graph_objects as go
 
         from cellpy.units import with_cellpy_unit
-        from cellpy.utils.plotutils import set_plotly_template
+        from cellpy.plotting.cell import set_plotly_template
 
         ccols = CurveCols()
         extras = dict(spec.extras or {})
@@ -878,7 +878,7 @@ class PlotlyBackend:
             pop_cycle_legend_options,
             resolve_cycle_legend_mode,
         )
-        from cellpy.utils.plotutils import set_plotly_template
+        from cellpy.plotting.cell import set_plotly_template
 
         extras = dict(spec.extras or {})
         kwargs = dict(extras.get("additional_kwargs") or {})

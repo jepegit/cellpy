@@ -42,8 +42,8 @@ wide = ica.to_wide(frame)
 
 | Need | Call |
 | --- | --- |
-| One-cell dQ/dV figure | [`ica_plot`][cellpy.utils.plotutils.ica_plot] |
-| One-cell dV/dQ figure | [`dva_plot`][cellpy.utils.plotutils.dva_plot] |
+| One-cell dQ/dV figure | [`ica_plot`][cellpy.plotting.cell.ica_plot] |
+| One-cell dV/dQ figure | [`dva_plot`][cellpy.plotting.cell.dva_plot] |
 | Many cells, dQ/dV | [`collect_ica`][cellpy.collect.ica.collect_ica] |
 | Many cells, dV/dQ | [`collect_dva`][cellpy.collect.dva.collect_dva] |
 

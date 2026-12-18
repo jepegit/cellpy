@@ -79,6 +79,59 @@ def test_the_package_exports_what_it_owns():
         assert hasattr(plotting, name), name
 
 
+@pytest.mark.essential
+def test_plotutils_is_a_re_export_of_plotting_cell():
+    """The one-cell plot code lives in cellpy.plotting.cell (#1331)."""
+    from cellpy.plotting import cell
+    from cellpy.utils import plotutils
+
+    for name in (
+        "summary_plot",
+        "raw_plot",
+        "cycle_info_plot",
+        "cycles_plot",
+        "ica_plot",
+        "dva_plot",
+        "SummaryPlotConfig",
+        "SummaryPlotInfo",
+        "partition_summary_cv_steps",
+        "set_plotly_template",
+        "_resolve_summary_column",
+        "_get_capacity_unit",
+        "_LiveHeaders",
+    ):
+        assert getattr(plotutils, name) is getattr(cell, name), name
+        assert cell.__dict__[name].__module__.startswith("cellpy.plotting"), name
+    for name in ("summary_plot", "raw_plot", "cycle_info_plot", "cycles_plot", "ica_plot", "dva_plot"):
+        assert getattr(plotting, name) is getattr(cell, name), name
+    # Module attributes that are not re-exported by name still resolve.
+    assert plotutils.logger is cell.logger
+    with pytest.raises(AttributeError):
+        plotutils.no_such_attribute
+
+
+@pytest.mark.essential
+def test_plotting_package_does_not_import_plotutils():
+    """cellpy.plotting must not depend on the cellpy.utils.plotutils shim."""
+    import pathlib
+
+    import ast
+
+    root = pathlib.Path(__file__).resolve().parents[1] / "src" / "cellpy" / "plotting"
+    offenders = []
+    for path in root.rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ImportFrom):
+                module = node.module or ""
+                names = {alias.name for alias in node.names}
+                if module == "cellpy.utils.plotutils" or (module == "cellpy.utils" and "plotutils" in names):
+                    offenders.append(f"{path.relative_to(root)}:{node.lineno}")
+            elif isinstance(node, ast.Import):
+                if any(alias.name == "cellpy.utils.plotutils" for alias in node.names):
+                    offenders.append(f"{path.relative_to(root)}:{node.lineno}")
+    assert not offenders, offenders
+
+
 # --- collectors imports without the plotting extras ---------------------------
 
 

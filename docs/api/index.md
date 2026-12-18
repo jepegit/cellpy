@@ -22,7 +22,7 @@ you already know what you want and need the signature.
 | Run a set of cells as one job | [Batch](batch.md) |
 | Collect a batch into one tidy frame | [Collect](collect.md) — summaries, curves, ICA, DVA |
 | Incremental capacity / DVA | [ICA and DVA](ica.md) — `dqdv`, `dvdq`, `IcaOptions` |
-| Plot a cell or collection | [Plotting](plotting.md); `ica_plot` / `dva_plot` in [Utils](utils.md#plotting) |
+| Plot a cell or collection | [Plotting](plotting.md) (`summary_plot`, `raw_plot`, `ica_plot`, `dva_plot`, ...) |
 | Helpers (OCV, …) | [Utils](utils.md) |
 | Configuration and column schemas | [Parameters and config](parameters.md) |
 

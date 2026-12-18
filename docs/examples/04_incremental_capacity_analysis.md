@@ -607,7 +607,7 @@ ica_curves.head(2)
 building the frame yourself:
 
 ```python
-from cellpy.utils.plotutils import ica_plot, dva_plot
+from cellpy.plotting import ica_plot, dva_plot
 
 fig = ica_plot(c, cycles=[2, 3], voltage_resolution=0.005)
 fig = dva_plot(c, cycles=2, direction="charge")
