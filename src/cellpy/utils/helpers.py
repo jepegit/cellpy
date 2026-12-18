@@ -24,6 +24,8 @@ from cellpy.readers.cellreader import CellpyCell
 from cellpy.utils.batch import Batch
 from cellpy.internals.connections import check_connection as _check_connection
 
+logger = logging.getLogger(__name__)
+
 hdr_summary = get_headers_summary()
 hdr_steps = get_headers_step_table()
 hdr_normal = get_headers_normal()
@@ -298,7 +300,7 @@ def _remove_outliers_from_summary(s, filter_vals, freeze_indexes=None):
         try:
             filter_vals[freeze_indexes] = True
         except IndexError:
-            logging.critical(
+            logger.critical(
                 f"Could not freeze - missing cycle indexes {freeze_indexes}"
             )
 
@@ -455,7 +457,7 @@ def remove_outliers_from_summary_on_index(s, indexes=None, remove_last=False):
     Returns:
         pandas.DataFrame
     """
-    logging.debug("removing outliers from summary on index")
+    logger.debug("removing outliers from summary on index")
     if indexes is None:
         indexes = []
 
@@ -602,12 +604,12 @@ def yank_outliers(
 
     # remove based on indexes and values
     for cell_number, cell_label in enumerate(b.experiment.cell_names):
-        logging.debug(f"yanking {cell_label} ")
+        logger.debug(f"yanking {cell_label} ")
         c = b.experiment.data[cell_label]
         s = c.data.summary
         before = set(s.index)
         if remove_indexes is not None:
-            logging.debug("removing indexes")
+            logger.debug("removing indexes")
             if isinstance(remove_indexes, dict):
                 remove_indexes_this_cell = remove_indexes.get(cell_label, None)
             else:
@@ -654,7 +656,7 @@ def yank_outliers(
             removed_cycles[cell_label] = list(removed)
 
     if zscore_limit is not None:
-        logging.info("using the zscore - removed cycles not kept track on")
+        logger.info("using the zscore - removed cycles not kept track on")
         for j in range(iterations):
             tot_rows_removed = 0
             for cell_number, cell_label in enumerate(b.experiment.cell_names):
@@ -813,14 +815,14 @@ def concatenate_summaries(
         frames_sub = []
         keys_sub = []
         for cell_id in cell_names:
-            logging.debug(f"Processing [{cell_id}]")
+            logger.debug(f"Processing [{cell_id}]")
             group = b.pages.loc[cell_id, hdr_journal.group]
             sub_group = b.pages.loc[cell_id, hdr_journal.sub_group]
             try:
                 c = b.experiment.data[cell_id]
             except KeyError as e:
-                logging.debug(f"Could not load data for {cell_id}")
-                logging.debug(f"{e}")
+                logger.debug(f"Could not load data for {cell_id}")
+                logger.debug(f"{e}")
                 raise e
 
             if not c.empty:
@@ -887,13 +889,13 @@ def concatenate_summaries(
 
     if frames:
         if len(set(keys)) != len(keys):
-            logging.info("Got several columns with same test-name")
-            logging.info("Renaming.")
+            logger.info("Got several columns with same test-name")
+            logger.info("Renaming.")
             keys = fix_group_names(keys)
 
         return collect_frames(frames, group_it, hdr_norm_cycle, keys, normalize_cycles)
     else:
-        logging.info("Empty - nothing to concatenate!")
+        logger.info("Empty - nothing to concatenate!")
         return pd.DataFrame()
 
 
@@ -948,7 +950,7 @@ def _cv_partition_summary_frames(c):
                 .any()
             )
             if not has_cv:
-                logging.warning(
+                logger.warning(
                     "CV partition requested but step table has no cv_* types; "
                     "with-CV series will be ~0 and without-CV ≈ full summary."
                 )
@@ -1208,7 +1210,7 @@ def concat_summaries(
         keys_sub = []
         for cell_id in cell_names:
             output_columns_current_cell = output_columns.copy()
-            logging.debug(f"Processing [{cell_id}]")
+            logger.debug(f"Processing [{cell_id}]")
             group = pages.loc[cell_id, hdr_journal.group]
             sub_group = pages.loc[cell_id, hdr_journal.sub_group]
             if hdr_journal.group_label in pages.columns:
@@ -1223,8 +1225,8 @@ def concat_summaries(
             try:
                 c = b.experiment.data[cell_id]
             except KeyError as e:
-                logging.debug(f"Could not load data for {cell_id}")
-                logging.debug(f"{e}")
+                logger.debug(f"Could not load data for {cell_id}")
+                logger.debug(f"{e}")
                 raise e
 
             if not c.empty:
@@ -1275,11 +1277,11 @@ def concat_summaries(
                     s = s.iloc[:-1]
 
                 if individual_summary_hooks is not None:
-                    logging.info(
+                    logger.info(
                         "Experimental feature: applying individual summary hooks"
                     )
                     for hook in individual_summary_hooks:
-                        logging.info(f"  -applying {hook.__name__} to {cell_id}")
+                        logger.info(f"  -applying {hook.__name__} to {cell_id}")
                         s, output_columns_current_cell = hook(
                             s,
                             columns=output_columns_current_cell.copy(),
@@ -1295,10 +1297,10 @@ def concat_summaries(
                             s[col] = np.nan
                     s = s.loc[:, output_columns].copy()
                     if drop_columns:
-                        logging.debug(f"Dropping columns: {drop_columns}")
-                        logging.debug(f"Columns in s before dropping: {s.columns}")
+                        logger.debug(f"Dropping columns: {drop_columns}")
+                        logger.debug(f"Columns in s before dropping: {s.columns}")
                         s = s.drop(columns=drop_columns, errors="ignore")
-                        logging.debug(f"Columns in s after dropping: {s.columns}")
+                        logger.debug(f"Columns in s after dropping: {s.columns}")
 
                 # add group and subgroup
                 if not group_it:
@@ -1344,8 +1346,8 @@ def concat_summaries(
 
     if frames:
         if len(set(keys)) != len(keys):
-            logging.info("Got several columns with same test-name")
-            logging.info("Renaming.")
+            logger.info("Got several columns with same test-name")
+            logger.info("Renaming.")
             keys = fix_group_names(keys)
 
         if replace_inf_with_nan:
@@ -1355,14 +1357,14 @@ def concat_summaries(
         if replace_extremes_with_nan:
             if group_it:
                 # averaging sometimes gives extreme values, so we replace them with nan
-                logging.debug(
+                logger.debug(
                     f"Replacing extremes with nan: {low_limit} < mean < {high_limit}"
                 )
                 for frame in frames:
                     frame.loc[frame["mean"] < low_limit, "mean"] = np.nan
                     frame.loc[frame["mean"] > high_limit, "mean"] = np.nan
             else:
-                logging.debug(
+                logger.debug(
                     f"Replacing extremes with nan: {low_limit} < column < {high_limit}"
                 )
                 for frame in frames:
@@ -1382,7 +1384,7 @@ def concat_summaries(
             concatenated_summary_hooks,
         )
     else:
-        logging.info("Empty - nothing to concatenate!")
+        logger.info("Empty - nothing to concatenate!")
         return pd.DataFrame()
 
 

@@ -303,7 +303,7 @@ c.data.steps.query(f"{c.schema.steps.step_type}=='discharge'")
 **…plot capacity against cycle number?**
 
 ```python
-from cellpy.utils.plotutils import summary_plot
+from cellpy.plotting import summary_plot
 
 fig = summary_plot(c, y="capacities_gravimetric_coulombic_efficiency")
 fig.show()
@@ -321,7 +321,7 @@ for name, description in families():
 **…plot voltage curves for a few cycles?**
 
 ```python
-from cellpy.utils.plotutils import cycles_plot
+from cellpy.plotting import cycles_plot
 
 cycles_plot(c, cycles=[5, 10, 15])
 ```
@@ -331,7 +331,7 @@ cycles_plot(c, cycles=[5, 10, 15])
 **…check how cellpy labelled the steps in a cycle?**
 
 ```python
-from cellpy.utils.plotutils import cycle_info_plot
+from cellpy.plotting import cycle_info_plot
 
 cycle_info_plot(c, cycle=3)
 ```

@@ -15,6 +15,8 @@ import tempfile
 import uuid
 from typing import Union
 
+logger = logging.getLogger(__name__)
+
 
 def remove_empty_lines(
     filename: Union[str, pathlib.Path], *args, **kwargs
@@ -32,8 +34,8 @@ def remove_empty_lines(
     Returns:
         pathlib.Path of modified file
     """
-    logging.debug(f"args: {args}, kwargs: {kwargs}")
-    logging.debug(f"filename: {filename}")
+    logger.debug(f"args: {args}, kwargs: {kwargs}")
+    logger.debug(f"filename: {filename}")
 
     filename = pathlib.Path(filename)
 

@@ -15,6 +15,8 @@ from typing import Any, Callable, Optional, Union
 import warnings
 from pathlib import Path
 
+logger = logging.getLogger(__name__)
+
 try:
     import matplotlib.pyplot as plt
 except ImportError:
@@ -364,7 +366,7 @@ def set_plotly_template(template_name=None, **kwargs):
         else:
             pio.templates.default = template_name
     except Exception as e:
-        logging.debug(f"Could not set plotly template: {e}")
+        logger.debug(f"Could not set plotly template: {e}")
         pio.templates.default = PLOTLY_BASE_TEMPLATE
 
 
@@ -454,8 +456,8 @@ def create_colormarkerlist_for_journal(
     Returns:
         colors (list), markers (list)
     """
-    logging.debug("symbol_label: " + symbol_label)
-    logging.debug("color_style_label: " + color_style_label)
+    logger.debug("symbol_label: " + symbol_label)
+    logger.debug("color_style_label: " + color_style_label)
     groups = journal.pages[_hdr_journal.group].unique()
     sub_groups = journal.pages[_hdr_journal.subgroup].unique()
     return create_colormarkerlist(groups, sub_groups, symbol_label, color_style_label)
@@ -844,7 +846,7 @@ class SummaryPlotInfo:
                 try:
                     x_on_cycles.append(x[cycle])
                 except KeyError:
-                    logging.warning(f"Cycle number {cycle} not found in data")
+                    logger.warning(f"Cycle number {cycle} not found in data")
             if len(x_on_cycles) == 0:
                 raise ValueError(
                     f"No cycle numbers found in data: {normalization_indexes}"

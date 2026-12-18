@@ -13,13 +13,15 @@ from cellpy.readers import externals
 from cellpy.readers.cellpy_file import meta as cellpy_file_meta
 from cellpy.readers.cellpy_file.format import get_format
 
+logger = logging.getLogger(__name__)
+
 if TYPE_CHECKING:
     from cellpy.readers.data_structures import FileID
 
 
 def convert2fid_table(cell):
     # used when saving cellpy-file
-    logging.debug("converting FileID object to fid-table that can be saved")
+    logger.debug("converting FileID object to fid-table that can be saved")
     fidtable = collections.OrderedDict()
     fidtable["raw_data_name"] = []
     fidtable["raw_data_full_name"] = []
@@ -43,7 +45,7 @@ def convert2fid_table(cell):
                 fidtable["raw_data_last_accessed"].append(fid.last_accessed)
                 fidtable["raw_data_last_info_changed"].append(fid.last_info_changed)
             except AttributeError:  # TODO: this is probably not needed anymore
-                logging.debug("this is probably not from a file")
+                logger.debug("this is probably not from a file")
                 fidtable["raw_data_name"].append("db")
                 fidtable["raw_data_full_name"].append("db")
                 fidtable["raw_data_size"].append(fid.size)
@@ -63,7 +65,7 @@ def convert2fid_table(cell):
 
 def convert2fid_list(tbl):
     # used when reading cellpy-file
-    logging.debug("converting loaded fid-table to FileID object")
+    logger.debug("converting loaded fid-table to FileID object")
     fids = []
     lengths = []
     min_amount = 0
@@ -90,7 +92,7 @@ def convert2fid_list(tbl):
         lengths.append(length)
         min_amount = 1
     if min_amount < 1:
-        logging.debug("info about raw files missing")
+        logger.debug("info about raw files missing")
     return fids, lengths
 
 
@@ -103,7 +105,7 @@ def read_fid_table(path) -> tuple[list["FileID"], list[int]] | None:
         version = cellpy_file_meta.get_cellpy_file_version(resolved)
         fmt = get_format(version)
     except Exception as e:
-        logging.debug(f"could not read cellpy-file version ({e})")
+        logger.debug(f"could not read cellpy-file version ({e})")
         return None
 
     parent_level = fmt.root
@@ -111,16 +113,16 @@ def read_fid_table(path) -> tuple[list["FileID"], list[int]] | None:
         with externals.pandas.HDFStore(resolved) as store:
             fid_table = store.select(parent_level + fmt.fid_dir)
     except KeyError:
-        logging.warning("no fidtable - you should update your hdf5-file")
+        logger.warning("no fidtable - you should update your hdf5-file")
         return None
     except NotImplementedError:
-        logging.warning(
+        logger.warning(
             "your system cannot read the fid-table (posix-windows confusion) "
             "hopefully this will be solved in a newer version of pytables."
         )
         return None
     except Exception as e:
-        logging.debug(f"could not open cellpy-file ({e})")
+        logger.debug(f"could not open cellpy-file ({e})")
         return None
 
     return convert2fid_list(fid_table)

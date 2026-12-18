@@ -19,6 +19,8 @@ import logging
 import pickle as pkl
 from pathlib import Path
 
+logger = logging.getLogger(__name__)
+
 try:
     import matplotlib.pyplot as plt
 except ImportError:
@@ -58,7 +60,7 @@ def load_figure(filename, backend=None):
     if backend in ("matplotlib", "seaborn"):
         return load_matplotlib_figure(filename)
 
-    logging.warning(f"backend={backend!r} is not supported at the moment")
+    logger.warning(f"backend={backend!r} is not supported at the moment")
     return None
 
 
@@ -109,7 +111,7 @@ def load_plotly_figure(filename):
     the file cannot be read, which is what the plotutils copy always did.
     """
     if not plotly_available:
-        logging.warning("plotly is not available; cannot load %s", filename)
+        logger.warning("plotly is not available; cannot load %s", filename)
         return None
 
     import plotly.io as pio
@@ -117,7 +119,7 @@ def load_plotly_figure(filename):
     try:
         return pio.read_json(filename)
     except Exception as exc:  # noqa: BLE001 - any read failure is reported the same
-        logging.warning("could not load a figure from %s: %s", filename, exc)
+        logger.warning("could not load a figure from %s: %s", filename, exc)
         return None
 
 

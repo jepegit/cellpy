@@ -16,6 +16,8 @@ from cellpy.batch import _dbengine
 from cellpy.batch.journal import FILENAME, Journal, _empty_session, _to_polars
 from cellpy.readers import dbreader
 
+logger = logging.getLogger(__name__)
+
 
 def journal_from_db(
     name: str,
@@ -62,14 +64,14 @@ def journal_from_db(
         engine_kwargs["cellpy_file_dir"] = cellpy_file_dir
 
     if reader is None:
-        logging.debug("no db reader; creating empty journal pages")
+        logger.debug("no db reader; creating empty journal pages")
         pdf = _empty_pages()
     else:
         if isinstance(reader, dbreader.Reader):  # simple excel-db
             id_keys = reader.select_batch(name, batch_col or "b01", **dbreader_kwargs)
             if len(id_keys) != len(set(id_keys)):
                 duplicates = sorted({x for x in id_keys if id_keys.count(x) > 1})
-                logging.warning(f"Found duplicate id_keys: {duplicates}")
+                logger.warning(f"Found duplicate id_keys: {duplicates}")
             pdf = _dbengine.simple_db_engine(reader, id_keys, **engine_kwargs)
         else:
             pdf = _dbengine.simple_db_engine(
@@ -77,7 +79,7 @@ def journal_from_db(
             )
 
         if pdf.empty:
-            logging.critical(
+            logger.critical(
                 "EMPTY JOURNAL PAGES: are you sure you have provided correct "
                 f"input to batch? (name={name!r}, project={project!r})"
             )

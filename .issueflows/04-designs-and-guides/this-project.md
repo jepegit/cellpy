@@ -34,6 +34,10 @@ See also [testing-and-coverage.md](testing-and-coverage.md) and [ci-tiers.md](ci
   matrix is Tier 3 in `ci-scheduled.yml` (weekly + manual). The benchmark
   compare (warn +20%, fail +100%, ubuntu/`uv`, same committed baseline) runs
   in that scheduled workflow, not on pull requests (#1178).
+- **Lint:** PR CI runs `uv run ruff check src` (pyflakes, bugbear, logging rules; config in
+  `pyproject.toml`). Findings that predate it are baselined in `[tool.ruff.lint.per-file-ignores]`;
+  when you touch a listed file, fix its findings and shorten its entry. Formatting is still black.
+  Log through `logger = logging.getLogger(__name__)`, never the root logger (`LOG015`).
 - **`@pytest.mark.essential`:** Any test that must block a merge **must** carry this marker.
   Add it when the test guards read → step table → summary, cellpy-core parity, golden-fixture
   oracles, or other regressions you cannot leave to the scheduled run only. Keep the set

@@ -16,6 +16,8 @@ from cellpy.parameters import prms
 from cellpy.internals.connections import OtherPath
 import cellpy.config as config
 
+logger = logging.getLogger(__name__)
+
 
 # TODO: @jepe - add function for dumping the raw-file directory to a file,
 #   for example an sqlite db or a json file,
@@ -183,14 +185,14 @@ def find_in_raw_file_directory(
         else:
             glob_txt = f"{glob_txt}.{extension}"
 
-    logging.info(f"Searching for files matching: {glob_txt}")
+    logger.info(f"Searching for files matching: {glob_txt}")
     for d in raw_file_dir:
-        logging.debug(f"searching in folder: {d}")
+        logger.debug(f"searching in folder: {d}")
         try:
             # files_only: directories matching "*" are excluded without remote is_file STATs.
             matches = list(d.rglob(glob_txt, files_only=True))
         except Exception as exc:
-            logging.critical(
+            logger.critical(
                 f"Errors encounter when searching in {d.raw_path}: {exc}"
             )
             if allow_error_level == 1:
@@ -198,7 +200,7 @@ def find_in_raw_file_directory(
                     f"Errors encounter when searching in ({d.raw_path}) ->\n{exc}"
                 ) from exc
             if allow_error_level == 2:
-                logging.critical("Skipping this folder")
+                logger.critical("Skipping this folder")
                 continue
             matches = []
 
@@ -209,12 +211,12 @@ def find_in_raw_file_directory(
                 file_list.append(str(match).replace("\\", "/"))
     number_of_files = len(file_list)
     if number_of_files == 0:
-        logging.critical(
+        logger.critical(
             "No files found (recursive search returned no regular files; "
             "directories/symlinks alone are not counted)"
         )
     elif number_of_files >= _LARGE_FILE_LIST_WARN:
-        logging.warning(
+        logger.warning(
             "Raw-file dump found %s files (>= %s). Walking a huge shared "
             "rawdatadir (e.g. all projects) is slow over SFTP; prefer a "
             "project-scoped rawdatadir, set auto_use_file_list=False, or see "
@@ -222,7 +224,7 @@ def find_in_raw_file_directory(
             number_of_files,
             _LARGE_FILE_LIST_WARN,
         )
-    logging.info(f"Found {number_of_files} files")
+    logger.info(f"Found {number_of_files} files")
     return file_list
 
 
@@ -285,17 +287,17 @@ def list_raw_file_directory(
     for d in raw_file_dir:
         _file_list = d.listdir(levels=levels)
         if extension is not None:
-            logging.debug(f"filtering for extension: {extension}")
+            logger.debug(f"filtering for extension: {extension}")
             # listdir yields path objects; fnmatch needs strings
             _file_list = [
                 f for f in _file_list if fnmatch.fnmatch(str(f), f"*.{extension}")
             ]
         if only_filename:
-            logging.debug("only returning the file names")
+            logger.debug("only returning the file names")
             _file_list = [f.name for f in _file_list]
         elif with_prefix:
-            logging.debug("adding prefix to file names")
-            logging.debug(f"{d.pathlike_location=}")
+            logger.debug("adding prefix to file names")
+            logger.debug(f"{d.pathlike_location=}")
             _file_list = [d.pathlike_location / f for f in _file_list]
 
         file_list.extend(_file_list)
@@ -357,7 +359,7 @@ def search_for_files(
     # TODO: update prms and conf file to allow for setting if search should be done in
     #  sub-folders, several folders, db, cloud etc
     # TODO: @jepe - find a way to implement automatic file_list creation in a top level func.
-    logging.debug(f"searching for {run_name}")
+    logger.debug(f"searching for {run_name}")
     version = 0.4
     t0 = time.time()
 
@@ -397,11 +399,11 @@ def search_for_files(
         raw_file_dir = [r / project_dir for r in raw_file_dir]
 
     if reg_exp:
-        logging.warning(f"Got reg_exp: {reg_exp}")
-        logging.warning("Sorry, but using reg exp is not implemented yet.")
+        logger.warning(f"Got reg_exp: {reg_exp}")
+        logger.warning("Sorry, but using reg exp is not implemented yet.")
 
     if prm_filename is not None:
-        logging.debug("Sorry, reading prm file is not implemented yet.")
+        logger.debug("Sorry, reading prm file is not implemented yet.")
 
     if cellpy_file_dir is None:
         cellpy_file_dir = OtherPath(config.paths.cellpydatadir)
@@ -428,21 +430,21 @@ def search_for_files(
     else:
         glob_text_raw = file_name_format
 
-    logging.debug(f"searching for raw files in: {raw_file_dir}")
-    logging.debug(f"searching for {run_name}")
-    logging.debug(f"using glob {glob_text_raw}")
+    logger.debug(f"searching for raw files in: {raw_file_dir}")
+    logger.debug(f"searching for {run_name}")
+    logger.debug(f"using glob {glob_text_raw}")
 
     cellpy_file = f"{run_name}.{cellpy_file_extension}"
     cellpy_file = cellpy_file_dir / cellpy_file
     # Not sure if for example pandas can handle OtherPath objects:
     cellpy_file = cellpy_file.full_path
 
-    logging.debug(f"generated cellpy filename {cellpy_file}")
+    logger.debug(f"generated cellpy filename {cellpy_file}")
 
     if file_list is not None:
         if len(raw_file_dir) > 1:
-            logging.info("you provided several raw file directories")
-        logging.debug("searching within provided list of files")
+            logger.info("you provided several raw file directories")
+        logger.debug("searching within provided list of files")
 
         if with_prefix:
             glob_text_raw_for_list = f"*{glob_text_raw}"
@@ -459,14 +461,14 @@ def search_for_files(
         run_files = []
         for d in raw_file_dir:
             if d.is_external:
-                logging.debug("external file")
+                logger.debug("external file")
             if not d.is_dir():
                 warnings.warn("your raw file directory cannot be accessed!")
                 # raise cellpy.exceptions.IOError("your raw file directory cannot be accessed!")
                 _run_files = []
             else:
-                logging.debug(f"checking in folder {d}")
-                logging.debug(f"{sub_folders=}")
+                logger.debug(f"checking in folder {d}")
+                logger.debug(f"{sub_folders=}")
                 if sub_folders:
                     # files_only lets a remote search use the single find -L
                     # listing instead of walking the tree (#899).
@@ -478,7 +480,7 @@ def search_for_files(
                 _run_files = [str(_f.resolve()) for _f in _run_files]
                 _run_files.sort()
             run_files.extend(_run_files)
-    logging.debug(f"run_files: {run_files}")
+    logger.debug(f"run_files: {run_files}")
     return run_files, cellpy_file
 
 

@@ -30,6 +30,8 @@ import polars as pl
 
 from cellpy.exceptions import LoaderError
 
+logger = logging.getLogger(__name__)
+
 
 def forward_fill(
     *, columns: Sequence[str]
@@ -111,7 +113,7 @@ def drop_last_row_if_worse(
 
         tail = frame.select(present).tail(2)
         if _missing(tail.row(1)) > _missing(tail.row(0)):
-            logging.debug(
+            logger.debug(
                 "dropping the final row: %d missing values against %d in the "
                 "row before it",
                 _missing(tail.row(1)),

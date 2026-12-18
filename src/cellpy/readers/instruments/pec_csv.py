@@ -22,6 +22,8 @@ from cellpy.readers.data_structures import Data
 from cellpy.readers.instruments.base import BaseLoader
 from cellpy.readers.instruments.hooks import cycle_number_not_zero
 
+logger = logging.getLogger(__name__)
+
 # Strings pandas skips, like NaN, when it picks the value to guess a date format from.
 _NAT_STRINGS = frozenset({"NaT", "nat", "NAT", "nan", "NaN", "NAN"})
 
@@ -439,7 +441,7 @@ class DataLoader(BaseLoader):
         """
         if self._reuse_temp_of is not None and self._reuse_temp_of == str(self.name):
             self._reuse_temp_of = None
-            logging.debug("reusing the temporary copy made by parse()")
+            logger.debug("reusing the temporary copy made by parse()")
             return
         self._reuse_temp_of = None
         super().copy_to_temporary()
@@ -961,7 +963,7 @@ class DataLoader(BaseLoader):
         data.raw = data.raw.dropna(subset=must_have_cols).reset_index(drop=True)
         n_dropped = n_before - len(data.raw)
         if n_dropped:
-            logging.warning(
+            logger.warning(
                 "pec_csv: dropped %d row(s) with NaN in essential columns", n_dropped
             )
 
@@ -1134,7 +1136,7 @@ class DataLoader(BaseLoader):
         try:
             return parse(value)
         except (TypeError, ValueError):
-            logging.debug("could not parse datetime metadata: %s", value)
+            logger.debug("could not parse datetime metadata: %s", value)
             return None
 
     def _find_header_length(self):

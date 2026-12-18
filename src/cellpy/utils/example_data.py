@@ -13,7 +13,9 @@ from tqdm.auto import tqdm
 import cellpy
 from cellpy import prms
 
-logging.info("Ready to help you to get some data to play with.")
+logger = logging.getLogger(__name__)
+
+logger.info("Ready to help you to get some data to play with.")
 CURRENT_PATH = Path(os.path.dirname(os.path.realpath(__file__)))
 _DATA_PATH = CURRENT_PATH / "data"
 DO_NOT_REMOVE_THESE_FILES = [".gitkeep"]
@@ -136,7 +138,7 @@ def _download_if_missing(filename: str) -> Path:
 
 def _remove_file(filename: str):
     p = DATA_PATH / filename
-    logging.debug(f"Removing file: {p}")
+    logger.debug(f"Removing file: {p}")
     p.unlink(missing_ok=True)
 
 
@@ -165,7 +167,7 @@ def _download_example_data(filename: str):
         None
 
     """
-    logging.info(f"{filename} not found. Trying to access it from GitHub...")
+    logger.info(f"{filename} not found. Trying to access it from GitHub...")
     base_url = _URL_EXAMPLE_DATA
     if not os.path.exists(DATA_PATH):
         try:
@@ -173,10 +175,10 @@ def _download_example_data(filename: str):
         except Exception:  # noqa
             raise FileNotFoundError(f"Could not find {DATA_PATH}")
 
-    logging.debug(f"Downloading {filename} from {base_url} to {DATA_PATH}")
+    logger.debug(f"Downloading {filename} from {base_url} to {DATA_PATH}")
     download_file(base_url + filename, os.path.join(DATA_PATH, filename))
 
-    logging.debug("File downloaded successfully.")
+    logger.debug("File downloaded successfully.")
 
 
 def download_all_files():

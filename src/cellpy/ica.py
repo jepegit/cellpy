@@ -433,7 +433,7 @@ def _post_process(y, x, step, fwhm, options: IcaOptions, normalizing_factor):
     try:
         return run(True), True, ()
     except ValueError as exc:
-        logging.warning(
+        logger.warning(
             "post-processing failed (%s) - retrying without gaussian smoothing", exc
         )
         return run(False), False, (f"post-smoothing skipped: {exc}",)
@@ -554,7 +554,7 @@ class _HalfCycle:
 def _direction_labels(cycle_mode: str | None) -> dict[int, str]:
     mode = (cycle_mode or _DEFAULT_CYCLE_MODE).lower()
     if mode not in _DIRECTION_BY_CYCLE_MODE:
-        logging.debug(
+        logger.debug(
             "unknown cycle_mode %r - labelling directions as for %r",
             cycle_mode,
             _DEFAULT_CYCLE_MODE,

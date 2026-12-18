@@ -3,15 +3,7 @@ import cellpy.config as config
 
 import datetime
 import logging
-import os
-import platform
-import shutil
-import sys
-import tempfile
-import time
-import warnings
 
-import numpy as np
 import pandas as pd
 import pyodbc
 from dateutil.parser import parse
@@ -20,13 +12,11 @@ from cellpy import prms
 from cellpy.parameters.internal_settings import HeaderDict, get_headers_normal
 from cellpy.readers.data_structures import (
     Data,
-    FileID,
-    check64bit,
-    humanize_bytes,
-    xldate_as_datetime,
 )
 from cellpy.readers.instruments.base import BaseLoader
 from cellpy.readers.instruments.arbin_sql_config import arbin_sql_value
+
+logger = logging.getLogger(__name__)
 
 # TODO: @muhammad - get more meta data from the SQL db
 # TODO: @jepe - update the batch functionality (including filefinder)
@@ -372,7 +362,6 @@ class DataLoader(BaseLoader):
 
         # Remark that we also set index during saving the file to hdf5 if
         #   it is not set.
-        from pprint import pprint
 
         if rename_headers:
             columns = {}
@@ -381,11 +370,11 @@ class DataLoader(BaseLoader):
                 new_header = self.cellpy_headers_normal[key]
                 if old_header:
                     columns[old_header] = new_header
-                logging.debug(
+                logger.debug(
                     f"processing cellpy normal header key '{key}':"
                     f" old_header='{old_header}' -> new_header='{new_header}'"
                 )
-            logging.debug(f"renaming dict: {columns}")
+            logger.debug(f"renaming dict: {columns}")
             data.raw.rename(index=str, columns=columns, inplace=True)
             try:
                 columns = {}
@@ -396,7 +385,7 @@ class DataLoader(BaseLoader):
                         columns[old_header] = old_header.lower()
                 data.summary.rename(index=str, columns=columns, inplace=True)
             except Exception as e:
-                logging.debug(f"Could not rename summary df ::\n{e}")
+                logger.debug(f"Could not rename summary df ::\n{e}")
 
         if fix_datetime:
             h_datetime = self.cellpy_headers_normal.datetime_txt
@@ -417,11 +406,11 @@ class DataLoader(BaseLoader):
             data.start_datetime = parse(data.raw[hdr_date_time].iat[0][:-7])
 
         if set_dtypes:
-            logging.debug("setting data types")
+            logger.debug("setting data types")
             # test_time_txt = self.cellpy_headers_normal.test_time_txt
             # step_time_txt = self.cellpy_headers_normal.step_time_txt
             date_time_txt = self.cellpy_headers_normal.datetime_txt
-            logging.debug("converting to datetime format")
+            logger.debug("converting to datetime format")
             try:
                 # data.raw[test_time_txt] = pd.to_timedelta(data.raw[test_time_txt])  # cellpy is not ready for this
                 # data.raw[step_time_txt] = pd.to_timedelta(data.raw[step_time_txt])  # cellpy is not ready for this
@@ -429,7 +418,7 @@ class DataLoader(BaseLoader):
                     data.raw[date_time_txt], format=DATE_TIME_FORMAT
                 )
             except ValueError:
-                logging.debug("could not convert to datetime format")
+                logger.debug("could not convert to datetime format")
 
         return data
 
@@ -501,124 +490,3 @@ class DataLoader(BaseLoader):
         stat_df = pd.concat(stats_df, axis=0)
 
         return data_df, stat_df
-
-
-def _check_sql_loader(server: str = None, tests: list = None):
-    test_name = tuple(tests) + ("",)  # neat trick :-)
-    print(f"** test str: {test_name}")
-    con_str = "Driver={SQL Server};Server=" + server + ";Trusted_Connection=yes;"
-    master_q = (
-        "SELECT Database_Name, Test_Name FROM "
-        "ArbinPro8MasterInfo.dbo.TestList_Table WHERE "
-        f"ArbinPro8MasterInfo.dbo.TestList_Table.Test_Name IN {test_name}"
-    )
-
-    conn = pyodbc.connect(con_str)
-    print("** connected to server")
-    sql_query = pd.read_sql_query(master_q, conn)
-    print("** SQL query:")
-    print(sql_query)
-    for index, row in sql_query.iterrows():
-        # Muhammad, why is it a loop here?
-        print(f"** index: {index}")
-        print(f"** row: {row}")
-        data_query = (
-            "SELECT "
-            + str(row["Database_Name"])
-            + ".dbo.IV_Basic_Table.*, ArbinPro8MasterInfo.dbo.TestList_Table.Test_Name "
-            "FROM " + str(row["Database_Name"]) + ".dbo.IV_Basic_Table "
-            "JOIN ArbinPro8MasterInfo.dbo.TestList_Table "
-            "ON "
-            + str(row["Database_Name"])
-            + ".dbo.IV_Basic_Table.Test_ID = ArbinPro8MasterInfo.dbo.TestList_Table.Test_ID "
-            "WHERE ArbinPro8MasterInfo.dbo.TestList_Table.Test_Name IN "
-            + str(test_name)
-        )
-
-        stat_query = (
-            "SELECT "
-            + str(row["Database_Name"])
-            + ".dbo.StatisticData_Table.*, ArbinPro8MasterInfo.dbo.TestList_Table.Test_Name "
-            "FROM " + str(row["Database_Name"]) + ".dbo.StatisticData_Table "
-            "JOIN ArbinPro8MasterInfo.dbo.TestList_Table "
-            "ON "
-            + str(row["Database_Name"])
-            + ".dbo.StatisticData_Table.Test_ID = ArbinPro8MasterInfo.dbo.TestList_Table.Test_ID "
-            "WHERE ArbinPro8MasterInfo.dbo.TestList_Table.Test_Name IN "
-            + str(test_name)
-        )
-        print(f"** data query: {data_query}")
-        print(f"** stat query: {stat_query}")
-
-        # if looping, maybe these should be concatenated?
-        data_df = pd.read_sql_query(data_query, conn)
-        stat_df = pd.read_sql_query(stat_query, conn)
-
-    return data_df, stat_df
-
-
-def _check_query():
-    import pathlib
-
-    name = ["20201106_HC03B1W_1_cc_01"]
-    dd, ds = check_sql_loader(arbin_sql_value("SQL_server"), name)
-    out = pathlib.Path(r"C:\scripts\notebooks\Div")
-    input("x")
-
-
-def _check_loader():
-    print(" Testing connection to arbin sql server ".center(80, "-"))
-
-    sql_loader = DataLoader()
-    name = "20201106_HC03B1W_1_cc_01"
-    cell = sql_loader.loader(name)
-
-    return cell
-
-
-def _check_loader_from_outside():
-    import matplotlib.pyplot as plt
-
-    from cellpy import cellreader
-
-    name = "20200820_CoFBAT_slurry07B_01_cc_01"
-    c = cellreader.CellpyCell()
-    c.set_instrument("arbin_sql")
-    # print(c)
-    c.from_raw(name)
-    # print(c)
-    c.make_step_table()
-    c.make_summary()
-    # print(c)
-    raw = c.data.raw
-    steps = c.data.steps
-    summary = c.data.summary
-    raw.to_csv(r"C:\scripting\trash\raw.csv", sep=";")
-    steps.to_csv(r"C:\scripting\trash\steps.csv", sep=";")
-    summary.to_csv(r"C:\scripting\trash\summary.csv", sep=";")
-
-    n = c.get_number_of_cycles()
-    print(f"number of cycles: {n}")
-
-    cycle = c.get_cap(1, method="forth")
-    print(cycle.head())
-    # get_cap returns a native CurveCols frame (capacity / potential).
-    from cellpycore.config import CurveCols
-
-    curve_cols = CurveCols()
-    cycle.plot(x=curve_cols.capacity, y=curve_cols.potential)
-    plt.show()
-
-
-def _check_get():
-    import cellpy
-
-    name = "20200820_CoFBAT_slurry07B_01_cc_01"
-    c = cellpy.get(name, instrument="arbin_sql")
-    print(c)
-
-
-if __name__ == "__main__":
-    # test_query()
-    # cell = test_loader()
-    _check_get()

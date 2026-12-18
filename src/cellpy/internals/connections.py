@@ -19,6 +19,8 @@ from cellpy.internals.otherpath import (
     get_otherpath_class,
 )
 
+logger = logging.getLogger(__name__)
+
 __all__ = [
     "OtherPath",
     "URI_PREFIXES",
@@ -47,7 +49,7 @@ def check_connection(
 
     Uses UPath/fsspec instead of Fabric. Intended as a user-facing diagnostic.
     """
-    logging.debug("checking connection")
+    logger.debug("checking connection")
     if p is None:
         print("No path given. Checking rawdatadir from prms.")
         import cellpy.config as config
@@ -56,7 +58,7 @@ def check_connection(
 
     # Recreate so isinstance checks work even if the object crossed import boundaries.
     p = OtherPath(p)
-    logging.debug("p: %s", p)
+    logger.debug("p: %s", p)
 
     print("\nCollecting connection information:")
 

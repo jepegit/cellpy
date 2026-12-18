@@ -18,13 +18,14 @@ from pathlib import Path
 
 import pandas as pd
 
-from cellpy import prms
 from cellpy.exceptions import LoaderError
 from cellpy.parameters.internal_settings import headers_normal
 from cellpy.readers.instruments.base import find_delimiter_and_start, AutoLoader
 from cellpy.readers.instruments.configurations import (
     register_local_configuration_from_yaml_file,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class DataLoader(AutoLoader, ABC):
@@ -35,7 +36,7 @@ class DataLoader(AutoLoader, ABC):
 
     def __init__(self, instrument_file=None, **kwargs):
         if instrument_file is None:
-            logging.debug("No instrument_file provided - checking default for one")
+            logger.debug("No instrument_file provided - checking default for one")
             # currently using the name custom_instrument_definitions_file for this also
             # consider adding a separate config parameter for the default instrument file
             # e.g. local_instrument_default_file
@@ -48,16 +49,16 @@ class DataLoader(AutoLoader, ABC):
         if not Path(instrument_file).is_file():
             # searching in the Instruments folder:
             instrument_dir = Path(config.paths.instrumentdir)
-            logging.debug(f"Looking for file in {instrument_dir}")
+            logger.debug(f"Looking for file in {instrument_dir}")
             instrument_file_in_instrument_dir = instrument_dir / instrument_file
             if not instrument_file_in_instrument_dir.is_file():
-                logging.debug(f"Could not find {instrument_file_in_instrument_dir}")
+                logger.debug(f"Could not find {instrument_file_in_instrument_dir}")
                 raise FileExistsError(
                     f"Instrument definition file not found! ({instrument_file})"
                 )
             instrument_file = instrument_file_in_instrument_dir
 
-        logging.debug(f"Instrument definition file: {instrument_file}")
+        logger.debug(f"Instrument definition file: {instrument_file}")
         self.local_instrument_file = instrument_file
         super().__init__()
 
@@ -164,7 +165,7 @@ class DataLoader(AutoLoader, ABC):
         self.skiprows = first_index - 1  # consider adding a find_rows_to_skip function
         self.header = 0  # consider adding a find_header function
 
-        logging.critical(
+        logger.critical(
             f"auto-formatting:\n  {self.sep=}\n  {self.skiprows=}\n  {self.header=}\n  {self.encoding=}\n"
         )
 
@@ -173,8 +174,8 @@ class DataLoader(AutoLoader, ABC):
 
         # rewrite this on a later stage to use functions and dict lookup instead of if - else
         if self.file_format == "csv":
-            logging.debug(f"parsing with pandas.read_csv: {name}")
-            logging.critical(
+            logger.debug(f"parsing with pandas.read_csv: {name}")
+            logger.critical(
                 f"{self.sep=}, {self.skiprows=}, {self.header=}, {self.encoding=}, {self.decimal=}"
             )
             data_df = pd.read_csv(
@@ -187,7 +188,7 @@ class DataLoader(AutoLoader, ABC):
                 thousands=self.thousands,
             )
         elif self.file_format == "xls":
-            logging.debug(
+            logger.debug(
                 f"parsing with pandas.read_excel using xlrd (old format): {name}"
             )
             sheet_name = self.table_name
@@ -199,20 +200,20 @@ class DataLoader(AutoLoader, ABC):
             raise IOError(f"Could not find the sheet {sheet_name} in {name}")
 
         elif self.file_format == "xlsx":
-            logging.debug(f"parsing with pandas.read_excel: {name}")
+            logger.debug(f"parsing with pandas.read_excel: {name}")
             sheet_name = self.table_name
             raw_frame = pd.read_excel(
                 name, engine="openpyxl", sheet_name=None
             )  # TODO: replace this with pd.ExcelReader
             matching = [s for s in raw_frame.keys() if s.startswith(sheet_name)]
             if matching:
-                logging.debug(f"read sheet: {sheet_name}")
+                logger.debug(f"read sheet: {sheet_name}")
                 return raw_frame[matching[0]]
             raise IOError(f"Could not find the sheet {sheet_name} in {name}")
 
         elif self.file_format == "parquet":
-            logging.debug(f"parsing with pandas.read_parquet: {name}")
-            logging.critical(f"{self.engine=}")
+            logger.debug(f"parsing with pandas.read_parquet: {name}")
+            logger.critical(f"{self.engine=}")
             data_df = pd.read_parquet(
                 path=name,
                 engine=self.engine,
@@ -228,110 +229,3 @@ class DataLoader(AutoLoader, ABC):
             )
 
         return data_df
-
-
-def _check_loader_from_outside_with_get():
-    import pathlib
-
-    import cellpy
-
-    pd.options.display.max_columns = 100
-
-    base_path_win = pathlib.Path("C:/scripting")
-    base_path_mac = pathlib.Path("/Users/jepe/scripting")
-
-    if sys.platform == "win32":
-        base_path = base_path_win
-        out = pathlib.Path(r"C:\scripting\trash")
-    else:
-        base_path = base_path_mac
-        out = pathlib.Path("/Users/jepe/tmp")
-
-    instrument = "custom"
-
-    file_number = 3
-
-    if file_number == 1:
-        filename = "custom_data_001.csv"
-        instrument_file = "cellpy/testdata/data/custom_instrument_001.yml"
-    elif file_number == 2:
-        filename = "custom_data_002.xlsx"
-        instrument_file = "cellpy/testdata/instruments/custom_002.yml"
-    elif file_number == 3:
-        filename = "custom_data_003.xls"
-        instrument_file = "cellpy/testdata/instruments/custom_003.yml"
-    else:
-        print("not implemented")
-        return
-
-    # NEXT: test hooks and make tests
-
-    instrument_file = base_path / instrument_file
-    data_dir = base_path / "cellpy/testdata/data"
-    name = data_dir / filename
-
-    print(f"File exists? {name.is_file()}")
-    if not name.is_file():
-        print(f"could not find {name} ")
-        return
-
-    print(" RUNNING CELLPY GET ".center(80, "="))
-    print(f"{instrument=}")
-
-    c = cellpy.get(
-        filename=name,
-        instrument=instrument,
-        instrument_file=instrument_file,
-        mass=1.0,
-        auto_summary=False,
-    )
-    _process_cellpy_object(name, c, out)
-
-
-def _process_cellpy_object(name, c, out):
-    import matplotlib.pyplot as plt
-
-    pd.options.display.max_columns = 100
-
-    print(f"loaded the file - now lets see what we got")
-    raw = c.data.raw
-    hdr = c.schema.raw
-    print(raw.head())
-    c.make_step_table()
-
-    steps = c.data.steps
-    summary = c.data.summary
-
-    raw.to_csv(out / "raw.csv", sep=";")
-    steps.to_csv(out / "steps.csv", sep=";")
-    summary.to_csv(out / "summary.csv", sep=";")
-
-    fig_1, (ax1, ax2, ax3, ax4) = plt.subplots(
-        4,
-        1,
-        figsize=(6, 10),
-        constrained_layout=True,
-        sharex=True,
-    )
-    raw.plot(x=hdr.test_time, y=hdr.potential, ax=ax1)
-    raw.plot(x=hdr.test_time, y=hdr.current, ax=ax2)
-    raw.plot(
-        x=hdr.test_time,
-        y=[hdr.cumulative_charge_capacity, hdr.cumulative_discharge_capacity],
-        ax=ax3,
-    )
-    raw.plot(x=hdr.test_time, y=hdr.cycle_num, ax=ax4)
-    fig_1.suptitle(f"{name.name}", fontsize=16)
-
-    n = c.get_number_of_cycles()
-    print(f"Number of cycles: {n}")
-
-    plt.legend()
-    plt.show()
-
-    outfile = out / "test_out"
-    c.save(outfile)
-
-
-if __name__ == "__main__":
-    _check_loader_from_outside_with_get()

@@ -5,21 +5,17 @@ from dataclasses import dataclass
 import datetime
 import logging
 import pathlib
-import sys
-import warnings
 
 import pandas as pd
-from dateutil.parser import parse
 
-import cellpy.readers.data_structures
 from cellpy import prms
 from cellpy.exceptions import WrongFileVersion
 from cellpy.parameters.internal_settings import HeaderDict, get_headers_normal
-from cellpy.readers.data_structures import Data, FileID
-from cellpy.readers.data_structures import Q
+from cellpy.readers.data_structures import Data
 from cellpy.readers.instruments.base import BaseLoader
 from cellpy.readers.instruments.processors import post_processors as pp
-from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 DEBUG_MODE = config.reader.diagnostics  # not used
 ALLOW_MULTI_TEST_FILE = prms._allow_multi_test_file  # not used
@@ -150,7 +146,7 @@ class DataLoader(BaseLoader):
         """
         # self.name = name
         # self.copy_to_temporary()
-        logging.critical("Experimental loader for neware xlsx files")
+        logger.critical("Experimental loader for neware xlsx files")
         data_df, meta = self._query()
 
         self.normal_headers_renaming_dict = self.get_normal_headers_renaming_dict()
@@ -177,14 +173,14 @@ class DataLoader(BaseLoader):
 
             if start_time := meta.get("start_time"):
                 # TODO: implement conversion to datetime
-                logging.debug(f"start_time: {start_time}")
+                logger.debug(f"start_time: {start_time}")
 
             if end_time := meta.get("end_time"):
                 # TODO: implement conversion to datetime
-                logging.debug(f"end-time: {end_time}")
+                logger.debug(f"end-time: {end_time}")
             if units := meta.get("units"):
                 # TODO: implement handling of units and updating get_raw_units
-                logging.debug(f"units: {units}")
+                logger.debug(f"units: {units}")
 
             # TODO: implement handling of the rest of the meta data
 
@@ -229,7 +225,7 @@ class DataLoader(BaseLoader):
             data.raw.rename(index=str, columns=new_aux_headers, inplace=True)
 
         if time_to_sec:
-            logging.debug("converting time to seconds")
+            logger.debug("converting time to seconds")
             hdr_step_time = self.cellpy_headers_normal.step_time_txt
             hdr_test_time = self.cellpy_headers_normal.test_time_txt
             if hdr_step_time in data.raw:
@@ -242,7 +238,7 @@ class DataLoader(BaseLoader):
                 ).dt.total_seconds()
 
         if split_the_capacity:
-            logging.debug("splitting capacity")
+            logger.debug("splitting capacity")
             data = pp.split_capacity(data, self.config_params)
 
         if fix_datetime:
@@ -252,11 +248,11 @@ class DataLoader(BaseLoader):
                 data.summary[h_datetime] = data.summary[h_datetime].apply(to_datetime)
 
         if set_dtypes:
-            logging.debug("setting data types")
+            logger.debug("setting data types")
             # test_time_txt = self.cellpy_headers_normal.test_time_txt
             # step_time_txt = self.cellpy_headers_normal.step_time_txt
             date_time_txt = self.cellpy_headers_normal.datetime_txt
-            logging.debug("converting to datetime format")
+            logger.debug("converting to datetime format")
             try:
                 # data.raw[test_time_txt] = pd.to_timedelta(data.raw[test_time_txt])  # cellpy is not ready for this
                 # data.raw[step_time_txt] = pd.to_timedelta(data.raw[step_time_txt])  # cellpy is not ready for this
@@ -264,7 +260,7 @@ class DataLoader(BaseLoader):
                     data.raw[date_time_txt], format=DATE_TIME_FORMAT
                 )
             except ValueError:
-                logging.debug("could not convert to datetime format")
+                logger.debug("could not convert to datetime format")
 
         if set_index:
             hdr_data_point = self.cellpy_headers_normal.data_point_txt
@@ -274,12 +270,12 @@ class DataLoader(BaseLoader):
                 )  # TODO: check if this is standard
 
         if forward_fill_ir:
-            logging.debug("forward filling ir")
+            logger.debug("forward filling ir")
             hdr_ir = self.cellpy_headers_normal.internal_resistance_txt
             data.raw[hdr_ir] = data.raw[hdr_ir].ffill()
 
         if backward_fill_ir:
-            logging.debug("forward filling ir")
+            logger.debug("forward filling ir")
             hdr_ir = self.cellpy_headers_normal.internal_resistance_txt
             data.raw[hdr_ir] = data.raw[hdr_ir].bfill()
 
@@ -322,14 +318,14 @@ class DataLoader(BaseLoader):
 
         if file_format == "xls":
             engine = "xlrd"
-            logging.debug(
+            logger.debug(
                 f"parsing with pandas.read_excel using {engine} (old format): {self.name}"
             )
             raise WrongFileVersion("reading old xls not implemented yet")
 
         elif file_format == "xlsx":
             engine = "openpyxl"
-            logging.critical(
+            logger.critical(
                 f"parsing with pandas.read_excel using {engine}: {self.name}"
             )
 
@@ -345,7 +341,7 @@ class DataLoader(BaseLoader):
             )
         except ValueError as e:
             print(f"could not parse {unit_sheet} in file: {e}")
-            print(f"most likely this file is not appropriate for cellpy")
+            print("most likely this file is not appropriate for cellpy")
 
         else:
             try:
@@ -369,7 +365,7 @@ class DataLoader(BaseLoader):
             )
         except ValueError as e:
             print(f"could not parse {test_sheet} in file: {e}")
-            print(f"It is very likely that this file is not appropriate for cellpy!")
+            print("It is very likely that this file is not appropriate for cellpy!")
         else:
             try:
                 meta_dict["start_step_id"] = test_frame.iloc[1, 2]
@@ -435,21 +431,3 @@ class DataLoader(BaseLoader):
             data_frame.loc[mask, hdr_step_index] = int(step_index)
 
         return data_frame, meta_dict
-
-
-def _check_get():
-    import cellpy
-
-    name = r"c:\scripting\tasks\cenate\2023_vajee_neware_excel_dqdv\data\raw\neware_vajee.xlsx"
-    c = cellpy.get(
-        name,
-        instrument="neware_xlsx",
-        mass=1.2,
-        nominal_capacity=120.0,
-        auto_summary=True,
-    )
-    print(c)
-
-
-if __name__ == "__main__":
-    _check_get()

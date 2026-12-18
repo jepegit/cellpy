@@ -27,6 +27,8 @@ import uuid as uuid_module
 from pathlib import Path
 from typing import Any
 
+logger = logging.getLogger(__name__)
+
 #: Read in chunks: raw files run to hundreds of MB and hashing should not
 #: require holding one in memory.
 _CHUNK = 1024 * 1024
@@ -62,7 +64,7 @@ def file_identity_hash(source: Path | str) -> str | None:
     except OSError as exc:
         # A missing or unreadable source should not fail a load that otherwise
         # succeeded (e.g. loading from a cellpy file whose raw has moved).
-        logging.debug("could not hash %s for provenance: %s", path, exc)
+        logger.debug("could not hash %s for provenance: %s", path, exc)
         return None
 
 

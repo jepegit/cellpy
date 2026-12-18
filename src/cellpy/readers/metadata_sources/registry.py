@@ -36,6 +36,8 @@ from cellpy.readers.metadata_sources.contract import (
     validate_record,
 )
 
+logger = logging.getLogger(__name__)
+
 ENTRY_POINT_GROUP = "cellpy.metadata_sources"
 
 #: name -> source class or zero-arg factory
@@ -72,7 +74,7 @@ def _discover() -> dict[str, Callable[[], MetadataSource]]:
         try:
             factory = entry_point.load()
         except Exception as exc:
-            logging.warning(
+            logger.warning(
                 "could not load metadata source %r from %s: %s",
                 entry_point.name,
                 getattr(entry_point, "value", "?"),
@@ -82,11 +84,11 @@ def _discover() -> dict[str, Callable[[], MetadataSource]]:
         try:
             _validate_factory(factory, f"entry point {entry_point.name!r}")
         except MetadataSourceError as exc:
-            logging.warning("%s", exc)
+            logger.warning("%s", exc)
             continue
         key = factory.name
         if key in found:
-            logging.warning(
+            logger.warning(
                 "metadata source %r declared more than once; keeping %r", key, found[key]
             )
             continue
@@ -201,7 +203,7 @@ def fetch_meta(
             raise MetadataSourceError(
                 f"metadata source {source!r} failed for {query.describe()}: {exc}"
             ) from exc
-        logging.warning(
+        logger.warning(
             "metadata source %r unavailable for %s (%s: %s); continuing without it",
             source if isinstance(source, str) else getattr(source, "name", source),
             query.describe(),
@@ -220,14 +222,14 @@ def fetch_meta(
         except MetadataSourceError as exc:
             if strict:
                 raise
-            logging.warning("%s; dropping the record", exc)
+            logger.warning("%s; dropping the record", exc)
             continue
         if record.fetched_at is None:
             from dataclasses import replace
 
             record = replace(record, fetched_at=now)
         records.append(record)
-    logging.debug(
+    logger.debug(
         "metadata source %r answered %s with %d record(s)", label, query.describe(), len(records)
     )
     return tuple(records)

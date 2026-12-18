@@ -22,8 +22,12 @@ live; the plan is `architecture-plan/cellpy2-plotting-redesign-plan.md`.
 | [`batch_summary`][cellpy.plotting.batch_summary] | ``Batch.plot`` cycle-life summary |
 
 The old locations re-export from here, so nothing that imported them breaks.
-Public ``summary_plot`` still lives in ``plotutils`` but runs
-prepare → spec → ``get_backend(...).render``.
+
+The one-cell figure functions (``summary_plot``, ``raw_plot``,
+``cycle_info_plot``, ``cycles_plot``, ``ica_plot``, ``dva_plot``) are defined in
+``cellpy.utils.plotutils`` and are also reachable here, so
+``from cellpy.plotting import summary_plot`` works. They load lazily: plotutils
+imports this package, so importing it at module level would be circular.
 """
 
 from __future__ import annotations
@@ -61,7 +65,7 @@ from cellpy.plotting.labels import (
 from cellpy.plotting.prepare import prepare_summary
 from cellpy.plotting.registry import (
     PlotFamily,
-    _register_family,
+    _register_family as _register_family,
     families,
     get as get_family,
 )
@@ -79,15 +83,18 @@ __all__ = [
     "PanelSpec",
     "PlotFamily",
     "PlotlyBackend",
-    "_register_family",
     "batch_summary_plot",
     "collected_plot",
+    "cycle_info_plot",
+    "cycles_plot",
+    "dva_plot",
     "families",
     "from_frame",
     "from_source",
     "get_backend",
     "get_family",
     "IMAGE_FORMATS",
+    "ica_plot",
     "image_media_type",
     "legend_replacer",
     "load_figure",
@@ -97,10 +104,30 @@ __all__ = [
     "make_plotly_template",
     "prepare_summary",
     "quantity_label",
+    "raw_plot",
     "remove_markers",
     "resolve_cycle_legend_mode",
     "save_bundle",
     "save_matplotlib_figure",
+    "summary_plot",
     "units_quantity_label",
     "write_image",
 ]
+
+_PLOTUTILS_FUNCTIONS = frozenset(
+    {"summary_plot", "raw_plot", "cycle_info_plot", "cycles_plot", "ica_plot", "dva_plot"}
+)
+
+
+def __getattr__(name: str):
+    if name in _PLOTUTILS_FUNCTIONS:
+        from cellpy.utils import plotutils
+
+        value = getattr(plotutils, name)
+        globals()[name] = value
+        return value
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | _PLOTUTILS_FUNCTIONS)

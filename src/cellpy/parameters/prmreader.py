@@ -29,6 +29,8 @@ from cellpy.parameters import prms
 from cellpy.parameters.internal_settings import OTHERPATHS
 from cellpy.internals.connections import OtherPath
 
+logger = logging.getLogger(__name__)
+
 ENVIRONMENT_EXAMPLE = """
 # This is an example of an environment file for cellpy.
 # The environment file is used to set environment variables
@@ -72,7 +74,7 @@ def _load_env_file():
     elif env_file_in_user_dir.is_file():
         dotenv.load_dotenv(env_file_in_user_dir)
     else:
-        logging.debug("No .env file found")
+        logger.debug("No .env file found")
 
 
 def _pack_prms():
@@ -108,7 +110,7 @@ def get_user_dir():
 
 
 def _write_prm_file(file_name=None):
-    logging.debug(f"saving configuration to {file_name}")
+    logger.debug(f"saving configuration to {file_name}")
     config_dict = _pack_prms()
 
     try:
@@ -131,7 +133,7 @@ def _write_env_file(env_file_name=None):
     if env_file_name is None:
         env_file_name = get_env_file_name()
 
-    logging.debug(f"saving environment arguments to {env_file_name}")
+    logger.debug(f"saving environment arguments to {env_file_name}")
     if dev:
         print("---content----------------------------------------")
         print("* OBS! in dev-mode, file will not be saved!")
@@ -212,7 +214,7 @@ def _resolve_loaded_paths(resolve_paths: bool = True) -> None:
 def _read_prm_file(prm_filename, resolve_paths=True):
     """read the prm file"""
 
-    logging.debug("Reading config-file: %s" % prm_filename)
+    logger.debug("Reading config-file: %s" % prm_filename)
     try:
         overrides = load_legacy_yaml_dict(pathlib.Path(prm_filename))
     except YAMLError as e:
@@ -224,7 +226,7 @@ def _read_prm_file(prm_filename, resolve_paths=True):
 
 def _read_prm_file_without_updating(prm_filename):
     """read the prm file but do not update the params"""
-    logging.debug("Reading config-file: %s" % prm_filename)
+    logger.debug("Reading config-file: %s" % prm_filename)
     try:
         with open(prm_filename, "r") as config_file:
             prm_dict = yaml.safe_load(config_file)
@@ -245,7 +247,7 @@ def _get_prm_file(file_name=None, search_order=None):
     if file_name is not None:
         if os.path.isfile(file_name):
             return file_name
-        logging.info("Could not find the prm-file")
+        logger.info("Could not find the prm-file")
 
     legacy = find_legacy_yaml_file(search_order=search_order)
     if legacy is not None:

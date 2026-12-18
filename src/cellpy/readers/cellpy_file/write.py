@@ -59,7 +59,7 @@ def save(data, path, *, format_spec: CellpyFileFormat = FORMAT_V8) -> None:
     require_hdf5_support(f"writing the HDF5 cellpy-file {path}")
     fmt = format_spec
     if getattr(data, "_extra_tests", None):
-        logging.warning(
+        _module_logger.warning(
             f"this object holds TestMeta records for non-active test_ids "
             f"{sorted(data._extra_tests)}; cellpy-file format v8 only persists "
             "the active test's metadata (full collection persistence: #510)"
@@ -78,50 +78,50 @@ def save(data, path, *, format_spec: CellpyFileFormat = FORMAT_V8) -> None:
                 complevel=fmt.complevel,
             ) as store:
                 root = fmt.root
-                logging.debug("trying to put raw data")
-                logging.debug(" - lets set Data_Point as index")
+                _module_logger.debug("trying to put raw data")
+                _module_logger.debug(" - lets set Data_Point as index")
                 hdr_data_point = _headers_normal().data_point_txt
                 if data.raw.index.name != hdr_data_point:
                     data.raw = data.raw.set_index(hdr_data_point, drop=False)
                 store.put(root + fmt.raw_dir, data.raw, format=fmt.raw_format)
-                logging.debug(" raw -> hdf5 OK")
+                _module_logger.debug(" raw -> hdf5 OK")
 
-                logging.debug("trying to put summary")
+                _module_logger.debug("trying to put summary")
                 store.put(
                     root + fmt.summary_dir,
                     data.summary,
                     format=fmt.summary_format,
                 )
-                logging.debug(" summary -> hdf5 OK")
+                _module_logger.debug(" summary -> hdf5 OK")
 
-                logging.debug("trying to put meta data")
+                _module_logger.debug("trying to put meta data")
                 store.put(
                     root + fmt.common_meta_dir,
                     common_meta_table,
                     format=fmt.infotable_format,
                 )
-                logging.debug(" common meta -> hdf5 OK")
+                _module_logger.debug(" common meta -> hdf5 OK")
                 store.put(
                     root + fmt.test_dependent_meta_dir,
                     test_dependent_meta_table,
                     format=fmt.infotable_format,
                 )
-                logging.debug(" test dependent meta -> hdf5 OK")
+                _module_logger.debug(" test dependent meta -> hdf5 OK")
 
-                logging.debug("trying to put fidtable")
+                _module_logger.debug("trying to put fidtable")
                 store.put(
                     root + fmt.fid_dir, fid_table, format=fmt.fidtable_format
                 )
-                logging.debug(" fid -> hdf5 OK")
+                _module_logger.debug(" fid -> hdf5 OK")
 
-                logging.debug("trying to put step")
+                _module_logger.debug("trying to put step")
                 try:
                     store.put(
                         root + fmt.step_dir,
                         data.steps,
                         format=fmt.stepdata_format,
                     )
-                    logging.debug(" step -> hdf5 OK")
+                    _module_logger.debug(" step -> hdf5 OK")
                 except TypeError:
                     cellpy_file_dtype.fix_dtype_step_table(data)
                     store.put(
@@ -129,6 +129,6 @@ def save(data, path, *, format_spec: CellpyFileFormat = FORMAT_V8) -> None:
                         data.steps,
                         format=fmt.stepdata_format,
                     )
-                    logging.debug(" fixed step -> hdf5 OK")
+                    _module_logger.debug(" fixed step -> hdf5 OK")
     finally:
         warnings.simplefilter("default", externals.pandas.errors.PerformanceWarning)

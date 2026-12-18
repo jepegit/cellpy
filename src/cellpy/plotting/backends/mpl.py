@@ -196,7 +196,7 @@ class MatplotlibBackend:
         row_id = None
         if not config.split:
             number_of_rows = 1
-            logging.debug(f"split=False, setting number_of_rows=1")
+            logger.debug("split=False, setting number_of_rows=1")
         else:
             row_id = self.row
             if self.row in data.columns:
@@ -204,22 +204,22 @@ class MatplotlibBackend:
                 actual_number_of_rows = data[self.row].nunique()
                 # Use the actual number from data, but log if it differs from expected
                 if actual_number_of_rows != number_of_rows:
-                    logging.warning(
+                    logger.warning(
                         f"Number of rows mismatch: expected {number_of_rows} from data preparer, "
                         f"but data has {actual_number_of_rows} unique row values. Using {actual_number_of_rows}."
                     )
                 number_of_rows = actual_number_of_rows
-                logging.debug(
+                logger.debug(
                     f"split=True, row column '{self.row}' found, number_of_rows={number_of_rows}"
                 )
             else:
                 # If split=True but row column doesn't exist, fall back to 1 row
-                logging.warning(
+                logger.warning(
                     f"split=True but row column '{self.row}' not found in data. "
                     f"Expected {number_of_rows} rows but falling back to 1 row."
                 )
                 number_of_rows = 1
-                logging.debug(
+                logger.debug(
                     f"split=True but row column '{self.row}' not found, setting number_of_rows=1"
                 )
 
@@ -283,30 +283,30 @@ class MatplotlibBackend:
             if number_of_rows == 2:
                 gridspec_kws["height_ratios"] = [1, 4]
             else:
-                logging.debug(
+                logger.debug(
                     f"Special-top-row plot with {number_of_rows} rows - not setting height_ratios"
                 )
 
         facet_kws["gridspec_kws"] = gridspec_kws
 
         # Log configuration for debugging
-        logging.debug("Seaborn plot configuration:")
-        logging.debug(
+        logger.debug("Seaborn plot configuration:")
+        logger.debug(
             f"  y={y}, split={config.split}, number_of_rows={number_of_rows}, number_of_cols={number_of_cols}"
         )
-        logging.debug(f"  row_id={row_id}, col_id={col_id}")
-        logging.debug(f"  is_efficiency_plot={is_efficiency_plot}")
-        logging.debug(f"  gridspec_kws={gridspec_kws}")
-        logging.debug(f"  additional_kwargs keys: {list(additional_kwargs.keys())}")
+        logger.debug(f"  row_id={row_id}, col_id={col_id}")
+        logger.debug(f"  is_efficiency_plot={is_efficiency_plot}")
+        logger.debug(f"  gridspec_kws={gridspec_kws}")
+        logger.debug(f"  additional_kwargs keys: {list(additional_kwargs.keys())}")
         if config.verbose:
-            logging.info("Seaborn plot configuration:")
-            logging.info(
+            logger.info("Seaborn plot configuration:")
+            logger.info(
                 f"  y={y}, number_of_rows={number_of_rows}, number_of_cols={number_of_cols}"
             )
-            logging.info(f"  row_id={row_id}, col_id={col_id}")
-            logging.info(f"  is_efficiency_plot={is_efficiency_plot}")
-            logging.info(f"  gridspec_kws={gridspec_kws}")
-            logging.info(f"  additional_kwargs keys: {list(additional_kwargs.keys())}")
+            logger.info(f"  row_id={row_id}, col_id={col_id}")
+            logger.info(f"  is_efficiency_plot={is_efficiency_plot}")
+            logger.info(f"  gridspec_kws={gridspec_kws}")
+            logger.info(f"  additional_kwargs keys: {list(additional_kwargs.keys())}")
 
         # Create the plot
         # Suppress tight_layout warning from seaborn when using gridspec_kws
@@ -1012,11 +1012,11 @@ class MatplotlibBackend:
 
         if not form_cycles.empty and show_formation:
             if fig_width < 6:
-                logging.critical(
+                logger.critical(
                     "Warning: try setting the figsize to (6, 4) or larger for better visualization"
                 )
             if fig_width > 8:
-                logging.critical(
+                logger.critical(
                     "Warning: try setting the figsize to (8, 4) or smaller for better visualization"
                 )
             min_cycle = form_cycles[ccols.cycle_num].min()
@@ -1051,7 +1051,7 @@ class MatplotlibBackend:
             )
             cbar_formation.set_label("Form. Cycle", rotation=270, labelpad=12)
         elif rest_cycles.empty:
-            logging.warning(
+            logger.warning(
                 "cycles_plot: no non-formation cycles selected and formation "
                 "cycles are hidden; nothing to draw (lower formation_cycles or "
                 "set show_formation=True)"

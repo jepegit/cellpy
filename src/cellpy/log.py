@@ -1,4 +1,10 @@
-"""Set up logger instance"""
+"""Opt-in logging setup for scripts and notebooks.
+
+cellpy's modules log to module loggers under the ``cellpy`` logger (which
+carries a ``NullHandler``), so an application embedding cellpy controls what
+it sees. `setup_logging` attaches cellpy's console and file handlers to the
+``cellpy`` logger only; the root logger is left alone.
+"""
 # distinct alias: setup_logging shadows the name ``config`` with the
 # logging.json dict, which broke the M2 rewrite's config.paths lookup (#453)
 import cellpy.config as cellpy_config
@@ -15,7 +21,14 @@ import warnings
 
 from cellpy import prms
 
-logging.raiseExceptions = False
+logger = logging.getLogger(__name__)
+
+_configured = False
+
+
+def is_configured() -> bool:
+    """True once `setup_logging` has run in this process."""
+    return _configured
 
 
 def setup_logging(
@@ -39,6 +52,8 @@ def setup_logging(
         testing (bool): set as True if testing, and you don't want to create any .log files
 
     """
+    global _configured
+
     if default_level is None:
         default_level = "CRITICAL"
 
@@ -71,7 +86,7 @@ def setup_logging(
                 "\nUsing current directory instead: "
                 f"{os.getcwd()}"
             )
-            logging.debug(warning_txt)
+            logger.debug(warning_txt)
             log_dir = os.getcwd()
 
         for file_handler in [
@@ -81,9 +96,9 @@ def setup_logging(
         ]:
             try:
                 file_name = config["handlers"][file_handler]["filename"]
-                logging.debug("Setting file handlers for logging.")
-                logging.debug(f"Filename: {file_name}")
-                logging.debug(f"Full path: {os.path.join(log_dir, file_name)}")
+                logger.debug("Setting file handlers for logging.")
+                logger.debug(f"Filename: {file_name}")
+                logger.debug(f"Full path: {os.path.join(log_dir, file_name)}")
                 # print(f"Filename: {file_name}")
                 # print(f"Full path: {os.path.join(log_dir,file_name)}")
                 config["handlers"][file_handler]["filename"] = os.path.join(
@@ -102,12 +117,12 @@ def setup_logging(
                             )
                             shutil.copy(full_log_file_path, new_full_log_file_path)
                     else:
-                        logging.debug(
+                        logger.debug(
                             "Could not reset big log: could not find the file"
                         )
 
             except Exception as e:
-                logging.debug(f"\nCould not set custom log-dir{e}")
+                logger.debug(f"\nCould not set custom log-dir{e}")
 
         if default_level:
             w_txt = "\nCould not set custom default level for logger"
@@ -136,7 +151,13 @@ def setup_logging(
     else:
         if not default_level:
             default_level = logging.CRITICAL
-        logging.basicConfig(level=default_level)
+        cellpy_logger = logging.getLogger("cellpy")
+        cellpy_logger.setLevel(default_level)
+        if not any(
+            not isinstance(h, logging.NullHandler) for h in cellpy_logger.handlers
+        ):
+            cellpy_logger.addHandler(logging.StreamHandler())
+    _configured = True
 
 
 if __name__ == "__main__":

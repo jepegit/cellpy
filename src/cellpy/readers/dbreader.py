@@ -10,6 +10,8 @@ from cellpy.parameters import prms
 from cellpy.readers import data_structures as core
 import cellpy.config as config
 
+logger = logging.getLogger(__name__)
+
 # logger = logging.getLogger(__name__)
 
 
@@ -90,7 +92,7 @@ class Reader(core.BaseSimpleDbReader):
             self.table = db_frame.copy()
         else:
             self.skiprows, self.nrows = self._find_out_what_rows_to_skip()
-            logging.debug("opening sheet")
+            logger.debug("opening sheet")
 
             self.table = self._open_sheet()
 
@@ -99,7 +101,7 @@ class Reader(core.BaseSimpleDbReader):
                 batch, batch_col_name=batch_col_name
             )
 
-        logging.debug("got table")
+        logger.debug("got table")
 
     def __str__(self):
         return (
@@ -150,7 +152,7 @@ class Reader(core.BaseSimpleDbReader):
         if not batch_col_name:
             batch_col_name = self.db_sheet_cols.batch
 
-        logging.debug("selecting batch - %s" % batch)
+        logger.debug("selecting batch - %s" % batch)
         sheet = self.table
         identity = self.db_sheet_cols.id
         exists_col_number = self.db_sheet_cols.exists
@@ -245,7 +247,7 @@ class Reader(core.BaseSimpleDbReader):
         try:
             date = datetime.strptime(datestr, strf)
         except ValueError as e:
-            logging.debug(e)
+            logger.debug(e)
             return None
 
         return date
@@ -271,7 +273,7 @@ class Reader(core.BaseSimpleDbReader):
         try:
             skiprows.remove(self.db_header_row)
         except KeyError:
-            logging.debug(
+            logger.debug(
                 "Trying to remove header row number"
                 " from skiprow, but it is not in skiprow"
             )
@@ -318,9 +320,9 @@ class Reader(core.BaseSimpleDbReader):
         nrows = self.nrows
         rows_to_skip = self.skiprows
 
-        logging.debug(f"Trying to open the file {self.db_file}")
-        logging.debug(f"Number of rows (no means all): {nrows}")
-        logging.debug(f"Skipping the following rows: {rows_to_skip}")
+        logger.debug(f"Trying to open the file {self.db_file}")
+        logger.debug(f"Number of rows (no means all): {nrows}")
+        logger.debug(f"Skipping the following rows: {rows_to_skip}")
         work_book = externals.pandas.ExcelFile(self.db_file, engine="openpyxl")
         try:
             sheet = work_book.parse(
@@ -330,10 +332,10 @@ class Reader(core.BaseSimpleDbReader):
                 nrows=nrows,
             )
         except ValueError as e:
-            logging.debug(
+            logger.debug(
                 "Could not parse all the columns (ValueError) using given dtypes. Trying without dtypes."
             )
-            logging.debug(str(e))
+            logger.debug(str(e))
             sheet = work_book.parse(
                 table_name, header=header_row, skiprows=rows_to_skip, nrows=nrows
             )
@@ -357,7 +359,7 @@ class Reader(core.BaseSimpleDbReader):
             warnings.warn(
                 "your database is corrupt: duplicates encountered in the srno-column"
             )
-            logging.debug("srno duplicates:\n" + str(id_col.duplicated()))
+            logger.debug("srno duplicates:\n" + str(id_col.duplicated()))
             probably_good_to_go = False
         return probably_good_to_go
 
@@ -505,10 +507,10 @@ class Reader(core.BaseSimpleDbReader):
             insp = self._pick_info(serial_number, column_name)
             return insp
         except KeyError:
-            logging.warning(
+            logger.warning(
                 "Could not read the cycle mode (using value from prms instead)"
             )
-            logging.debug(f"cycle mode: {config.reader.cycle_mode}")
+            logger.debug(f"cycle mode: {config.reader.cycle_mode}")
             return config.reader.cycle_mode
 
     def get_loading(self, serial_number):
@@ -525,9 +527,9 @@ class Reader(core.BaseSimpleDbReader):
         try:
             argument = self._parse_argument_str(argument_str)
         except Exception as e:
-            logging.warning("could not parse argument str:")
-            logging.warning(f"{argument_str}")
-            logging.warning(f"Error message: {e}")
+            logger.warning("could not parse argument str:")
+            logger.warning(f"{argument_str}")
+            logger.warning(f"Error message: {e}")
             return {}
 
         return argument

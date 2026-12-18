@@ -20,6 +20,8 @@ from cellpy.batch.journal import FILENAME, Journal
 from cellpy.parameters.internal_settings import get_headers_journal
 from cellpy.readers.metadata_sources import ExternalLink, MetaRecord, local_path
 
+logger = logging.getLogger(__name__)
+
 hdr_journal = get_headers_journal()
 
 #: ``record.cell`` field → journal column
@@ -139,7 +141,7 @@ def pages_from_records(
     if needs_search and file_search:
         _fill_by_search(columns, needs_search, labels, **(file_search_kwargs or {}))
     elif needs_search:
-        logging.info(
+        logger.info(
             "from_source: %d record(s) without file pointers left unsearched " "(file_search=False)",
             len(needs_search),
         )
@@ -158,7 +160,7 @@ def _fill_by_search(columns: dict[str, list], rows: list[int], labels: list[str]
         hdr_journal["filename"]: [labels[i] for i in rows],
         hdr_journal["instrument"]: [columns[hdr_journal["instrument"]][i] or default_instrument for i in rows],
     }
-    logging.info("from_source: searching files for %d record(s) without pointers", len(rows))
+    logger.info("from_source: searching files for %d record(s) without pointers", len(rows))
     found = find_files(info, **kwargs)
     for j, i in enumerate(rows):
         raw = found[hdr_journal["raw_file_names"]][j]

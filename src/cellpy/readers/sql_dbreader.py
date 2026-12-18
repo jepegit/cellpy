@@ -27,6 +27,8 @@ from cellpy.parameters.internal_settings import (
 )
 from cellpy.readers.data_structures import BaseSimpleDbReader
 
+logger = logging.getLogger(__name__)
+
 # ----------------- USED WHEN CONVERTING FROM EXCEL -----------------
 DB_FILE_EXCEL = config.paths.db_filename
 DB_FILE_SQLITE = config.db.db_file_sqlite
@@ -35,7 +37,7 @@ HEADER_ROW = config.db.db_header_row
 UNIT_ROW = config.db.db_unit_row
 
 # ------------------- USED BY NEW CELLPY DB --------------------------
-DB_URI = f"sqlite:///cellpy.db"
+DB_URI = "sqlite:///cellpy.db"
 hdr_journal = get_headers_journal()
 
 
@@ -177,7 +179,7 @@ class SQLReader(BaseSimpleDbReader):
         #  sqlalchemy.orm.decl_api.DeclarativeAttributeIntercept):
 
         if self.db_connection is not None:
-            logging.debug(f"Opening database: {self.db_connection}")
+            logger.debug(f"Opening database: {self.db_connection}")
             self.open_db(db_connection)
 
     def create_db(self, db_uri: str = DB_URI, echo: bool = False, **kwargs) -> None:
@@ -217,6 +219,7 @@ class SQLReader(BaseSimpleDbReader):
 
         with Session(self.engine) as session:
             session.add(cell)
+            session.commit()
 
     def add_batch_object(self, batch: Batch) -> None:
         """Add a batch object to the database.
@@ -246,11 +249,13 @@ class SQLReader(BaseSimpleDbReader):
 
         with Session(self.engine) as session:
             session.add(batch)
+            session.commit()
 
     def add_raw_data_object(self, raw_data: RawData) -> None:
         assert isinstance(raw_data, RawData)
         with Session(self.engine) as session:
             session.add(raw_data)
+            session.commit()
 
     def select_batch(self, batch_name: str) -> List[int]:
         with Session(self.engine) as session:
@@ -276,6 +281,7 @@ class SQLReader(BaseSimpleDbReader):
         """
         pages_dict = defaultdict(list)
         arguments = []
+        cell_ids = []
         with Session(self.engine) as session:
             stmt = select(Cell).where(Cell.batches.any(name=batch_name))
             result = session.execute(stmt)
@@ -294,6 +300,7 @@ class SQLReader(BaseSimpleDbReader):
                 pages_dict[hdr_journal["comment"]].append(cell.comment_general)
                 pages_dict[hdr_journal["group"]].append(cell.cell_group)
                 arguments.append(cell.argument)
+                cell_ids.append(cell.pk)
 
         pages_dict[hdr_journal["raw_file_names"]] = []
         pages_dict[hdr_journal["cellpy_file_name"]] = []
@@ -469,7 +476,7 @@ class SQLReader(BaseSimpleDbReader):
                 old_cell = new_session.query(Cell).filter(Cell.name == row.name).first()
                 if old_cell:
                     if not allow_updates and not allow_duplicates:
-                        logging.debug(
+                        logger.debug(
                             f"{i:05d} skipping (already exists - updates or duplicates not allowed):{row.name}"
                         )
                         continue
@@ -482,7 +489,7 @@ class SQLReader(BaseSimpleDbReader):
             else:
                 cell = Cell()
 
-            logging.debug(f"{i:05d} importing: {row.name}")
+            logger.debug(f"{i:05d} importing: {row.name}")
             for attr in ATTRS_TO_IMPORT_FROM_EXCEL_SQLITE:
                 row_attr = getattr(row, attr, None)
                 if row_attr is not None:
@@ -513,7 +520,7 @@ class SQLReader(BaseSimpleDbReader):
                     )
                     if old_batch:
                         if not allow_updates and not allow_duplicates:
-                            logging.debug(
+                            logger.debug(
                                 f"skipping batch (already exists - updates or duplicates not allowed):{batch_name}"
                             )
                             continue
@@ -539,8 +546,8 @@ class SQLReader(BaseSimpleDbReader):
         new_session.close()
 
         if missing_attributes:
-            logging.debug("missing attributes:")
-            logging.debug(set(missing_attributes))
+            logger.debug("missing attributes:")
+            logger.debug(set(missing_attributes))
 
     @staticmethod
     def _parse_argument_str(argument_str: str) -> Optional[dict]:
@@ -606,7 +613,7 @@ class SQLReader(BaseSimpleDbReader):
         try:
             date = datetime.strptime(datestr, strf)
         except ValueError as e:
-            logging.debug(e)
+            logger.debug(e)
             return None
 
         return date

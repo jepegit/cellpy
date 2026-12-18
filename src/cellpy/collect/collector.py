@@ -30,6 +30,8 @@ from cellpy.collect.options import (
 from cellpy.collect.rest import collect_first_rest
 from cellpy.collect.summary import collect_summaries
 
+logger = logging.getLogger(__name__)
+
 #: A collect function takes ``(batch, options, **overrides)`` -> Collection.
 Collector = Callable[..., Any]
 
@@ -261,7 +263,7 @@ def summary_collector(
     """
     name = family or y
     if options is not None and name is not None:
-        logging.info(
+        logger.info(
             "summary_collector: options= is explicit, ignoring family=%r", name
         )
     elif name is not None:

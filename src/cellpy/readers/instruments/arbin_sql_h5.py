@@ -4,18 +4,16 @@ import cellpy.config as config
 import datetime
 import logging
 import pathlib
-import sys
-import warnings
 
 import pandas as pd
-from dateutil.parser import parse
 
 from cellpy import prms
-from cellpy.exceptions import WrongFileVersion
 from cellpy.parameters.internal_settings import HeaderDict, get_headers_normal
-from cellpy.readers.data_structures import Data, FileID
+from cellpy.readers.data_structures import Data
 from cellpy.readers.instruments.base import BaseLoader
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 DEBUG_MODE = config.reader.diagnostics  # not used
 ALLOW_MULTI_TEST_FILE = prms._allow_multi_test_file  # not used
@@ -121,7 +119,7 @@ class DataLoader(BaseLoader):
             self._temp_file_path is not None
             and getattr(self, "_temp_copy_of", None) == str(self.name)
         ):
-            logging.debug("reusing the temporary copy made by parse()")
+            logger.debug("reusing the temporary copy made by parse()")
             return
         super().copy_to_temporary()
         self._temp_copy_of = str(self.name)
@@ -275,11 +273,11 @@ class DataLoader(BaseLoader):
                 )
 
         if set_dtypes:
-            logging.debug("setting data types")
+            logger.debug("setting data types")
             # test_time_txt = self.cellpy_headers_normal.test_time_txt
             # step_time_txt = self.cellpy_headers_normal.step_time_txt
             date_time_txt = self.cellpy_headers_normal.datetime_txt
-            logging.debug("converting to datetime format")
+            logger.debug("converting to datetime format")
             try:
                 # data.raw[test_time_txt] = pd.to_timedelta(data.raw[test_time_txt])  # cellpy is not ready for this
                 # data.raw[step_time_txt] = pd.to_timedelta(data.raw[step_time_txt])  # cellpy is not ready for this
@@ -287,7 +285,7 @@ class DataLoader(BaseLoader):
                     data.raw[date_time_txt], format=DATE_TIME_FORMAT
                 )
             except ValueError:
-                logging.debug("could not convert to datetime format")
+                logger.debug("could not convert to datetime format")
 
         if set_index:
             hdr_data_point = self.cellpy_headers_normal.data_point_txt
@@ -308,7 +306,7 @@ class DataLoader(BaseLoader):
             # intended `.bfill()`, so a backward fill never actually happened. It
             # was removed rather than "fixed" to keep IR forward-fill-only. The
             # two-stage port (#560) reproduces exactly this via hooks.forward_fill.
-            logging.debug("forward filling ir")
+            logger.debug("forward filling ir")
             hdr_ir = self.cellpy_headers_normal.internal_resistance_txt
             data.raw[hdr_ir] = data.raw[hdr_ir].ffill()
 
@@ -338,7 +336,7 @@ class DataLoader(BaseLoader):
         # frames so the HDF store is only selected once per file (#902).
         cached = getattr(self, "_parsed_frames", None)
         if cached is not None and getattr(self, "_parsed_frames_path", None) == file_name:
-            logging.debug("reusing the HDF frames read by parse()")
+            logger.debug("reusing the HDF frames read by parse()")
             return cached
 
         raw_frames = {}
@@ -349,15 +347,3 @@ class DataLoader(BaseLoader):
         self._parsed_frames = raw_frames
         self._parsed_frames_path = file_name
         return raw_frames
-
-
-def _check_get():
-    import cellpy
-
-    name = r"c:\Data\Electrochemical\Projects-raw\LongLife\20220607_SiCx_slurry-04b_1_cc_01.h5"
-    c = cellpy.get(name, instrument="arbin_sql_h5")
-    print(c)
-
-
-if __name__ == "__main__":
-    _check_get()

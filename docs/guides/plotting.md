@@ -25,7 +25,7 @@ missing too you get an `OptionalDependencyError` naming the extra.
 
 ```python
 from cellpy.utils import example_data
-from cellpy.utils.plotutils import (
+from cellpy.plotting import (
     summary_plot,
     cycles_plot,
     raw_plot,
@@ -41,6 +41,9 @@ c = example_data.raw_file()
 | `cycles_plot` | what do the voltage curves look like? | potential vs capacity, cycle by cycle |
 | `raw_plot` | what did the tester actually record? | voltage / current vs time |
 | `cycle_info_plot` | what happened inside one cycle? | raw traces annotated with step types |
+
+These functions are defined in `cellpy.utils.plotutils`; importing them from
+there still works.
 
 ### Careful: two of them return a figure, two of them show it
 

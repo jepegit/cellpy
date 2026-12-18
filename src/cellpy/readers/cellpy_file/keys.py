@@ -6,6 +6,8 @@ import logging
 
 from cellpy.exceptions import CorruptCellpyFile
 
+logger = logging.getLogger(__name__)
+
 
 def check_keys_in_cellpy_file(meta_dir, parent_level, raw_dir, store, summary_dir):
     required_keys = [raw_dir, summary_dir, meta_dir]
@@ -13,11 +15,11 @@ def check_keys_in_cellpy_file(meta_dir, parent_level, raw_dir, store, summary_di
 
     for key in required_keys:
         if key not in store.keys():
-            logging.info(
+            logger.info(
                 f"This cellpy-file is not good enough - "
                 f"at least one key is missing: {key}"
             )
             raise CorruptCellpyFile(
                 f"At least one crucial key is missing {key}!"
             )
-    logging.debug(f"Keys in current cellpy-file: {store.keys()}")
+    logger.debug(f"Keys in current cellpy-file: {store.keys()}")

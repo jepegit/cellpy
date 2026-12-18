@@ -90,7 +90,7 @@ def read_table(path, table_name: str, *, max_cycle: int | None = None):
                 return table
             return store.select(store_key)
     except KeyError as e:
-        logging.warning("Could not read the table")
+        _module_logger.warning("Could not read the table")
         raise WrongFileVersion(e) from e
 
 
@@ -105,13 +105,13 @@ def hdf5_cycle_filter(table=None, limits: LoadLimits | None = None):
         limits = LoadLimits()
     if max_cycle := limits.limit_loaded_cycles:
         if table == "summary":
-            logging.debug(f"limited to cycle_number {max_cycle}")
+            _module_logger.debug(f"limited to cycle_number {max_cycle}")
             return f"index <= {int(max_cycle)}"
         if table == "raw":
-            logging.debug(f"limited to data_point {limits.limit_data_points}")
+            _module_logger.debug(f"limited to data_point {limits.limit_data_points}")
             return f"index <= {int(limits.limit_data_points)}"
         if table == "steps":
-            logging.debug(f"limited to data_point {limits.limit_data_points}")
+            _module_logger.debug(f"limited to data_point {limits.limit_data_points}")
             return f"index <= {int(limits.limit_data_points)}"
     return None
 
@@ -131,9 +131,9 @@ def create_initial_data_set_from_cellpy_file(
     try:
         meta_table = store.select(parent_level + meta_dir)
     except KeyError as e:
-        logging.info("This file is VERY old - no info given here")
-        logging.info("You should convert the files to a newer version!")
-        logging.debug(e)
+        _module_logger.info("This file is VERY old - no info given here")
+        _module_logger.info("You should convert the files to a newer version!")
+        _module_logger.debug(e)
         return data, meta_table
 
     try:
@@ -168,7 +168,7 @@ def extract_summary_from_cellpy_file(
     data.summary = store.select(parent_level + summary_dir, where=cycle_filter)
     if upgrade_from_to is not None:
         old, new = upgrade_from_to
-        logging.debug(f"upgrading from {old} to {new}")
+        _module_logger.debug(f"upgrading from {old} to {new}")
         data.summary = rename_summary_columns(data.summary, old, new)
 
     # Polars Phase A (#457): keys live in columns. The frozen v8 storage keeps
@@ -188,7 +188,7 @@ def extract_summary_from_cellpy_file(
         ) from e
 
     limits.limit_data_points = int(max_data_point)
-    logging.debug(f"data-point max limit: {limits.limit_data_points}")
+    _module_logger.debug(f"data-point max limit: {limits.limit_data_points}")
     return limits
 
 
@@ -206,7 +206,7 @@ def extract_raw_from_cellpy_file(
     data.raw = store.select(parent_level + raw_dir, where=cycle_filter)
     if upgrade_from_to is not None:
         old, new = upgrade_from_to
-        logging.debug(f"upgrading from {old} to {new}")
+        _module_logger.debug(f"upgrading from {old} to {new}")
         data.raw = rename_raw_columns(data.raw, old, new)
 
     # Polars Phase A (#457): keys live in columns. The frozen v8 storage keeps
@@ -237,14 +237,14 @@ def extract_steps_from_cellpy_file(
             data.steps = data.steps.loc[
                 data.steps["point_last"] <= limits.limit_data_points
             ]
-            logging.debug(f"limited to data_point {limits.limit_data_points}")
+            _module_logger.debug(f"limited to data_point {limits.limit_data_points}")
         if upgrade_from_to is not None:
             old, new = upgrade_from_to
-            logging.debug(f"upgrading from {old} to {new}")
+            _module_logger.debug(f"upgrading from {old} to {new}")
             data.steps = rename_step_columns(data.steps, old, new)
     except Exception as e:
         print(e)
-        logging.debug("could not get steps from cellpy-file")
+        _module_logger.debug("could not get steps from cellpy-file")
         data.steps = externals.pandas.DataFrame()
         warnings.warn(f"Unhandled exception raised: {e}")
 
@@ -252,17 +252,17 @@ def extract_steps_from_cellpy_file(
 def extract_fids_from_cellpy_file(
     fid_dir, parent_level, store, upgrade_from_to: tuple | None = None
 ):
-    logging.debug(f"Extracting fid table from {fid_dir} in hdf5 store")
+    _module_logger.debug(f"Extracting fid table from {fid_dir} in hdf5 store")
     try:
         fid_table = store.select(parent_level + fid_dir)
         fid_table_selected = True
         if upgrade_from_to is not None:
             old, new = upgrade_from_to
-            logging.debug(f"upgrading from {old} to {new}")
+            _module_logger.debug(f"upgrading from {old} to {new}")
             fid_table = rename_fid_columns(fid_table, old, new)
     except Exception as e:
-        logging.debug(e)
-        logging.debug("could not get fid from cellpy-file")
+        _module_logger.debug(e)
+        _module_logger.debug("could not get fid from cellpy-file")
         fid_table = []
         warnings.warn("no fid_table - you should update your cellpy-file")
         fid_table_selected = False
@@ -279,7 +279,7 @@ def extract_meta_from_cellpy_file(
     if upgrade_from_to is not None:
         old, new = upgrade_from_to
         print(f"upgrading meta from {old} to {new}")
-        logging.debug(f"upgrading meta from {old} to {new}")
+        _module_logger.debug(f"upgrading meta from {old} to {new}")
 
     data.loaded_from = str(filename)
     meta_dict = meta_table.to_dict(orient="list")
@@ -290,7 +290,7 @@ def extract_meta_from_cellpy_file(
             v = meta_dict.pop(h5_key)
             data.raw_units[key] = v[0]
         except KeyError:
-            logging.debug(f"missing key in meta_table: {h5_key}")
+            _module_logger.debug(f"missing key in meta_table: {h5_key}")
 
     for key in data.raw_units:
         h5_key = f"{prms._cellpyfile_raw_unit_pre_id}{key}"
@@ -298,7 +298,7 @@ def extract_meta_from_cellpy_file(
             v = meta_dict.pop(h5_key)
             data.raw_units[key] = v[0]
         except KeyError:
-            logging.critical(f"missing key in meta_table: {h5_key}")
+            _module_logger.critical(f"missing key in meta_table: {h5_key}")
 
     data.meta_common.update(as_list=False, **meta_dict)
     test_dependent_meta_dict = test_dependent_meta_table.to_dict(orient="list")
@@ -333,8 +333,8 @@ def load_current_version(
     if parent_level is None:
         parent_level = fmt.root
 
-    logging.debug(f"filename: {filename}")
-    logging.debug(f"selector: {selector}")
+    _module_logger.debug(f"filename: {filename}")
+    _module_logger.debug(f"selector: {selector}")
     limits = LoadLimits()
     with externals.pandas.HDFStore(filename) as store:
         (
@@ -402,17 +402,17 @@ def load(
         parent_level = prms._cellpyfile_root
 
     if parent_level != prms._cellpyfile_root:
-        logging.debug(
+        _module_logger.debug(
             f"Using non-default parent label for the hdf-store: {parent_level}"
         )
 
     if not os.path.isfile(filename):
-        logging.info(f"File does not exist: {filename}")
+        _module_logger.info(f"File does not exist: {filename}")
         raise IOError(f"File does not exist: {filename}")
 
     # v9 zip-of-parquet (sniff magic; extension is only a hint)
     if cellpy_file_v9.is_zip_cellpy(filename):
-        logging.debug(f"Loading v9 zip cellpy-file: {filename}")
+        _module_logger.debug(f"Loading v9 zip cellpy-file: {filename}")
         return cellpy_file_v9.load(filename, selector=selector, load_raw=load_raw)
     if not load_raw:
         raise ValueError(f"load_raw=False needs a v9 .cellpy file; {filename} is HDF5")
@@ -422,7 +422,7 @@ def load(
 
     with ds.pickle_protocol(PICKLE_PROTOCOL):
         cellpy_file_version = cellpy_file_meta.get_cellpy_file_version(filename)
-        logging.debug(
+        _module_logger.debug(
             f"Cellpy file version {cellpy_file_version}; selector={selector}"
         )
 
@@ -440,24 +440,24 @@ def load(
 
         if cellpy_file_version < HDF5_FILE_VERSION:
             if accept_old:
-                logging.debug(f"old cellpy file version {cellpy_file_version}")
-                logging.debug(f"filename: {filename}")
-                logging.warning(
+                _module_logger.debug(f"old cellpy file version {cellpy_file_version}")
+                _module_logger.debug(f"filename: {filename}")
+                _module_logger.warning(
                     "Loading old file-type. It is recommended that you remake the step table and the "
                     "summary table."
                 )
                 data, limits = legacy_read.load_legacy(
                     filename, cellpy_file_version, selector=selector
                 )
-                logging.debug("loaded old file")
-                logging.debug(data)
+                _module_logger.debug("loaded old file")
+                _module_logger.debug(data)
             else:
                 raise WrongFileVersion(
                     f"File format too old (v{cellpy_file_version}): {filename}. "
                     f"Use cellpy 1.x `cellpy convert` to rewrite to v8+, then open in 2.x."
                 )
         else:
-            logging.debug(f"Loading {filename} :: v{cellpy_file_version}")
+            _module_logger.debug(f"Loading {filename} :: v{cellpy_file_version}")
             data, limits = load_current_version(filename, selector=selector)
 
     return LoadResult.from_limits(data, cellpy_file_version, limits)

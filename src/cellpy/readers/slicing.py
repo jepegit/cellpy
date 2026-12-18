@@ -14,6 +14,8 @@ from typing import TYPE_CHECKING, List, Optional, Union
 from cellpy.readers import data_structures as ds
 from cellpy.readers import externals
 
+logger = logging.getLogger(__name__)
+
 if TYPE_CHECKING:
     from cellpy.readers.cellreader import CellpyCell
 
@@ -26,10 +28,10 @@ def mod_raw_split_cycle(cell: "CellpyCell", data_points: List) -> None:
         data_points: list of the first data point(s) for additional cycle(s).
 
     """
-    logging.info(f"splitting cycles at {data_points}")
+    logger.info(f"splitting cycles at {data_points}")
     for data_point in data_points:
         cell._mod_raw_split_cycle(data_point)
-    logging.warning(
+    logger.warning(
         f"splitting cycles at {data_points} -re-run make_step_table and make_summary to propagate change!"
     )
 

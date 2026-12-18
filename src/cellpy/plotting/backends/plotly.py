@@ -446,7 +446,7 @@ class PlotlyBackend:
 
         if render.get("rangeslider"):
             if show_formation:
-                logging.critical(
+                logger.critical(
                     "Can not add rangeslider when showing formation cycles"
                 )
             else:
@@ -804,7 +804,7 @@ class PlotlyBackend:
         i_unit = extras["i_unit"]
 
         if kwargs.get("xlim"):
-            logging.info("xlim is not supported for plotly yet")
+            logger.info("xlim is not supported for plotly yet")
 
         fig = go.Figure()
         for cycle_number, group in frame.groupby(cycle_hdr):

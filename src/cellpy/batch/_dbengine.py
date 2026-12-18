@@ -32,6 +32,8 @@ from cellpy.readers import data_structures as core
 from cellpy.readers import dbreader, json_dbreader
 from cellpy.readers.data_structures import PagesDictBase
 
+logger = logging.getLogger(__name__)
+
 hdr_journal = get_headers_journal()
 hdr_summary = get_headers_summary()
 
@@ -134,7 +136,7 @@ def _dump_raw_file_directory(project=None, raw_file_dir=None, project_dir=None):
             )
         roots.append(root)
 
-    logging.info(
+    logger.info(
         "auto_use_file_list: dumping %s once",
         ", ".join(r.full_path for r in roots),
     )
@@ -210,7 +212,7 @@ def find_files(
         except IndexError:
             warnings.warn(f"no instrument given for {run_name}")
 
-        logging.debug(f"checking for {run_name}")
+        logger.debug(f"checking for {run_name}")
         raw_files, cellpyfile = filefinder.search_for_files(
             run_name,
             file_list=file_list,
@@ -300,7 +302,7 @@ def _remove_date_and_celltype(label):
         if parts[-1] in CELL_TYPE_IDS:
             parts.pop(-1)
     except IndexError:
-        logging.debug("could not remove date and cell type; using label as is")
+        logger.debug("could not remove date and cell type; using label as is")
         return label
     return "_".join(parts)
 
@@ -315,7 +317,7 @@ def create_labels(label, *args):
 
 def _query(reader_method, cell_ids, column_name=None):
     if not any(cell_ids):
-        logging.debug("Received empty cell_ids")
+        logger.debug("Received empty cell_ids")
         return []
 
     try:
@@ -324,8 +326,8 @@ def _query(reader_method, cell_ids, column_name=None):
         else:
             result = [reader_method(column_name, cell_id) for cell_id in cell_ids]
     except Exception as e:
-        logging.debug("Error in querying db.")
-        logging.debug(e)
+        logger.debug("Error in querying db.")
+        logger.debug(e)
         result = [None for _ in range(len(cell_ids))]
     return result
 
@@ -340,7 +342,7 @@ def _create_pages_dict(
 ) -> PagesDict:
     """Build the raw ``pages`` dict from a reader and a set of cell IDs."""
     if cell_ids is None:
-        logging.debug("cell_ids is None")
+        logger.debug("cell_ids is None")
         pages_dict = reader.from_batch(
             batch_name=batch_name,
             include_key=include_key,
@@ -348,11 +350,11 @@ def _create_pages_dict(
         )
         return pages_dict
 
-    logging.debug("cell_ids is not None")
+    logger.debug("cell_ids is not None")
     pages_dict = dict()
     pages_dict[hdr_journal["filename"]] = _query(reader.get_cell_name, cell_ids)
     number_of_cells = len(pages_dict[hdr_journal["filename"]])
-    logging.debug(f"number of cells in the batch: {number_of_cells}")
+    logger.debug(f"number of cells in the batch: {number_of_cells}")
     if include_key:
         pages_dict[hdr_journal["id_key"]] = cell_ids
     if include_individual_arguments:
@@ -364,7 +366,7 @@ def _create_pages_dict(
             reader.get_nom_cap_specifics, cell_ids
         )
     except Exception as e:
-        logging.debug(f"Error in getting nom_cap_specifics: {e}")
+        logger.debug(f"Error in getting nom_cap_specifics: {e}")
         pages_dict[hdr_journal["nom_cap_specifics"]] = "gravimetric"
     try:
         _file_name_indicator = _query(reader.get_file_name_indicator, cell_ids)
@@ -372,7 +374,7 @@ def _create_pages_dict(
             _file_name_indicator = _query(reader.get_cell_name, cell_ids)
         pages_dict[hdr_journal["file_name_indicator"]] = _file_name_indicator
     except Exception as e:
-        logging.debug(f"Error in getting file_name_indicator: {e}")
+        logger.debug(f"Error in getting file_name_indicator: {e}")
         pages_dict[hdr_journal["file_name_indicator"]] = pages_dict[
             hdr_journal["filename"]
         ]
@@ -394,14 +396,14 @@ def _create_pages_dict(
         try:
             pages_dict[hdr_journal[field_name]] = _query(reader_method, cell_ids)
         except Exception as e:
-            logging.debug(f"Error in getting {field_name}: {e}")
+            logger.debug(f"Error in getting {field_name}: {e}")
 
     if additional_column_names is not None:
         for k in additional_column_names:
             try:
                 pages_dict[k] = _query(reader.get_by_column_label, cell_ids, k)
             except Exception as e:
-                logging.info(f"Could not retrieve from column {k} ({e})")
+                logger.info(f"Could not retrieve from column {k} ({e})")
 
     pages_dict[hdr_journal["raw_file_names"]] = []
     pages_dict[hdr_journal["cellpy_file_name"]] = []
@@ -410,25 +412,25 @@ def _create_pages_dict(
 
 
 def _report_suspected_duplicate_id(e, what="do it", on=None):
-    logging.warning(f"could not {what}")
-    logging.warning(f"{on}")
-    logging.warning("maybe you have a corrupted db?")
-    logging.warning(
+    logger.warning(f"could not {what}")
+    logger.warning(f"{on}")
+    logger.warning("maybe you have a corrupted db?")
+    logger.warning(
         "typically happens if the cell_id is not unique (several rows or records in "
         "your db has the same cell_id or key) or if you have non-unique cell names"
     )
-    logging.warning(e)
+    logger.warning(e)
 
 
 def _check_pages_frame(pages):
     duplicates = pages.index.duplicated()
     if duplicates.any():
-        logging.critical(
+        logger.critical(
             f"Oh no! Found {duplicates.sum()} duplicate cell names in your db - "
             "this is not allowed!"
         )
-        logging.critical(f"Duplicate cell names: {pages.index[duplicates].tolist()}")
-    logging.debug(f"pages.shape: {pages.shape}")
+        logger.critical(f"Duplicate cell names: {pages.index[duplicates].tolist()}")
+    logger.debug(f"pages.shape: {pages.shape}")
 
 
 def simple_db_engine(
@@ -450,10 +452,10 @@ def simple_db_engine(
     ``pages_dict``); ``cell_ids`` are pre-selected db keys, or ``batch_name``
     is used to select. ``**kwargs`` are forwarded to the file finder.
     """
-    logging.debug("simple_db_engine")
+    logger.debug("simple_db_engine")
     if reader is None:
         reader = dbreader.Reader()
-        logging.debug("No reader provided. Creating one myself.")
+        logger.debug("No reader provided. Creating one myself.")
 
     if isinstance(reader, str):
         match reader:
@@ -475,7 +477,7 @@ def simple_db_engine(
         )
     elif hasattr(reader, "pages_dict"):
         pages_dict = reader.pages_dict
-        logging.debug(
+        logger.debug(
             "pages_dict from reader (number of cells): "
             f"{len(pages_dict.get(hdr_journal['filename'], []))}"
         )
@@ -493,14 +495,14 @@ def simple_db_engine(
     pages_dict[hdr_journal["group"]] = groups
 
     my_timer_start = time.time()
-    logging.debug("finding files")
+    logger.debug("finding files")
     pages_dict = find_files(
         pages_dict, file_list=file_list, pre_path=pre_path, **kwargs
     )
-    logging.debug("files found")
+    logger.debug("files found")
     my_timer_end = time.time()
     if (my_timer_end - my_timer_start) > 5.0:
-        logging.debug(
+        logger.debug(
             "The function find_files was very slow. "
             "Save your journal so you don't have to run it again!"
         )
@@ -526,7 +528,7 @@ def simple_db_engine(
             e, "make labels", pages[[hdr_journal.label, hdr_journal.filename]]
         )
     except IndexError as e:
-        logging.debug(f"Could not make labels: {e}")
+        logger.debug(f"Could not make labels: {e}")
     else:
         pages.set_index(hdr_journal["filename"], inplace=True)
 

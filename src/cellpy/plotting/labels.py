@@ -18,6 +18,8 @@ from typing import TYPE_CHECKING, Optional
 
 from cellpy.parameters.internal_settings import get_headers_journal
 
+logger = logging.getLogger(__name__)
+
 if TYPE_CHECKING:
     from cellpycore.units.spec import CellpyUnits
 
@@ -103,7 +105,7 @@ def legend_replacer(trace, df, group_legends=True, inverted_mode=False):
             continue
     if len(ids) != 2:
         # Not a grouped trace; leave it alone rather than guessing.
-        logging.debug(
+        logger.debug(
             "cannot replace the legend label %r: need two integer group ids "
             "(optionally with a direction token)",
             name,
@@ -119,7 +121,7 @@ def legend_replacer(trace, df, group_legends=True, inverted_mode=False):
         "cell",
     ]
     if matches.empty:
-        logging.debug(
+        logger.debug(
             "cannot replace the legend label %r: no cell for group=%s subgroup=%s",
             name,
             group,

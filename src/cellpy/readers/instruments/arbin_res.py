@@ -43,7 +43,12 @@ import pandas as pd
 import sqlalchemy as sa
 
 from cellpy import prms
-from cellpy.exceptions import LoaderError, NullData, OptionalDependencyError
+from cellpy.exceptions import (
+    LoaderError,
+    NoDataFound,
+    NullData,
+    OptionalDependencyError,
+)
 from cellpy.parameters.internal_settings import HeaderDict, get_headers_normal
 from cellpy.readers.data_structures import (
     Data,
@@ -53,6 +58,8 @@ from cellpy.readers.data_structures import (
     xldate_as_datetime,
 )
 from cellpy.readers.instruments.base import MINIMUM_SELECTION, BaseLoader
+
+logger = logging.getLogger(__name__)
 
 # TODO: use InstrumentSettings (dataclass) from internal_settings instead of HeaderDict.
 
@@ -76,27 +83,27 @@ if current_platform == "Darwin":
     _is_macos = True
 
 if DEBUG_MODE:
-    logging.debug("DEBUG_MODE")
-    logging.debug(f"ODBC: {ODBC}")
-    logging.debug(f"SEARCH_FOR_ODBC_DRIVERS: {SEARCH_FOR_ODBC_DRIVERS}")
-    logging.debug(f"use_subprocess: {_use_subprocess}")
-    logging.debug(f"detect_subprocess_need: {_detect_subprocess_need}")
-    logging.debug(f"current_platform: {current_platform}")
+    logger.debug("DEBUG_MODE")
+    logger.debug(f"ODBC: {ODBC}")
+    logger.debug(f"SEARCH_FOR_ODBC_DRIVERS: {SEARCH_FOR_ODBC_DRIVERS}")
+    logger.debug(f"use_subprocess: {_use_subprocess}")
+    logger.debug(f"detect_subprocess_need: {_detect_subprocess_need}")
+    logger.debug(f"current_platform: {current_platform}")
 
 if _detect_subprocess_need:
-    logging.debug("detect_subprocess_need is True: checking versions")
+    logger.debug("detect_subprocess_need is True: checking versions")
     python_version, os_version = platform.architecture()
     if python_version == "64bit" and config.instruments.Arbin.office_version == "32bit":
-        logging.debug("python 64bit and office 32bit -> setting use_subprocess to True")
+        logger.debug("python 64bit and office 32bit -> setting use_subprocess to True")
         _use_subprocess = True
 
 if _use_subprocess and not _is_posix:
     # The Windows users most likely have a strange custom path to mdbtools etc.
-    logging.debug(
+    logger.debug(
         "using subprocess (most likely mdbtools) on non-posix (most likely windows)"
     )
     if not config.instruments.Arbin.sub_process_path:
-        _sub_process_path = str(prms.sub_process_path)
+        _sub_process_path = str(prms._sub_process_path)
     else:
         _sub_process_path = str(config.instruments.Arbin.sub_process_path)
 
@@ -156,7 +163,7 @@ elif ODBC == "pypyodbc":
         dbloader = None
 
 if DEBUG_MODE:
-    logging.debug(f"dbloader: {dbloader}")
+    logger.debug(f"dbloader: {dbloader}")
 
 
 # Names of the tables in the .res db that is used by cellpy
@@ -379,22 +386,22 @@ class DataLoader(BaseLoader):
             raise ValueError(f"Something went seriously wrong.dbloader is None.\n{txt}")
 
         if SEARCH_FOR_ODBC_DRIVERS:
-            logging.debug("Searching for odbc drivers")
+            logger.debug("Searching for odbc drivers")
             try:
                 drivers = [
                     driver
                     for driver in dbloader.drivers()
                     if "Microsoft Access Driver" in driver
                 ]
-                logging.debug(f"Found these: {drivers}")
+                logger.debug(f"Found these: {drivers}")
                 driver = drivers[0]
 
             except AttributeError as e:
                 print("ODBC drivers not found.")
 
             except IndexError as e:
-                logging.debug("Unfortunately, it seems the list of drivers is emtpy.")
-                logging.debug("Use driver-name from config (if existing).")
+                logger.debug("Unfortunately, it seems the list of drivers is emtpy.")
+                logger.debug("Use driver-name from config (if existing).")
                 driver = driver_dll
                 if _is_macos:
                     driver = "/usr/local/lib/libmdbodbc.dylib"
@@ -420,8 +427,8 @@ class DataLoader(BaseLoader):
                         )
                         print("\n")
                     else:
-                        logging.debug("Using driver dll from config file")
-                        logging.debug(f"driver dll: {driver}")
+                        logger.debug("Using driver dll from config file")
+                        logger.debug(f"driver dll: {driver}")
 
             self.logger.debug(f"odbc constr: {driver}")
 
@@ -434,7 +441,7 @@ class DataLoader(BaseLoader):
             self.logger.debug(f"odbc constr: {driver}")
 
         constr = f"Driver={driver};Dbq={temp_filename};ExtendedAnsiSQL=1;"
-        logging.debug(f"constr: {constr}")
+        logger.debug(f"constr: {constr}")
 
         return constr
 
@@ -501,7 +508,7 @@ class DataLoader(BaseLoader):
 
         if fix_datetime:
             h_datetime = self.cellpy_headers_normal.datetime_txt
-            logging.debug("converting to datetime format")
+            logger.debug("converting to datetime format")
             # print(data.raw.columns)
             data.raw[h_datetime] = data.raw[h_datetime].apply(
                 xldate_as_datetime, option="to_datetime"
@@ -530,13 +537,13 @@ class DataLoader(BaseLoader):
             new_cols = run_data.raw.columns
             for col in self.arbin_headers_normal:
                 if col not in new_cols:
-                    logging.debug(f"Missing col: {col}")
+                    logger.debug(f"Missing col: {col}")
                     # data.raw[col] = np.nan
             return run_data
 
     def repair(self, file_name):
         """try to repair a broken/corrupted file"""
-        raise NotImplemented
+        raise NotImplementedError("repairing .res files is not supported")
 
     def _query_table(self, table_name, conn, sql=None):
         from sqlalchemy import create_engine, text
@@ -632,19 +639,19 @@ class DataLoader(BaseLoader):
             if summary_df.empty and config.reader.use_cellpy_stat_file:
                 txt = "\nCould not find any summary (stats-file)!"
                 txt += "\n -> issue make_summary(use_cellpy_stat_file=False)"
-                logging.debug(txt)
+                logger.debug(txt)
                 # TODO: Enforce creating a summary df or modify renaming summary df (post process part)
             # normal_df = normal_df.set_index("Data_Point")
 
             data.summary = summary_df
             if DEBUG_MODE:
                 mem_usage = normal_df.memory_usage()
-                logging.debug(
+                logger.debug(
                     f"memory usage for "
                     f"loaded data: \n{mem_usage}"
                     f"\ntotal: {humanize_bytes(mem_usage.sum())}"
                 )
-                logging.debug(f"time used: {(time.time() - time_0):2.4f} s")
+                logger.debug(f"time used: {(time.time() - time_0):2.4f} s")
 
             data.raw = normal_df
             data.raw_data_files_length.append(length_of_test)
@@ -817,18 +824,18 @@ class DataLoader(BaseLoader):
         if summary_df.empty and config.reader.use_cellpy_stat_file:
             txt = "\nCould not find any summary (stats-file)!"
             txt += "\n -> issue make_summary(use_cellpy_stat_file=False)"
-            logging.debug(txt)
+            logger.debug(txt)
         # normal_df = normal_df.set_index("Data_Point")
 
         data.summary = summary_df
         if DEBUG_MODE:
             mem_usage = normal_df.memory_usage()
-            logging.debug(
+            logger.debug(
                 f"memory usage for "
                 f"loaded data: \n{mem_usage}"
                 f"\ntotal: {humanize_bytes(mem_usage.sum())}"
             )
-            logging.debug(f"time used: {(time.time() - time_0):2.4f} s")
+            logger.debug(f"time used: {(time.time() - time_0):2.4f} s")
 
         data.raw = normal_df
         data.raw_data_files_length.append(length_of_test)
@@ -846,7 +853,7 @@ class DataLoader(BaseLoader):
                 f"- File is too big!\n"
             )
             error_message += "(edit config.instruments.Arbin ['max_res_filesize'])\n"
-            logging.critical(error_message)
+            logger.critical(error_message)
             return False
         return True
 
@@ -1090,12 +1097,12 @@ class DataLoader(BaseLoader):
         """Merge data from different data-sets (Test-ID) into one data-set."""
         test_ids = data._internal_test_number
         if len(test_ids) == 1:
-            logging.debug("Only one data-set - no need to merge")
+            logger.debug("Only one data-set - no need to merge")
             return data
         if data.raw.empty:
             raise ValueError("No data to merge")
 
-        logging.debug("Merging data (only the normal/raw data)")
+        logger.debug("Merging data (only the normal/raw data)")
         grouped = data.raw.groupby(self.cellpy_headers_normal.test_id_txt)
         groups = []
         last_data_point = 0
@@ -1148,10 +1155,10 @@ class DataLoader(BaseLoader):
                     subprocess.call(
                         [_sub_process_path, temp_filename, table_name], stdout=f
                     )
-                    logging.debug(f"ran mdb-export {str(f)} {table_name}")
+                    logger.debug(f"ran mdb-export {str(f)} {table_name}")
                 except FileNotFoundError:
                     require_mdb_export(_sub_process_path)
-                    logging.critical(
+                    logger.critical(
                         f"Could not run {_sub_process_path} on {temp_filename}"
                     )
                     raise
@@ -1204,7 +1211,7 @@ class DataLoader(BaseLoader):
             normal_df = normal_df.sort_values(self.arbin_headers_normal.data_point_txt)
 
         if bad_steps is not None:
-            logging.debug("removing bad steps")
+            logger.debug("removing bad steps")
             if not isinstance(bad_steps, (list, tuple)):
                 bad_steps = [bad_steps]
             if not isinstance(bad_steps[0], (list, tuple)):
@@ -1219,7 +1226,7 @@ class DataLoader(BaseLoader):
                 normal_df = normal_df.loc[~selector, :]
 
         if config.reader.limit_loaded_cycles:
-            logging.debug("Not yet tested for aux data")
+            logger.debug("Not yet tested for aux data")
             if len(config.reader.limit_loaded_cycles) > 1:
                 c1, c2 = config.reader.limit_loaded_cycles
                 selector = (
@@ -1233,8 +1240,8 @@ class DataLoader(BaseLoader):
             normal_df = normal_df.loc[selector, :]
 
         if data_points is not None:
-            logging.debug("selecting data-point range")
-            logging.debug("Not yet tested for aux data")
+            logger.debug("selecting data-point range")
+            logger.debug("Not yet tested for aux data")
             d1, d2 = data_points
 
             if d1 is not None:
@@ -1263,7 +1270,7 @@ class DataLoader(BaseLoader):
                 try:
                     os.remove(f)
                 except WindowsError as e:
-                    logging.warning(f"could not remove tmp-file\n{f} {e}")
+                    logger.warning(f"could not remove tmp-file\n{f} {e}")
         return length_of_test, normal_df, summary_df, aux_global_df, aux_df
 
     def _init_data(self, file_name, global_data_df, test_no=None):
