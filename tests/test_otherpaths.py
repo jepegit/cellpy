@@ -500,11 +500,15 @@ def test_from_raw_does_not_stat_a_remote_file_before_copying(monkeypatch, tmp_pa
 
     monkeypatch.setattr(OtherPath, "is_file", _counting_is_file)
 
-    def _boom(file_name, **kwargs):
+    def _boom(*args, **kwargs):
         raise RuntimeError("loader reached")
 
+    from cellpy.readers.instruments import legacy_adapter
+
     c = cellreader.CellpyCell()
+    # Both entry points: the legacy loader() and, since #1366, read_legacy.
     monkeypatch.setattr(c, "loader", _boom, raising=False)
+    monkeypatch.setattr(legacy_adapter, "read_legacy", _boom)
     with pytest.raises(RuntimeError, match="loader reached"):
         c.from_raw("sftp://jepe@server.ife.no/home/jepe/file.res")
 

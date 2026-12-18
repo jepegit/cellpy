@@ -148,6 +148,7 @@ class LegacyLoaderAdapter:
             **kwargs: forwarded to ``DataLoader.parse`` (``bad_steps``,
                 ``data_points``, ``sep``, ...). ``refuse_copying`` is set on
                 the loader instead, because not every ``parse`` accepts it.
+                See `cellpy.readers.instruments.legacy_adapter.read_legacy`.
 
         Returns:
             A 1-tuple; the legacy loaders read one test per source.
@@ -155,43 +156,95 @@ class LegacyLoaderAdapter:
         Raises:
             LoaderError: wrapping any failure in the legacy loader.
         """
-        from cellpycore.config import default_schema
-
-        from cellpy.readers.instruments.harmonize import harmonize
-
-        from cellpy.readers.test_meta import draft_test_meta
-
-        refuse_copying = bool(kwargs.pop("refuse_copying", False))
         try:
             module = importlib.import_module(f"{_INSTRUMENTS_PACKAGE}.{self.module}")
             loader = module.DataLoader(**_init_kwargs(instrument_config))
-            if refuse_copying:
-                loader.refuse_copying = True
-            vendor = loader.parse(source, **kwargs)
-            declarations = loader.declarations()
-            raw = harmonize(vendor, declarations, strict=False)
-            del vendor
-            # The metadata still comes from the legacy loader() shell. It
-            # reuses the cached parse, and the flag tells it the raw frame it
-            # would build is not needed, so the file is read once (#560, #902).
-            loader._harmonized_prefetch_ok = True
-            shell = loader.loader_executor(source, refuse_copying=refuse_copying, **kwargs)
-            test_meta = draft_test_meta(shell)
-        except LoaderError:
-            raise
         except Exception as exc:  # noqa: BLE001 - the contract wraps every vendor failure
             raise LoaderError(f"{self.name}: could not load {source}: {exc}") from exc
-
-        if not self.keep_passthrough:
-            known = set(default_schema().raw.ordered_names())
-            raw = raw.select([column for column in raw.columns if column in known])
-        return (
-            LoaderResult(
-                raw=raw,
-                raw_units=declarations.raw_units,
-                test_meta=test_meta,
-            ),
+        result, _ = read_legacy(
+            loader, source, keep_passthrough=self.keep_passthrough, **kwargs
         )
+        return (result,)
+
+
+def read_legacy(
+    loader: Any,
+    source: Any,
+    *,
+    keep_passthrough: bool = True,
+    refuse_copying: bool = False,
+    pre_processor_hook: Any = None,
+    wrap_errors: bool = True,
+    **kwargs: Any,
+) -> tuple[LoaderResult, Any]:
+    """Read one source with a legacy ``DataLoader`` instance.
+
+    This is the one implementation behind the faces and behind
+    ``CellpyCell.from_raw`` (which passes the loader that ``set_instrument``
+    configured, so locally registered loader modules work too).
+
+    Steps: ``parse()`` → ``declarations()`` → ``harmonize()`` gives the raw
+    frame; then the legacy ``loader()`` shell runs on the same instance. The
+    shell reuses the cached parse, and ``_harmonized_prefetch_ok`` tells it
+    that the raw frame it would build is not needed, so the file is read once
+    (#560, #902). The shell supplies what the contract does not carry yet:
+    the ``FileID``, the vendor summary table, and the metadata boxes.
+
+    Args:
+        loader: a legacy ``DataLoader`` instance.
+        source: the file (``OtherPath`` or path), or the test name for a
+            database loader.
+        keep_passthrough: keep columns ``harmonize`` passes through without a
+            native name (see `LegacyLoaderAdapter`).
+        refuse_copying: read a local file in place instead of copying it.
+        pre_processor_hook: given to the legacy ``loader()`` as before.
+        wrap_errors: wrap vendor failures in ``LoaderError`` (the contract).
+            ``from_raw`` passes ``False`` so its callers keep seeing the
+            exceptions they saw before (``OSError``, ``NoDataFound``, ...).
+        **kwargs: forwarded to ``parse()`` and ``loader()``.
+
+    Returns:
+        ``(result, shell)``: the `LoaderResult` (draft ``TestMeta`` from the
+        shell) and the legacy ``Data`` shell.
+
+    Raises:
+        LoaderError: wrapping any failure in the legacy loader.
+    """
+    from cellpycore.config import default_schema
+
+    from cellpy.readers.instruments.harmonize import harmonize
+    from cellpy.readers.test_meta import draft_test_meta
+
+    name = getattr(loader, "instrument_name", type(loader).__module__)
+    try:
+        if refuse_copying:
+            loader.refuse_copying = True
+        vendor = loader.parse(source, **kwargs)
+        declarations = loader.declarations()
+        raw = harmonize(vendor, declarations, strict=False)
+        del vendor
+        loader._harmonized_prefetch_ok = True
+        shell = loader.loader_executor(
+            source,
+            refuse_copying=refuse_copying,
+            pre_processor_hook=pre_processor_hook,
+            **kwargs,
+        )
+        if shell is None or not shell.has_data:
+            raise OSError(f"Could not read any data from {source}. Aborting.")
+        test_meta = draft_test_meta(shell)
+    except LoaderError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - the contract wraps every vendor failure
+        if not wrap_errors:
+            raise
+        raise LoaderError(f"{name}: could not load {source}: {exc}") from exc
+
+    if not keep_passthrough:
+        known = set(default_schema().raw.ordered_names())
+        raw = raw.select([column for column in raw.columns if column in known])
+    result = LoaderResult(raw=raw, raw_units=declarations.raw_units, test_meta=test_meta)
+    return result, shell
 
 
 _FACES: dict[str, type[LegacyLoaderAdapter]] = {}

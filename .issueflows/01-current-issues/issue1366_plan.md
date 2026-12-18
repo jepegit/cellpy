@@ -1,6 +1,6 @@
 # Issue #1366: Stage 6 P1, one loading boundary — plan
 
-Status: **waiting for approval.** Step 1 merged (#1364).
+Status: approved 2026-12-18. Steps 1–2 merged (#1364, #1377). Step 3: Jan Petter chose to switch over directly (no new switch), so step 4 is dropped.
 
 ## What `from_raw` gets from the legacy shell today
 
@@ -39,14 +39,16 @@ So `load()` must return the metadata too before `from_raw` can stop calling
    `refuse_copying`), call `load()`, stamp `FileID` and provenance, and merge
    continuation files on **native** column names. That covers single and
    multi-file, so the two raw dialects become one (most of X1 #1371).
-   Switch: `config.reader.use_loader_contract`, default **off** in this PR.
-   Tests run the loader goldens, `test_loader_port_parity.py`,
-   `test_slim.py` and the multi-file / `append_raw` tests with the switch
-   on and off.
-4. **Flip the default on**, keep the switch one release as the emergency
-   off-switch (like `use_harmonized_raw`). Remove `_try_harmonized_raw_frame`
-   and the multi-file `loader()` + `to_native` path when the switch goes
-   (2.5, with P4b planning).
+   **Decided: direct switch, no new config switch.** The silent fallback to
+   `loader()` + `to_native` when harmonize fails is gone. The legacy path
+   stays reachable only for `native_schema=False` and the existing emergency
+   off-switch `config.reader.use_harmonized_raw = False`. As built: the read
+   uses the instance `set_instrument` configured (so locally registered
+   loader modules work), via `legacy_adapter.read_legacy`, which still runs
+   the legacy shell for `FileID`, vendor summary and meta boxes.
+4. ~~Flip the default~~ (dropped, see step 3). Removing the legacy from_raw
+   branch and `_try_harmonized_raw_frame` (still used by `append_raw`) goes
+   with X1 / the sunset.
 
 ## Out of scope
 
@@ -65,7 +67,6 @@ face; `source` is the test name).
 - Remote files: the copy-to-temp step moves from `AtomicLoad` to the
   framework; `refuse_copying` and the #901/#902 behaviours must hold.
 
-## Decision asked
+## Decision
 
-Roll out step 3 behind a default-off switch and flip it in a separate PR
-(recommended), or switch over directly in step 3.
+2026-12-18, Jan Petter: switch over directly in step 3.
