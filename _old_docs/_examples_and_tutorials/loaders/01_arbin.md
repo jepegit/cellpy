@@ -1,5 +1,0 @@
-(instruments-arbin)=
-
-# Arbin
-
-TODO.

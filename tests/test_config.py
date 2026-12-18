@@ -296,6 +296,25 @@ def test_active_config_file_agrees_with_load_config(tmp_path):
     assert load_config(options=options).config.reader.cycle_mode == "lithium"
 
 
+def test_legacy_config_logs_one_warning(tmp_path, caplog):
+    """A legacy .conf still loads, with one migrate hint per process (#1372)."""
+    import logging
+
+    legacy = _legacy_file(tmp_path)
+    options = LoadOptions(
+        user_config_file=tmp_path / "cellpy.toml",
+        legacy_yaml_file=legacy,
+        cwd=tmp_path,
+        skip_env=True,
+    )
+    with caplog.at_level(logging.WARNING, logger="cellpy.config.loader"):
+        assert load_config(options=options).config.reader.cycle_mode == "cathode"
+        load_config(options=options)
+    hints = [r for r in caplog.records if "cellpy setup migrate" in r.getMessage()]
+    assert len(hints) == 1
+    assert str(legacy) in hints[0].getMessage()
+
+
 def test_yaml_to_toml_converter_minimal():
     yaml_text = """
 Paths:
