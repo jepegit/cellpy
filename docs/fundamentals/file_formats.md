@@ -29,6 +29,17 @@ On pip, reading/writing legacy HDF5 needs the optional extra
 Prefer converting once to v9 (`cellpy convert old.h5`) if you can drop the
 extra.
 
+!!! warning "Only open HDF5 files you trust"
+    Reading an HDF5 file goes through pandas and PyTables, which unpickle
+    stored Python objects. A crafted `.h5` file can therefore run code on
+    your machine when cellpy opens it
+    ([GHSA-3r7g-mq96-7hhc](https://github.com/advisories/GHSA-3r7g-mq96-7hhc)).
+    No PyTables release fixes this yet, and turning unpickling off breaks
+    reading pandas HDF5 stores, including cellpy's own. Open `.h5` cellpy
+    files and raw HDF5 exports only from sources you trust, and convert old
+    files to v9 (`cellpy convert old.h5`). v9 `.cellpy` files (zip of
+    parquet + JSON) do not use pickle.
+
 Full support matrix and convert recipes:
 [Migrating from cellpy 1.x to 2.x](../getting_started/migration_v1_to_v2.md#support-matrix-files).
 
