@@ -61,7 +61,6 @@ class LegacyLoaderSpec:
 BUILTIN_LOADERS: dict[str, LegacyLoaderSpec] = {
     spec.module: spec
     for spec in (
-        LegacyLoaderSpec("biologics_mpr", "biologics", (".mpr",)),
         LegacyLoaderSpec("custom", "custom", ()),
         LegacyLoaderSpec("local_instrument", "local", ()),
         LegacyLoaderSpec("pec_csv", "pec", (".csv",)),
