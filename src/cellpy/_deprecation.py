@@ -124,10 +124,12 @@ def _seed_known_deprecations() -> None:
     # real recipe and keep cycles/transforms as collect-level kwargs.
     # KEPT past its 2.3 removal date (#1372): cellpy-simple-gui still builds
     # cellpy.collect.options.IcaOptions(cycles=..., voltage_resolution=...).
+    # Removal moved to 2.5 so the warning does not name a release that has
+    # already shipped.
     _register(
         "cellpy.collect.IcaOptions",
         "cellpy.ica.IcaOptions plus cycles= / transforms=",
-        removal="2.3",
+        removal="2.5",
         introduced="2.1",
     )
 
@@ -140,8 +142,9 @@ def _seed_known_deprecations() -> None:
     # plot_cycle_life_summary_matplotlib name, and the cellpy.utils.batch module.
     #
     # KEPT past 2.4: CellpyCell.set_mass is still used downstream (cellpy-mcp's
-    # API-index tests use its docstring), so it stays registered for now.
-    _register("CellpyCell.set_mass", "CellpyCell.mass = value", removal="2.4", introduced="2.0")
+    # API-index tests use its docstring), so it stays registered; removal moved
+    # to 2.5.
+    _register("CellpyCell.set_mass", "CellpyCell.mass = value", removal="2.5", introduced="2.0")
 
     # The cellpy.utils.ica and cellpy.utils.collectors re-export modules warn on
     # import and go in 2.5 (#1327).

@@ -40,6 +40,7 @@ nav = [
         { "Upgrading" = [
             { "From cellpy 1.x" = "getting_started/migration_v1_to_v2.md" },
             { "From cellpy 2.0" = "getting_started/migration_v2.0_to_2.1.md" },
+            { "From cellpy 2.3" = "getting_started/migration_v2.3_to_2.4.md" },
         ] },
     ] },
     { "How do I…?" = "how_do_i.md" },
