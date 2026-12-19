@@ -55,7 +55,8 @@ def test_only_the_four_cheap_partial_loaders_are_incremental():
         loader_cls = getattr(module, "LOADER", None) or module.DataLoader  # ported (Stage 6 P2)
         assert issubclass(loader_cls, SupportsIncrementalLoad), module.__name__
     for module in (pec_csv, biologics_mpr, local_instrument):
-        assert not issubclass(module.DataLoader, SupportsIncrementalLoad), module.__name__
+        loader_cls = getattr(module, "LOADER", None) or module.DataLoader
+        assert not issubclass(loader_cls, SupportsIncrementalLoad), module.__name__
 
 
 @pytest.mark.essential
