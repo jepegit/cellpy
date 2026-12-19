@@ -112,6 +112,14 @@ def build_data(source: Any, result: LoaderResult, *, is_db: bool = False, label:
     if result.cell_meta is not None:
         test_meta.cell = result.cell_meta
     apply_test_meta_to_legacy(test_meta, data.meta_common, data.meta_test_dependent)
+    # The legacy loaders also left these as plain attributes on Data, and
+    # route_loader_meta_to_boxes keeps them set for backward compatibility.
+    from cellpy.readers.test_meta import _LOADER_ORPHAN_ATTRIBUTES
+
+    for attr in _LOADER_ORPHAN_ATTRIBUTES:
+        value = getattr(data.meta_test_dependent, attr, None)
+        if value is not None:
+            setattr(data, attr, value)
     return data
 
 
