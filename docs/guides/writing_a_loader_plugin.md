@@ -38,7 +38,67 @@ Two rules catch most mistakes:
 Failures are exceptions, never partial results: raise `LoaderError` (wrapping
 whatever the vendor parser threw) rather than returning an empty tuple.
 
-## A worked example
+## The short way: declare the columns, let cellpy harmonize
+
+Most formats are "a table with vendor column names". Then you do not have to
+rename and cast anything yourself: read the table, declare which vendor column
+is which native column, and hand both to `harmonized_result`. This is how the
+built-in loaders work (since cellpy 2.4).
+
+```python
+from pathlib import Path
+
+import polars as pl
+from cellpycore.metadata.models import TestMeta
+from cellpycore.units import CellpyUnits
+
+from cellpy.exceptions import LoaderError
+from cellpy.readers.instruments.declarations import LoaderDeclarations
+from cellpy.readers.instruments.porting import harmonized_result
+
+DECLARATIONS = LoaderDeclarations(
+    column_map={
+        "Rec": "datapoint_num",
+        "Time_s": "test_time",
+        "Cycle": "cycle_num",
+        "Voltage_V": "potential",
+        "Current_A": "current",
+    },
+    passthrough={"Timestamp": "date_time"},  # parsed into epoch_time_utc
+    datetime_kind="string",
+    raw_units=CellpyUnits(current="A", voltage="V", time="sec"),
+)
+
+
+class AwesomeCyclerLoader:
+    name = "awesomecycler"
+    instrument = "awesomecycler"
+    supported_suffixes = (".awe",)
+
+    def can_load(self, source: Path) -> bool:
+        return Path(source).suffix.lower() in self.supported_suffixes
+
+    def load(self, source: Path, *, instrument_config=None, **kwargs):
+        try:
+            vendor = pl.read_csv(source, separator=";")
+        except Exception as exc:
+            raise LoaderError(f"could not parse {source}: {exc}") from exc
+        meta = TestMeta(start_datetime=vendor["Timestamp"][0])
+        result = harmonized_result(self.name, source, vendor, DECLARATIONS, test_meta=meta)
+        return (result,)
+```
+
+`harmonize()` renames, casts to the schema dtypes, parses the timestamp into
+`epoch_time_utc` (`datetime_kind` says how it is written: `"string"`,
+`"excel_serial"`, `"arbin_epoch"`, ...), drops undeclared columns with a
+warning, and raises if a cast would empty a whole column. This exact loader is
+run through the conformance kit in cellpy's own tests
+(`tests/test_loader_guide_example.py`), on the sample file shown below.
+
+The longer example that follows does the same work by hand, for formats where
+you want full control.
+
+## A worked example (by hand)
 
 Say "AwesomeCycler" exports a semicolon-separated `.awe` file:
 
@@ -169,12 +229,62 @@ called during routing, and that two loads of the same file agree.
 Commit a small real sample file as the fixture — a loader test with a
 synthesised file mostly tests the synthesiser.
 
+## Optional capabilities
+
+A loader can offer more than `load()`. cellpy checks for these by shape
+(`typing.Protocol`), so you only add the methods:
+
+- **`load_since(source, marker)`** (`SupportsIncrementalLoad`): return only
+  the rows added since the last read. `c.update()` uses it for live tests.
+  See `maccor_txt`, `neware_txt` or `arbin_res` for examples.
+- **`chunked_reader(chunk_rows)`** (`SupportsChunkedRead`, a classmethod):
+  stream one huge file in chunks (`pec_csv`).
+- **`parse(source)` / `declarations()`**: the two halves of `load()` exposed
+  on their own. Streaming builds and `append_raw` use them when present.
+
+A few class attributes are read by the framework when present (not part of
+the contract):
+
+- `raw_limits`: resolution limits for the step table (a dict; cellpy's
+  defaults are used otherwise).
+- `raw_units`: the units before any file is read.
+- `is_db = True`: the source is a database key, not a file (no path
+  handling; see `arbin_sql`). `source_label(source, result)` can then give the
+  text stored as `loaded_from`.
+- A `keep_passthrough` keyword in `__init__`: cellpy passes `True` so columns
+  without a native name (the `date_time` shim, vendor extras) stay on the raw
+  frame of a cell. The conformance kit uses the default (`False`).
+
+### Configuration-driven text formats
+
+For delimited text exports, cellpy's own `ConfigTxtLoader`
+(`cellpy.readers.instruments.config_txt`) reads a configuration module
+(formatters, renaming dict, units, limits, states) and does the rest,
+including delimiter detection and `load_since`. `maccor_txt` is the whole
+example:
+
+```python
+from cellpy.readers.instruments.config_txt import ConfigTxtLoader
+
+
+class MaccorTxtLoader(ConfigTxtLoader):
+    name = "maccor_txt"
+    instrument = "maccor"
+    supported_suffixes = (".txt",)
+    supported_models = {"ONE": "maccor_txt_one", "TWO": "maccor_txt_two"}
+    default_model = "ONE"
+```
+
+The models name modules in `cellpy.readers.instruments.configurations`.
+
 ## Status
 
-The contract and registry are in place as of cellpy 2.0. The built-in loaders
-still route through the older module-scanning factory and move over to this
-registry as they are ported; the entry-point path above is the supported way to
-add a loader from outside cellpy.
+Since cellpy 2.4 the built-in Arbin (`arbin_res`, `arbin_sql`, `arbin_sql_7`,
+`arbin_sql_csv`, `arbin_sql_h5`, `arbin_sql_xlsx`), Maccor (`maccor_txt`) and
+Neware (`neware_txt`) loaders are contract loaders like the ones above. The
+rest move over during 2.4. The old base classes (`BaseLoader`, `AutoLoader`,
+`TxtLoader`) are deprecated in 2.4 and removed in 2.6; write new loaders
+against this contract.
 
 ## Harmonize / declaration notes (2.0)
 
