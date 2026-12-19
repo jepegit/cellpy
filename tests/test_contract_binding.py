@@ -33,10 +33,12 @@ class _Minimal:
 
 @pytest.mark.essential
 def test_is_ported_follows_the_loader_attribute():
-    from cellpy.readers.instruments import arbin_sql_h5, pec_csv
+    import types
+
+    from cellpy.readers.instruments import arbin_sql_h5
 
     assert is_ported(arbin_sql_h5)
-    assert not is_ported(pec_csv)
+    assert not is_ported(types.SimpleNamespace(DataLoader=object))
 
 
 @pytest.mark.essential

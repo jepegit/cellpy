@@ -49,17 +49,12 @@ def test_default_is_on_so_raw_has_epoch_time_utc():
 
 
 @pytest.mark.essential
-def test_flip_off_falls_back_to_loader_to_native(harmonized_raw_off):
-    """Emergency off-switch restores the rename path (date_time, no epoch).
-
-    Only loaders still on the cellpy 1 shell have that path; a ported loader
-    (Stage 6, #1367/#1368) always harmonizes. pec_csv is ported last.
-    """
+def test_flip_off_does_not_reach_a_ported_loader(harmonized_raw_off):
+    """The emergency off-switch restored the rename path (date_time, no
+    epoch) for loaders on the cellpy 1 shell. Every built-in loader is ported
+    (Stage 6, #1367/#1368) and always harmonizes."""
     c = _get("testdata/data/pec.csv", "pec_csv")
-    assert "epoch_time_utc" not in c.data.raw.columns
-    assert "date_time" in c.data.raw.columns or "datetime" in [
-        c.lower() for c in c.data.raw.columns
-    ]
+    assert "epoch_time_utc" in c.data.raw.columns
 
 
 @pytest.mark.essential

@@ -45,7 +45,7 @@ def test_chunked_read_is_not_part_of_the_loader_contract():
 
 def test_pec_csv_has_the_capability_and_other_loaders_do_not():
     from cellpy.readers.instruments.neware_txt import LOADER as NewareLoader
-    from cellpy.readers.instruments.pec_csv import DataLoader as PecLoader
+    from cellpy.readers.instruments.pec_csv import LOADER as PecLoader
 
     assert issubclass(PecLoader, SupportsChunkedRead)
     assert not issubclass(NewareLoader, SupportsChunkedRead)
@@ -57,16 +57,16 @@ def test_pec_csv_has_the_capability_and_other_loaders_do_not():
 
 def test_chunked_reader_follows_the_chunk_engine(monkeypatch):
     from cellpy import config
-    from cellpy.readers.instruments.pec_csv import ChunkedRead, DataLoader
+    from cellpy.readers.instruments.pec_csv import LOADER, ChunkedRead
     from cellpy.readers.instruments.pec_csv_spool import SpooledRead
     from cellpy.readers.instruments.pec_csv_stream import StreamRead
 
     for engine, reader in (("pandas", ChunkedRead), ("polars", SpooledRead), ("stream", StreamRead)):
         monkeypatch.setattr(config.reader, "chunk_engine", engine, raising=False)
-        assert type(DataLoader.chunked_reader(10)) is reader
+        assert type(LOADER.chunked_reader(10)) is reader
     monkeypatch.setattr(config.reader, "chunk_engine", "nope", raising=False)
     with pytest.raises(ValueError, match="chunk_engine"):
-        DataLoader.chunked_reader(10)
+        LOADER.chunked_reader(10)
 
 
 def test_checking_another_instrument_does_not_import_pec_csv(tmp_path):

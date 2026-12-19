@@ -16,13 +16,9 @@ the contract requires.
 
 When a loader is ported (P2 / P3) its module gets a plain class with
 ``can_load`` / ``load``, and its row in `BUILTIN_LOADERS` is removed.
-
-Example::
-
-    from cellpy.readers.instruments.legacy_adapter import builtin_loader
-
-    PecLoader = builtin_loader("pec_csv")
-    (result,) = PecLoader().load(Path("testdata/data/pec.csv"))
+Since P3 (#1368) every built-in loader is ported, so `BUILTIN_LOADERS` is
+empty. `read_legacy` still reads with a loader module registered by the user
+that defines only the legacy ``DataLoader``; the faces go in P4b.
 """
 
 from __future__ import annotations
@@ -56,14 +52,9 @@ class LegacyLoaderSpec:
     supported_suffixes: tuple[str, ...]
 
 
-#: Built-in loaders that still use the legacy shell. One row per module.
-#: A row is deleted when its loader is ported to a plain Protocol class.
-BUILTIN_LOADERS: dict[str, LegacyLoaderSpec] = {
-    spec.module: spec
-    for spec in (
-        LegacyLoaderSpec("pec_csv", "pec", (".csv",)),
-    )
-}
+#: Built-in loaders that still use the legacy shell, one row per module.
+#: Empty since every built-in loader was ported (Stage 6 P3, #1368).
+BUILTIN_LOADERS: dict[str, LegacyLoaderSpec] = {}
 
 
 def _init_kwargs(instrument_config: object | None) -> dict[str, Any]:

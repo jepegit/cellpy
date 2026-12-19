@@ -292,9 +292,13 @@ def test_chunked_get_loads_the_first_chunk_only():
 
 
 def test_chunked_get_never_falls_back_to_a_whole_file_read(monkeypatch):
+    # The harmonized-raw off-switch does not reach a ported loader (#1368):
+    # the load still holds the first chunk only.
     monkeypatch.setattr(config.reader, "use_harmonized_raw", False, raising=False)
-    with pytest.raises(LoaderError, match="chunked"):
-        cellpy.get(PEC_CSV, chunked=ChunkedRead(1000), **PEC_KWARGS)
+    chunks = ChunkedRead(1000)
+    cell = cellpy.get(PEC_CSV, chunked=chunks, **PEC_KWARGS)
+    chunks.close()
+    assert 0 < len(cell.data.raw) <= 1000
 
 
 def test_chunked_column_whose_type_changes(tmp_path, chunk_engine):
@@ -326,7 +330,7 @@ def test_chunked_datetime_format_is_pinned_from_the_first_chunk():
     first = pd.Series(["02/22/2019 16:23:27", "02/22/2019 16:23:31"], name="date_time")
     later = pd.Series(["13/02/2019 10:00:00", "02/23/2019 10:00:00"], name="date_time", index=[2, 3])
     formats = {}
-    chunks = pd.concat([pec_csv.DataLoader._to_datetime(s, formats) for s in (first, later)])
+    chunks = pd.concat([pec_csv.PecCsvReader._to_datetime(s, formats) for s in (first, later)])
     whole = pd.to_datetime(pd.concat([first, later]), errors="coerce")
     pd.testing.assert_series_equal(chunks, whole)
     assert formats == {"date_time": "%m/%d/%Y %H:%M:%S"}
@@ -342,7 +346,7 @@ def test_chunked_datetime_format_skips_what_pandas_skips(first):
     first = pd.Series(first, name="date_time", dtype=object)
     later = pd.Series(["02/22/2019 16:23:31", "2019-02-23 10:00:00"], name="date_time", index=[2, 3], dtype=object)
     formats = {}
-    chunks = pd.concat([pec_csv.DataLoader._to_datetime(s, formats) for s in (first, later)])
+    chunks = pd.concat([pec_csv.PecCsvReader._to_datetime(s, formats) for s in (first, later)])
     whole = pd.to_datetime(pd.concat([first, later]), errors="coerce")
     pd.testing.assert_series_equal(chunks, whole)
     assert chunks.iloc[-1] is pd.NaT

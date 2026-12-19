@@ -467,9 +467,6 @@ class SpooledRead(ChunkedRead):
     `ChunkedRead` as before.
     """
 
-    #: the file is read once, so ``parse`` need not copy a local file first
-    reads_once = True
-
     def __init__(self, chunk_rows):
         super().__init__(chunk_rows)
         self.spool = None
@@ -527,7 +524,6 @@ class SpooledRead(ChunkedRead):
         loader = self.loader
         if self.rows == 0:
             loader._cell_id = self.cell_id
-            loader._keep_shell(frame.to_pandas())
             loader._parsed_columns = list(frame.columns)
         self._track(frame)
         if self.shift_cycles:

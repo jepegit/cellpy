@@ -24,11 +24,15 @@ class MaccorTxtLoader(ConfigTxtLoader):
 LOADER = MaccorTxtLoader
 ```
 
-Ported so far: `arbin_res`, `arbin_sql`, `arbin_sql_7`, `arbin_sql_csv`,
-`arbin_sql_h5`, `arbin_sql_xlsx`, `maccor_txt`, `neware_txt`. The others
-(`custom`, `local_instrument`, `batmo_bdf`, `biologics_mpr`, `neware_nda`,
-`ext_nda_reader`, `neware_xlsx`, `pec_csv`) still define a cellpy 1
-`DataLoader` and move over during 2.4 (Stage 6 P3).
+Every built-in loader is ported (Stage 6 P2 and P3, cellpy 2.4). A loader
+module registered by the user that defines only a cellpy 1 `DataLoader` is
+still read through `legacy_adapter.read_legacy`; that path will be deprecated
+with the legacy shell (P4a).
+
+The binding also calls an optional `finish_legacy_data(data, index)` on the
+loader after each load, for what the contract does not carry (`pec_csv` puts
+its `pec_metadata` custom info and the tester's test id there). It goes with
+the binding (P4b).
 
 Shared pieces for ported loaders:
 
