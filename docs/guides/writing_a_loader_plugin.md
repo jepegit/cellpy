@@ -279,12 +279,13 @@ The models name modules in `cellpy.readers.instruments.configurations`.
 
 ## Status
 
-Since cellpy 2.4 the built-in Arbin (`arbin_res`, `arbin_sql`, `arbin_sql_7`,
-`arbin_sql_csv`, `arbin_sql_h5`, `arbin_sql_xlsx`), Maccor (`maccor_txt`) and
-Neware (`neware_txt`) loaders are contract loaders like the ones above. The
-rest move over during 2.4. The old base classes (`BaseLoader`, `AutoLoader`,
-`TxtLoader`) are deprecated in 2.4 and removed in 2.6; write new loaders
-against this contract.
+Since cellpy 2.4 every built-in loader is a contract loader like the ones
+above. The old base classes (`AtomicLoad`, `BaseLoader`, `AutoLoader`,
+`TxtLoader`) and the `processors.pre_processors` / `processors.post_processors`
+modules are deprecated in 2.4 and removed in 2.6: subclassing one of the
+classes, or importing one of the modules, gives a `DeprecationWarning`.
+Write new loaders against this contract, and move vendor clean-up into
+`parse()` or a `hooks` post hook.
 
 ## Harmonize / declaration notes (2.0)
 

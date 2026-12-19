@@ -139,7 +139,7 @@ def test_post_processor_uses_the_helper_for_capacity_and_energy():
     from types import SimpleNamespace
 
     from cellpy.parameters.internal_settings import get_headers_normal
-    from cellpy.readers.instruments.processors.post_processors import cumulate_capacity_within_cycle
+    from cellpy.readers.instruments._post_processors import cumulate_capacity_within_cycle
 
     hdr = get_headers_normal()
     raw = pd.DataFrame(

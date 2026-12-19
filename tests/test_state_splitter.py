@@ -16,7 +16,7 @@ import pandas as pd
 import pytest
 
 from cellpy import log
-from cellpy.readers.instruments.processors.post_processors import _state_splitter
+from cellpy.readers.instruments._post_processors import _state_splitter
 
 log.setup_logging(default_level=logging.DEBUG, testing=True)
 

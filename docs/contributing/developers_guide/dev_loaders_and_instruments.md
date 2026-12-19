@@ -81,15 +81,21 @@ Two details that are easy to trip over:
 ## The cellpy 1 loader classes (deprecated)
 
 `AtomicLoad`, `BaseLoader`, `AutoLoader` and `TxtLoader` in
-`cellpy/readers/instruments/base.py` are the cellpy 1 shell. The loaders that
-are not ported yet still subclass them, and `legacy_adapter` wraps those in a
-contract face for the registry. They are deprecated in 2.4 and removed in 2.6
-(Stage 6 P4a / P4b). Do not use them for new loaders.
+`cellpy/readers/instruments/base.py` are the cellpy 1 shell, and
+`processors/pre_processors.py` / `processors/post_processors.py` hold its
+pre- and post-processing functions. All are deprecated in 2.4 and removed in
+2.6 (Stage 6 P4a, #1369 / P4b), and are listed in `DEPRECATIONS.md`. No
+built-in loader uses the shell any more. Subclassing a shell class outside
+cellpy, or importing a `processors` module, warns once with a
+`DeprecationWarning`. The built-in loaders that still need the processing
+functions import the private copies (`_pre_processors`, `_post_processors`),
+which go when those loaders stop using them. Do not use any of this for new
+loaders.
 
 ## The `local_instrument` loader
 
-Loads csv-type files using a local yaml file that describes the layout (based
-on `TxtLoader` until it is ported).
+Loads csv-type files using a local yaml file that describes the layout
+(`LocalInstrumentLoader`, a `ConfigTxtLoader`).
 
 ## The `custom` loader
 

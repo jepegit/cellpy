@@ -181,6 +181,24 @@ def _seed_known_deprecations() -> None:
             introduced=_PRMS_INTRODUCED,
         )
 
+    # The cellpy 1 loader shell and its processors modules go in 2.6 (P4a, #1369).
+    from cellpy.readers.instruments import base as _shell
+
+    for name in _shell.DEPRECATED_SHELL_CLASSES:
+        _register(
+            _shell._deprecated_name(name),
+            _shell.LOADER_REPLACEMENT,
+            removal=_shell.DEPRECATION_REMOVAL,
+            introduced=_shell.DEPRECATION_INTRODUCED,
+        )
+    for module in ("pre_processors", "post_processors"):
+        _register(
+            f"cellpy.readers.instruments.processors.{module}",
+            _shell.LOADER_REPLACEMENT,
+            removal=_shell.DEPRECATION_REMOVAL,
+            introduced=_shell.DEPRECATION_INTRODUCED,
+        )
+
 
 if __name__ == "__main__":
     _seed_known_deprecations()

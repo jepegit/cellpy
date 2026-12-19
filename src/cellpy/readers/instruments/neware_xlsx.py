@@ -12,7 +12,7 @@ from cellpy.exceptions import WrongFileVersion
 from cellpy.parameters.internal_settings import HeaderDict, get_headers_normal
 from cellpy.readers.data_structures import Data
 from cellpy.readers.instruments import _settings
-from cellpy.readers.instruments.processors import post_processors as pp
+from cellpy.readers.instruments import _post_processors as pp
 
 logger = logging.getLogger(__name__)
 

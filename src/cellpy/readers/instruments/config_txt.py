@@ -292,7 +292,7 @@ class ConfigTxtLoader:
 
     def _read(self, source, options: dict, skiprows=None):
         """``(vendor frame, params, formatter)`` for ``source``."""
-        from cellpy.readers.instruments.processors import pre_processors
+        from cellpy.readers.instruments import _pre_processors as pre_processors
 
         params = self.configuration(options.get("instrument_config"))
         self._apply_overrides(params, options)
