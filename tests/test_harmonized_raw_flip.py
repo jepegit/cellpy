@@ -91,8 +91,8 @@ def test_default_path_reads_vendor_file_once(monkeypatch):
     from cellpy.readers.instruments import arbin_res as arbin_mod
 
     calls = {"posix": 0, "win": 0}
-    real_posix = arbin_mod.DataLoader._loader_posix
-    real_win = arbin_mod.DataLoader._loader_win
+    real_posix = arbin_mod.ResReader._loader_posix
+    real_win = arbin_mod.ResReader._loader_win
 
     def counting_posix(self, *args, **kwargs):
         calls["posix"] += 1
@@ -102,8 +102,8 @@ def test_default_path_reads_vendor_file_once(monkeypatch):
         calls["win"] += 1
         return real_win(self, *args, **kwargs)
 
-    monkeypatch.setattr(arbin_mod.DataLoader, "_loader_posix", counting_posix)
-    monkeypatch.setattr(arbin_mod.DataLoader, "_loader_win", counting_win)
+    monkeypatch.setattr(arbin_mod.ResReader, "_loader_posix", counting_posix)
+    monkeypatch.setattr(arbin_mod.ResReader, "_loader_win", counting_win)
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")

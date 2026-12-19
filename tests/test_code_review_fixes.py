@@ -10,7 +10,7 @@ from cellpy.exceptions import NoDataFound
 def test_arbin_res_unknown_test_id_raises_no_data_found():
     from cellpy.readers.instruments import arbin_res
 
-    loader = arbin_res.DataLoader()
+    loader = arbin_res.ResReader()
     loader.name = "dummy.res"
     headers = loader.arbin_headers_global
     global_data = pd.DataFrame({headers.test_id_txt: [1], headers.channel_index_txt: [1]})
@@ -23,7 +23,7 @@ def test_arbin_res_repair_raises_not_implemented():
     from cellpy.readers.instruments import arbin_res
 
     with pytest.raises(NotImplementedError):
-        arbin_res.DataLoader().repair("dummy.res")
+        arbin_res.ResReader().repair("dummy.res")
 
 
 def test_sql_reader_from_batch_can_include_cell_ids(tmp_path):

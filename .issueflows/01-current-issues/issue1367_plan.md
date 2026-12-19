@@ -117,3 +117,17 @@ and the conformance kit, unchanged except where rule 1 changes the frame.
 - The statistics table is not carried (plan finding 2). `start_datetime`
   for arbin_sql is naive UTC from the first tick (as arbin_sql_h5).
 - Tests mock `_query_sql` (`tests/test_sql.py`, `tests/test_load_since.py`).
+
+## arbin_res port (step 5, last tier-1)
+
+- The Access reader is now `arbin_res.ResReader` (no `BaseLoader`; the old
+  `DataLoader` body with small replacements for what the base class gave).
+  `ArbinResLoader` wraps it: `load` = `ResReader.parse` + `declarations` +
+  `harmonize`, meta via `draft_test_meta` of the reader's shell (Arbin's test
+  id and the file comment kept). Multi-test files: one frame, as before.
+- **The reader deletes its input after reading**, so `copy_to_temporary`
+  always copies (also local files) into its own temp dir, removed after the
+  read. (The first draft read in place and deleted a test fixture.)
+- Golden `loader_arbin_res`: `test_ID` 0, raw values now from the default
+  (harmonized) path; equal within float32 rounding to the old legacy-path
+  golden.

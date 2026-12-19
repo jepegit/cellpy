@@ -49,6 +49,8 @@ def test_has_no_partial_duplicates(cell):
 def test_create_cellpy_file(cellpy_data_instance, tmp_path, parameters):
     # create a cellpy file from the res-file (used for testing)
     cellpy_data_instance.from_raw(parameters.res_file_path)
+    # Ported loaders carry no vendor summary table (#1367): make one first.
+    cellpy_data_instance.make_summary()
     name = pathlib.Path(tmp_path) / pathlib.Path(parameters.cellpy_file_path).name
     cellpy_data_instance.save(name, ensure_step_table=True)
     assert name.is_file()
