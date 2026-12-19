@@ -297,7 +297,7 @@ def test_resolving_nothing_leaves_a_usable_empty_object():
 
 
 @pytest.mark.essential
-def test_resolution_end_to_end_through_the_pilot_loader():
+def test_resolution_end_to_end_through_a_ported_loader():
     """The ingestion entry point, on a real file and a real loader draft.
 
     Unit tests above use hand-built layers; this one proves the pieces fit
@@ -305,11 +305,11 @@ def test_resolution_end_to_end_through_the_pilot_loader():
     """
     import cellpy.config as config
     import cellpy.utils.example_data as ed
-    from cellpy.readers.instruments.maccor_txt_native import MaccorTxtLoader
+    from cellpy.readers.instruments import maccor_txt
     from cellpy.readers.meta_resolver import resolve_from_loader_result
 
     source = ed.maccor_file_path()
-    result = MaccorTxtLoader().load(source)[0]
+    result = maccor_txt.LOADER(instrument_config={"model": "THREE"}).load(source)[0]
 
     cell_meta, test_meta, cell_resolution, _ = resolve_from_loader_result(
         result,
@@ -336,9 +336,9 @@ def test_resolution_end_to_end_through_the_pilot_loader():
 def test_the_loader_draft_carried_no_provenance():
     """Restates the contract from the other side: the draft must be clean."""
     import cellpy.utils.example_data as ed
-    from cellpy.readers.instruments.maccor_txt_native import MaccorTxtLoader
+    from cellpy.readers.instruments import maccor_txt
 
-    draft = MaccorTxtLoader().load(ed.maccor_file_path())[0].test_meta
+    draft = maccor_txt.LOADER(instrument_config={"model": "THREE"}).load(ed.maccor_file_path())[0].test_meta
     assert draft.source_uri is None
     assert draft.source_uuid is None
     assert draft.loaded_datetime is None
