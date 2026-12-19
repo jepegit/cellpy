@@ -1651,10 +1651,6 @@ class CellpyCell:
         dialect.
         """
         from cellpy.readers.cellpy_file import translate as cellpy_file_translate
-        from cellpy.readers.instruments.binding import ContractLoaderBinding
-        from cellpy.readers.instruments.harmonize import ResetGranularityWarning
-        from cellpy.readers.instruments.legacy_adapter import read_legacy
-        from cellpy.readers.thread_warnings import capture
         from cellpycore.config import default_schema
 
         # Native names, whatever core is injected: harmonize always emits them.
@@ -1671,32 +1667,12 @@ class CellpyCell:
                 if not file_name.is_external and not file_name.is_file():
                     raise NoDataFound(f"Could not find the file {file_name}")
 
-            # Vendor parse warnings stay silent, as before, but a rebase or a
-            # suspicious reset declaration must reach the user (#989, #1290).
-            with capture(record=True) as caught:
-                if isinstance(self.loader_class, ContractLoaderBinding):
-                    # A ported loader (Stage 6 P2): one result per test.
-                    results, shells = self.loader_class.read(
-                        file_name,
-                        refuse_copying=refuse_copying,
-                        pre_processor_hook=pre_processor_hook,
-                        **kwargs,
-                    )
-                    tests = list(zip(results, shells))
-                else:
-                    tests = [
-                        read_legacy(
-                            self.loader_class,
-                            file_name,
-                            refuse_copying=refuse_copying,
-                            pre_processor_hook=pre_processor_hook,
-                            wrap_errors=False,
-                            **kwargs,
-                        )
-                    ]
-            for item in caught:
-                if issubclass(item.category, ResetGranularityWarning):
-                    warnings.warn(item.message, stacklevel=2)
+            tests = self._read_raw_tests(
+                file_name,
+                refuse_copying=refuse_copying,
+                pre_processor_hook=pre_processor_hook,
+                **kwargs,
+            )
 
             # Several tests in one file are joined like continuation files
             # (#1367): data points, cycles and test time continue.
@@ -1774,6 +1750,51 @@ class CellpyCell:
         self.last_uploaded_from = "raw"
         self.last_uploaded_at = datetime.datetime.now()
         return self
+
+    def _read_raw_tests(self, file_name, *, refuse_copying=False, pre_processor_hook=None, **kwargs) -> list:
+        """Read one raw file through the loader contract (Stage 6, #1366/#1371).
+
+        The one place `from_raw` and `append_raw` read a raw file, so both
+        give the same raw dialect. A ported loader (`ContractLoaderBinding`)
+        gives one result per test in the file; a legacy loader goes through
+        `legacy_adapter.read_legacy` (one test).
+
+        Returns:
+            list of ``(LoaderResult, Data)`` pairs, in the loader's order.
+        """
+        from cellpy.readers.instruments.binding import ContractLoaderBinding
+        from cellpy.readers.instruments.harmonize import ResetGranularityWarning
+        from cellpy.readers.instruments.legacy_adapter import read_legacy
+        from cellpy.readers.thread_warnings import capture
+
+        # Vendor parse warnings stay silent, as before, but a rebase or a
+        # suspicious reset declaration must reach the user (#989, #1290).
+        with capture(record=True) as caught:
+            if isinstance(self.loader_class, ContractLoaderBinding):
+                results, shells = self.loader_class.read(
+                    file_name,
+                    refuse_copying=refuse_copying,
+                    pre_processor_hook=pre_processor_hook,
+                    **kwargs,
+                )
+                tests = list(zip(results, shells))
+            else:
+                tests = [
+                    read_legacy(
+                        self.loader_class,
+                        file_name,
+                        refuse_copying=refuse_copying,
+                        pre_processor_hook=pre_processor_hook,
+                        wrap_errors=False,
+                        **kwargs,
+                    )
+                ]
+        for item in caught:
+            if issubclass(item.category, ResetGranularityWarning):
+                warnings.warn(item.message, stacklevel=3)
+        if not tests:
+            raise IOError(f"Could not read any data from {file_name}. Aborting.")
+        return tests
 
     def _try_harmonized_raw_frame(self, *, refuse_copying=False, source=None, **parse_kwargs):
         """Phase C: try ``harmonize(parse())`` for single-file raw.
@@ -2617,39 +2638,62 @@ class CellpyCell:
     def _continuation_raw(self, file_name, **parse_kwargs):
         """Read one raw file and offset it to continue this cell's raw (native names).
 
-        The rows are built the way the cell's raw was: the harmonized frame when
-        the cell came from a single-file harmonized load (it has
-        ``epoch_time_utc``), else the loader frame translated to native, as in
-        a multi-file ``from_raw``. ``parse_kwargs`` go to the loader. Returns
-        ``(raw, loader_data, shift)``; ``shift`` holds the
-        ``_shift_continuation_raw`` keywords used.
+        The file is read like any `from_raw` file (`_read_raw_tests`, #1371),
+        so appended rows have the same raw dialect as a multi-file
+        ``cellpy.get``. Several tests in the file are joined like
+        continuation files. With the emergency off-switch
+        ``config.reader.use_harmonized_raw = False`` a legacy loader's frame is
+        translated to native names instead. ``parse_kwargs`` go to the loader.
+
+        Returns:
+            ``(raw, loader_data, shift)``; ``shift`` holds the
+            ``_shift_continuation_raw`` keywords used for the file's first test.
         """
         from cellpy.readers.cellpy_file import translate
+        from cellpy.readers.instruments.binding import ContractLoaderBinding
 
         data = self.data
         s = self.schema.raw
-        native = None
-        if s.epoch_time_utc in data.raw.columns:
-            native = self._try_harmonized_raw_frame(source=file_name, **parse_kwargs)
-        if self.loader_class is not None:
-            self.loader_class._harmonized_prefetch_ok = native is not None
-        new_data = self.loader(file_name, **parse_kwargs)
-        if new_data is None or not new_data.has_data:
-            raise IOError(f"Could not read any data from {file_name}. Aborting.")
-        raw = native if native is not None else translate.raw_to_native(new_data.raw)
-        shift = dict(
-            last_data_point=_max_or(data.raw, s.datapoint_num, None),
-            last_cycle=_max_or(data.raw, s.cycle_num, None),
-            diff_time=self._continuation_time_shift(
-                data.meta_common.start_datetime, new_data.meta_common.start_datetime
-            ),
-            data_point_col=s.datapoint_num,
-            cycle_col=s.cycle_num,
-            test_time_col=s.test_time,
-        )
-        _shift_continuation_raw(raw, **shift)
+        if not getattr(config.reader, "use_harmonized_raw", True) and not isinstance(
+            self.loader_class, ContractLoaderBinding
+        ):
+            if self.loader_class is not None:
+                self.loader_class._harmonized_prefetch_ok = False
+            new_data = self.loader(file_name, **parse_kwargs)
+            if new_data is None or not new_data.has_data:
+                raise IOError(f"Could not read any data from {file_name}. Aborting.")
+            tests = [(None, new_data)]
+        else:
+            tests = self._read_raw_tests(file_name, **parse_kwargs)
+
+        first_data = tests[0][1]
+        last_data_point = _max_or(data.raw, s.datapoint_num, None)
+        last_cycle = _max_or(data.raw, s.cycle_num, None)
+        frames = []
+        first_shift = None
+        for result, new_data in tests:
+            raw = translate.raw_to_native(new_data.raw) if result is None else result.raw.to_pandas()
+            shift = dict(
+                last_data_point=last_data_point,
+                last_cycle=last_cycle,
+                diff_time=self._continuation_time_shift(
+                    data.meta_common.start_datetime, new_data.meta_common.start_datetime
+                ),
+                data_point_col=s.datapoint_num,
+                cycle_col=s.cycle_num,
+                test_time_col=s.test_time,
+            )
+            _shift_continuation_raw(raw, **shift)
+            if first_shift is None:
+                first_shift = shift
+            else:
+                first_data.raw_data_files_length[-1] += len(raw)
+            last_data_point = _max_or(raw, s.datapoint_num, last_data_point)
+            last_cycle = _max_or(raw, s.cycle_num, last_cycle)
+            frames.append(raw)
+        raw = frames[0] if len(frames) == 1 else externals.pandas.concat(frames, ignore_index=True)
         raw[s.test_id] = data.active_test_id
-        return self._union_raw_columns(raw, file_name.name), new_data, shift
+        return self._union_raw_columns(raw, file_name.name), first_data, first_shift
 
     def _union_raw_columns(self, new_raw, source: str):
         """``new_raw`` with the cell's raw columns, in the cell's order (#1319).
