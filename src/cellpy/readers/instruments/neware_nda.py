@@ -7,9 +7,7 @@ import pandas as pd
 import pathlib
 
 from cellpy.readers.instruments import _settings
-from cellpy.readers.instruments.base import BaseLoader
-from cellpy.parameters.internal_settings import HeaderDict, get_headers_normal
-from cellpy.readers.data_structures import Data
+from cellpy.parameters.internal_settings import get_headers_normal
 import cellpy.config as config
 
 logger = logging.getLogger(__name__)
@@ -250,38 +248,26 @@ def unix_time_s_to_datetime(unix_time_s: float | pd.Series, utc: bool = True) ->
     return datetime.fromtimestamp(t)
 
 
-class DataLoader(BaseLoader):
-    """Class for loading data from Neware NDA files using the `fastnda` library."""
+class NewareNdaLoader:
+    """Loader for Neware NDA / NDAX files using the `fastnda` library.
 
-    instrument_name = "neware_nda"
-    raw_ext = "nda*"
+    Ported to the loader contract (Stage 6, P3, #1368).
+    """
 
-    # override this if needed
-    def __init__(self, *args, **kwargs):
-        self.fastnda_headers_normal = (
-            self.get_headers_normal()
-        )  # the column headers defined by fastnda
-        self.cellpy_headers_normal = (
-            get_headers_normal()
-        )  # the column headers defined by cellpy
+    name = "neware_nda"
+    instrument = "neware"
+    supported_suffixes = (".nda", ".ndax")
 
-    @staticmethod
-    def get_headers_normal():
-        """Defines the so-called normal column headings"""
-        # covered by cellpy at the moment
-        return get_headers_normal()
-
-    @staticmethod
-    def get_headers_aux(df):
-        """Defines the so-called auxiliary table column headings"""
-        headers = HeaderDict()
-        for col in df.columns:
-            if col.startswith("Aux_"):
-                ncol = col.replace("/", "_")
-                ncol = "".join(ncol.split("(")[0])
-                headers[col] = ncol.lower()
-
-        return headers
+    def __init__(self, *, keep_passthrough: bool = False) -> None:
+        """
+        Args:
+            keep_passthrough: keep columns ``harmonize`` passes through
+                without a native name (``date_time``, ...). ``False`` gives
+                native columns only; ``from_raw`` passes ``True``.
+        """
+        self.keep_passthrough = keep_passthrough
+        self._parsed = False
+        self._parsed_vendor_columns = ()
 
     @staticmethod
     def get_raw_units():
@@ -307,42 +293,52 @@ class DataLoader(BaseLoader):
         raw_limits["ir_change"] = 0.00001
         return raw_limits
 
+    @property
+    def raw_units(self) -> dict:
+        """Raw units (framework-facing extra)."""
+        return self.get_raw_units()
+
+    @property
+    def raw_limits(self) -> dict:
+        """Resolution limits (framework-facing extra)."""
+        return self.get_raw_limits()
+
+    def can_load(self, source) -> bool:
+        return pathlib.Path(source).suffix.lower() in self.supported_suffixes
+
     def parse(self, source, **kwargs):
         """Vendor stage: read the nda/ndax file into a fastnda-named frame.
 
-        Taps the same ``_run_fastnda`` read as `loader` — including its
-        charge/discharge split of the signed capacity/energy/power columns, which
-        is vendor decoding rather than a declarative rename — and stops before
-        ``_post_process`` (the rename, the Unix-time datetime conversion). The
-        ``drop_duplicates`` is vendor cleanup, kept here as in the legacy path.
-
-        Needs the ``fastnda`` backend and an ``.nda*`` file, neither shipped as an
-        in-repo fixture, so the port is exercised at the declaration level. The
-        ``unix_time_s`` column is Unix epoch seconds (``datetime_kind`` =
-        ``"epoch_seconds"``), decoded as absolute UTC, which is what the legacy
-        ``unix_time_s_to_datetime(..., utc=True)`` also produces.
+        Includes the charge/discharge split of the signed capacity, energy
+        and power columns (vendor decoding, not a rename) and the
+        ``drop_duplicates`` vendor cleanup. The ``unix_time_s`` column is Unix
+        epoch seconds (``datetime_kind="epoch_seconds"``), decoded as UTC.
         """
         import polars as pl
-        from pathlib import Path
 
-        self.name = source if isinstance(source, Path) else Path(source)
-        self.copy_to_temporary()
-        raw_data = self._run_fastnda().drop_duplicates()
+        raw_data = self._run_fastnda(pathlib.Path(source)).drop_duplicates()
         # Remember the vendor columns so declarations() can build aux_map.
         self._parsed_vendor_columns = tuple(raw_data.columns)
         self._parsed = True
+        self._first_unix_time = None
+        time_col = normal_headers_renaming_dict["datetime_txt"]
+        if len(raw_data) and time_col in raw_data.columns:
+            self._first_unix_time = raw_data[time_col].iloc[0]
         return pl.from_pandas(raw_data.reset_index(drop=True))
 
     def declarations(self):
         """Declarations for Neware nda/ndax via fastnda.
 
-        ``datetime_kind="epoch_seconds"`` — the vendor ``unix_time_s`` is float
+        ``datetime_kind="epoch_seconds"``: the vendor ``unix_time_s`` is float
         seconds since the Unix epoch.
 
         Aux channels fastnda decodes (cell temperature, CPU temperature,
         single-cell voltage) are declared via ``aux_map`` so ``harmonize()``
         keeps them instead of warn-and-dropping them (#1184); see
         `aux_map_from_fastnda_columns`.
+
+        Raises:
+            LoaderError: before `parse`.
         """
         from cellpy.readers.instruments.config_declarations import (
             declarations_from_renaming,
@@ -352,113 +348,42 @@ class DataLoader(BaseLoader):
             self.get_raw_units(),
             normal_headers_renaming_dict,
             "epoch_seconds",
-            getattr(self, "_parsed", False),
+            self._parsed,
             "neware_nda",
         )
-        aux_map = aux_map_from_fastnda_columns(getattr(self, "_parsed_vendor_columns", ()))
+        aux_map = aux_map_from_fastnda_columns(self._parsed_vendor_columns)
         if not aux_map:
             return declarations
         return dataclasses.replace(declarations, aux_map=aux_map)
 
-    # TODO: rename this (for all instruments) to e.g. load
-    # TODO: implement more options (bad_cycles, ...)
-    def loader(self, name, **kwargs):
-        """returns a Data object with loaded data.
+    def load(self, source, *, instrument_config=None, **kwargs):
+        """One `LoaderResult` for the test in ``source``."""
+        from cellpycore.metadata.models import TestMeta
 
-        Loads data from Neware NDA (or NDAX) file using the `fastnda` library.
+        from cellpy.exceptions import LoaderError
+        from cellpy.readers.instruments.porting import harmonized_result
 
-        Args:
-            name (str): name of the file
+        try:
+            vendor = self.parse(source)
+        except LoaderError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - the contract wraps vendor failures
+            raise LoaderError(f"{self.name}: could not read {source}: {exc}") from exc
+        start = None
+        if self._first_unix_time is not None and pd.notna(self._first_unix_time):
+            # naive UTC, as harmonize derives date_time from unix_time_s
+            start = unix_time_s_to_datetime(float(self._first_unix_time), utc=True).replace(tzinfo=None).isoformat()
+        result = harmonized_result(
+            self.name,
+            source,
+            vendor,
+            self.declarations(),
+            test_meta=TestMeta(start_datetime=start),
+            keep_passthrough=self.keep_passthrough,
+        )
+        return (result,)
 
-        Returns:
-            data object
-        """
-        # self.name = name
-        # self.copy_to_temporary()
-        raw_data = self._run_fastnda()
-        data = Data()
-
-        # # some metadata is available in the info_df part of the h5 file
-        # data.loaded_from = self.name
-        # data.channel_index = data_dfs["info_df"]["IV_Ch_ID"].iloc[0]
-        # data.test_ID = data_dfs["info_df"]["Test_ID"].iloc[0]
-        # data.test_name = self.name.name
-        # data.creator = None
-        # data.schedule_file_name = data_dfs["info_df"]["Schedule_File_Name"].iloc[0]
-        # # TODO: convert to datetime (note that this seems to be set also in the postprocessing)
-        # data.start_datetime = data_dfs["info_df"]["First_Start_DateTime"].iloc[0]
-        # data.mass = data_dfs["info_df"]["SpecificMASS"].iloc[0]
-        # data.nom_cap = data_dfs["info_df"]["SpecificCapacity"].iloc[0]
-
-        # Generating a FileID project:
-        self.generate_fid()
-        data.raw_data_files.append(self.fid)
-
-        data.raw = raw_data
-        data.raw_data_files_length.append(len(raw_data))
-        data.summary = (
-            pd.DataFrame()
-        )  # creating an empty frame - loading summary is not implemented yet
-        data = self._post_process(data)
-        data = self.identify_last_data_point(data)
-        return data
-
-    def _post_process(self, data):
-        set_index = False
-        rename_headers = True
-        split_capacity = True
-        set_dtypes = True
-        fix_duplicated_rows = True
-
-        if fix_duplicated_rows:
-            data.raw = data.raw.drop_duplicates()
-
-        if split_capacity:
-            logger.debug("splitting capacity is not implemented yet")
-
-        if rename_headers:
-            columns = {}
-            for key in normal_headers_renaming_dict:
-                old_header = normal_headers_renaming_dict[key]
-                new_header = self.cellpy_headers_normal[key]
-                columns[old_header] = new_header
-
-            data.raw.rename(index=str, columns=columns, inplace=True)
-            new_aux_headers = self.get_headers_aux(data.raw)
-            data.raw.rename(index=str, columns=new_aux_headers, inplace=True)
-
-        if set_dtypes:
-            logger.debug("setting data types")
-            # test_time_txt = self.cellpy_headers_normal.test_time_txt
-            # step_time_txt = self.cellpy_headers_normal.step_time_txt
-            date_time_txt = self.cellpy_headers_normal.datetime_txt
-            logger.debug("converting to datetime format")
-            try:
-                # data.raw[test_time_txt] = pd.to_timedelta(data.raw[test_time_txt])  # cellpy is not ready for this
-                # data.raw[step_time_txt] = pd.to_timedelta(data.raw[step_time_txt])  # cellpy is not ready for this
-                data.raw[date_time_txt] = unix_time_s_to_datetime(
-                    data.raw[date_time_txt], utc=True
-                )
-
-            except ValueError:
-                logger.debug("could not convert to datetime format")
-
-        if set_index:
-            hdr_data_point = self.cellpy_headers_normal.data_point_txt
-            if data.raw.index.name != hdr_data_point:
-                data.raw = data.raw.set_index(
-                    hdr_data_point, drop=False
-                )  # TODO: check if this is standard
-
-
-        hdr_date_time = self.cellpy_headers_normal.datetime_txt
-        start = data.raw[hdr_date_time].iat[0]
-        # TODO: convert to datetime:
-        data.start_datetime = start
-
-        return data
-
-    def _run_fastnda(self, **kwargs):
+    def _run_fastnda(self, file_name, **kwargs):
         use_local_fastnda = _settings.neware_use_local_fastnda()
         if use_local_fastnda:
             from cellpy.libs import local_fastnda as fnda
@@ -472,10 +397,7 @@ class DataLoader(BaseLoader):
             except ImportError:
                 raise ImportError("fastnda is not installed. Please install it using `pip install fastnda`.")
 
-        file_name = self.temp_file_path
-        file_name = pathlib.Path(file_name)
-
-        raw_data = fnda.read(file_name, **kwargs)
+        raw_data = fnda.read(pathlib.Path(file_name), **kwargs)
         raw_data = raw_data.to_pandas()
         raw_data = split_to_charge_discharge(
             raw_data,
@@ -506,3 +428,6 @@ def _process_fastnda_data(raw_data):
         "(not needed yet, still in sync?)"
     )
     return raw_data
+
+
+LOADER = NewareNdaLoader
