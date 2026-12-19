@@ -12,220 +12,77 @@ import cellpy.config as config
 # binary files. The future will show.
 
 import logging
-import sys
-from abc import ABC
 from pathlib import Path
 
 import pandas as pd
 
 from cellpy.exceptions import LoaderError
-from cellpy.parameters.internal_settings import headers_normal
-from cellpy.readers.instruments.base import find_delimiter_and_start, AutoLoader
-from cellpy.readers.instruments.configurations import (
-    register_local_configuration_from_yaml_file,
-)
+from cellpy.readers.instruments.local_instrument import LocalInstrumentLoader
 
 logger = logging.getLogger(__name__)
 
+#: ``formatters`` keys that pick and drive the reader for non-csv formats.
+_FILE_FORMATS = ("csv", "xlsx", "xls", "parquet")
 
-class DataLoader(AutoLoader, ABC):
-    """Class for loading data from txt files."""
 
-    instrument_name = "custom"
-    raw_ext = "*"
+class CustomLoader(LocalInstrumentLoader):
+    """Loader for files described by a YAML instrument file (``instrument="custom"``).
 
-    def __init__(self, instrument_file=None, **kwargs):
-        if instrument_file is None:
-            logger.debug("No instrument_file provided - checking default for one")
-            # currently using the name custom_instrument_definitions_file for this also
-            # consider adding a separate config parameter for the default instrument file
-            # e.g. local_instrument_default_file
-            instrument_file = config.instruments.custom_instrument_definitions_file
-        if not instrument_file:
-            raise FileExistsError(
-                "Missing instrument definition file "
-                "(not given and not defined in config)"
-            )
-        if not Path(instrument_file).is_file():
-            # searching in the Instruments folder:
-            instrument_dir = Path(config.paths.instrumentdir)
-            logger.debug(f"Looking for file in {instrument_dir}")
-            instrument_file_in_instrument_dir = instrument_dir / instrument_file
-            if not instrument_file_in_instrument_dir.is_file():
-                logger.debug(f"Could not find {instrument_file_in_instrument_dir}")
-                raise FileExistsError(
-                    f"Instrument definition file not found! ({instrument_file})"
-                )
-            instrument_file = instrument_file_in_instrument_dir
+    Ported to the loader contract (Stage 6, P3, #1368). Like
+    `LocalInstrumentLoader`, plus:
 
-        logger.debug(f"Instrument definition file: {instrument_file}")
-        self.local_instrument_file = instrument_file
-        super().__init__()
+    - the instrument file is also looked up in ``config.paths.instrumentdir``;
+    - ``formatters.file_format`` picks the reader (``csv``, ``xlsx``,
+      ``xls``, ``parquet``; ``table_name`` names the sheet prefix);
+    - every column the renaming dict declares must exist in the file, else
+      `LoaderError` names the vendor header(s) (#761).
+    """
 
-    default_model = None
-    supported_models = None
+    name = "custom"
+    instrument = "custom"
 
-    def pre_init(self):
-        self.auto_register_config = False
-        self.config_params = register_local_configuration_from_yaml_file(
-            self.local_instrument_file
-        )
+    def instrument_file(self, options: dict) -> Path:
+        instrument_file = super().instrument_file(options)
+        if instrument_file.is_file():
+            return instrument_file
+        candidate = Path(config.paths.instrumentdir) / instrument_file
+        if candidate.is_file():
+            return candidate
+        raise LoaderError(f"{self.name}: instrument definition file not found ({instrument_file})")
 
-    def validate(self, data):
-        """Require every declared renaming column to exist after rename.
-
-        ``DataFrame.rename`` silently drops source names that are absent from
-        the file. Surface that as a load-time ``LoaderError`` naming the
-        vendor header(s) (#761).
-        """
-        missing_vendor = []
-        renaming = self.config_params.normal_headers_renaming_dict
-        for key, vendor_header in renaming.items():
-            try:
-                cellpy_header = headers_normal[key]
-            except KeyError:
-                continue
-            if cellpy_header not in data.raw.columns:
-                missing_vendor.append(vendor_header)
-        if missing_vendor:
-            raise LoaderError(
-                f"Missing declared column(s) in raw file: {missing_vendor}"
-            )
-        return data
-
-    # TODO: rewrite this:
-    def parse_loader_parameters(self, **kwargs):
-        auto_format = kwargs.get("auto_format", False)
-        if auto_format:
-            self._auto_formatter()
-
-    def _config_sub_parser(self, key_label, default_value=None, **kwargs):
-        return kwargs.pop(
-            key_label, self.config_params.formatters.get(key_label, default_value)
-        )
-
-    # TODO: rewrite this:
-    def parse_formatter_parameters(self, **kwargs):
-        self.file_format = self._config_sub_parser(
-            "file_format", default_value="csv", **kwargs
-        )
-        # print("FORMATTERS".center(80, "="))
-        # print(self.config_params.formatters)
-
-        # rewrite this on a later stage to use functions and dict lookup instead of if - else
-        if self.file_format == "csv":
-            self.sep = self._config_sub_parser("sep", default_value=None, **kwargs)
-            self.skiprows = self._config_sub_parser(
-                "skiprows", default_value=0, **kwargs
-            )
-            self.header = self._config_sub_parser("header", default_value=0, **kwargs)
-            self.encoding = self._config_sub_parser(
-                "encoding", default_value="utf-8", **kwargs
-            )
-            self.decimal = self._config_sub_parser(
-                "decimal", default_value=".", **kwargs
-            )
-            self.thousands = self._config_sub_parser(
-                "thousands", default_value=None, **kwargs
-            )
-
-        elif self.file_format == "xlsx":
-            self.table_name = self._config_sub_parser(
-                "table_name", default_value="sheet 1", **kwargs
-            )
-
-        elif self.file_format == "xls":
-            self.table_name = self._config_sub_parser(
-                "table_name", default_value="sheet 1", **kwargs
-            )
-
-        elif self.file_format == "parquet":
-            self.engine = self._config_sub_parser(
-                "engine", default_value="auto", **kwargs
-            )
-
-        elif self.file_format == "json":
-            print("json not implemented yet")
-            sys.exit()
-
+    def _read(self, source, options: dict, skiprows=None):
+        params = self.configuration(options.get("instrument_config"))
+        file_format = options.get("file_format") or (params.formatters or {}).get("file_format", "csv")
+        if file_format not in _FILE_FORMATS:
+            raise LoaderError(f"{self.name}: file_format {file_format!r} is not supported (use one of {_FILE_FORMATS})")
+        if file_format == "csv":
+            frame, params, fmt = super()._read(source, options, skiprows=skiprows)
         else:
-            print(f"{self.file_format} not implemented yet")
-            sys.exit()
+            self._apply_overrides(params, options)
+            fmt = {}
+            frame = self._read_other(Path(source), file_format, params, options)
+        self._check_declared_columns(frame, params)
+        return frame, params, fmt
 
-    # TODO: consider rewriting this:
-    def _auto_formatter(self):
-        separator, first_index, encoding = find_delimiter_and_start(
-            self.name,
-            separators=None,
-            checking_length_header=100,
-            checking_length_whole=200,
-        )
-        self.encoding = "UTF-8"  # consider adding a find_encoding function
-        self.sep = separator
-        self.skiprows = first_index - 1  # consider adding a find_rows_to_skip function
-        self.header = 0  # consider adding a find_header function
+    def _read_other(self, path: Path, file_format: str, params, options: dict) -> pd.DataFrame:
+        formatters = params.formatters or {}
+        if file_format == "parquet":
+            engine = options.get("engine") or formatters.get("engine", "auto")
+            return pd.read_parquet(path, engine=engine)
+        engine = "openpyxl" if file_format == "xlsx" else "xlrd"
+        sheet_name = options.get("table_name") or formatters.get("table_name", "sheet 1")
+        sheets = pd.read_excel(path, engine=engine, sheet_name=None)
+        matching = [name for name in sheets if name.startswith(sheet_name)]
+        if not matching:
+            raise LoaderError(f"{self.name}: could not find the sheet {sheet_name} in {path}")
+        return sheets[matching[0]]
 
-        logger.critical(
-            f"auto-formatting:\n  {self.sep=}\n  {self.skiprows=}\n  {self.header=}\n  {self.encoding=}\n"
-        )
+    def _check_declared_columns(self, frame: pd.DataFrame, params) -> None:
+        """Every declared vendor column must be in the file (#761)."""
+        renaming = params.normal_headers_renaming_dict or {}
+        missing = [vendor for vendor in renaming.values() if vendor not in frame.columns]
+        if missing:
+            raise LoaderError(f"Missing declared column(s) in raw file: {missing}")
 
-    def query_file(self, name):
-        """Query the file and return a pandas dataframe."""
 
-        # rewrite this on a later stage to use functions and dict lookup instead of if - else
-        if self.file_format == "csv":
-            logger.debug(f"parsing with pandas.read_csv: {name}")
-            logger.critical(
-                f"{self.sep=}, {self.skiprows=}, {self.header=}, {self.encoding=}, {self.decimal=}"
-            )
-            data_df = pd.read_csv(
-                name,
-                sep=self.sep,
-                skiprows=self.skiprows,
-                header=self.header,
-                encoding=self.encoding,
-                decimal=self.decimal,
-                thousands=self.thousands,
-            )
-        elif self.file_format == "xls":
-            logger.debug(
-                f"parsing with pandas.read_excel using xlrd (old format): {name}"
-            )
-            sheet_name = self.table_name
-
-            raw_frame = pd.read_excel(name, engine="xlrd", sheet_name=None)
-            matching = [s for s in raw_frame.keys() if s.startswith(sheet_name)]
-            if matching:
-                return raw_frame[matching[0]]
-            raise IOError(f"Could not find the sheet {sheet_name} in {name}")
-
-        elif self.file_format == "xlsx":
-            logger.debug(f"parsing with pandas.read_excel: {name}")
-            sheet_name = self.table_name
-            raw_frame = pd.read_excel(
-                name, engine="openpyxl", sheet_name=None
-            )  # TODO: replace this with pd.ExcelReader
-            matching = [s for s in raw_frame.keys() if s.startswith(sheet_name)]
-            if matching:
-                logger.debug(f"read sheet: {sheet_name}")
-                return raw_frame[matching[0]]
-            raise IOError(f"Could not find the sheet {sheet_name} in {name}")
-
-        elif self.file_format == "parquet":
-            logger.debug(f"parsing with pandas.read_parquet: {name}")
-            logger.critical(f"{self.engine=}")
-            data_df = pd.read_parquet(
-                path=name,
-                engine=self.engine,
-            )
-
-        elif self.file_format == "json":
-            raise IOError(
-                f"Could not read {name}, {self.file_format} not supported yet"
-            )
-        else:
-            raise IOError(
-                f"Could not read {name}, {self.file_format} not supported yet"
-            )
-
-        return data_df
+LOADER = CustomLoader

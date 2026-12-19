@@ -52,17 +52,9 @@ class LegacyLoaderSpec:
     supported_suffixes: tuple[str, ...]
 
 
-#: Built-in loaders that still use the legacy shell. One row per module.
-#: A row is deleted when its loader is ported to a plain Protocol class.
-BUILTIN_LOADERS: dict[str, LegacyLoaderSpec] = {
-    spec.module: spec
-    for spec in (
-        LegacyLoaderSpec("custom", "custom", ()),
-        LegacyLoaderSpec("ext_nda_reader", "neware", (".nda", ".ndax")),
-        LegacyLoaderSpec("local_instrument", "local", ()),
-        LegacyLoaderSpec("neware_nda", "neware", (".nda", ".ndax")),
-    )
-}
+#: Built-in loaders that still use the legacy shell, one row per module.
+#: Empty since every built-in loader was ported (Stage 6 P3, #1368).
+BUILTIN_LOADERS: dict[str, LegacyLoaderSpec] = {}
 
 
 def _init_kwargs(instrument_config: object | None) -> dict[str, Any]:
