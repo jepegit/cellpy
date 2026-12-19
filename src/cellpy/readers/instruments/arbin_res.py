@@ -57,7 +57,7 @@ from cellpy.readers.data_structures import (
     xldate_as_datetime,
 )
 from cellpy.readers.instruments import _settings
-from cellpy.readers.instruments.base import MINIMUM_SELECTION, BaseLoader
+from cellpy.readers.instruments.base import MINIMUM_SELECTION
 
 logger = logging.getLogger(__name__)
 
@@ -214,8 +214,14 @@ NORMAL_HEADERS_RENAMING_DICT = {
 }
 
 
-class DataLoader(BaseLoader):
-    """Class for loading arbin-data from res-files.
+class ResReader:
+    """Reads Arbin .res files (the Access database); internal to `ArbinResLoader`.
+
+    This was the cellpy 1 ``DataLoader``. Since the Stage 6 P2 port (#1367)
+    it no longer subclasses ``BaseLoader``: it only reads the file
+    (`parse`, `declarations`, `load_since`); `ArbinResLoader` turns that into
+    a `LoaderResult`. The legacy ``loader()`` / ``_merge`` methods are kept
+    for reference and direct use but are not on the framework path.
 
     Parameters from configuration (`config.instruments.Arbin`)::
 
@@ -232,7 +238,13 @@ class DataLoader(BaseLoader):
     instrument_name = "arbin_res"
     raw_ext = "res"
 
+    is_db = False
+
     def __init__(self, *args, **kwargs):
+        self._name = None
+        self._temp_file_path = None
+        self._fid = None
+        self.refuse_copying = False
         # could use __init__(self, cellpydata_object) and
         # set self.logger = cellpydata_object.logger etc.
         # then remember to include that as prm in "out of class" functions
@@ -253,6 +265,65 @@ class DataLoader(BaseLoader):
         self.arbin_headers_aux_global = self.get_headers_aux_global()
         self.arbin_headers_aux = self.get_headers_aux()
         self.current_chunk = 0  # use this to set chunks to load
+
+    # -- what BaseLoader used to provide ------------------------------------
+    @property
+    def name(self):
+        """The file being read (an ``OtherPath``)."""
+        return self._name
+
+    @name.setter
+    def name(self, value):
+        from cellpy.internals.connections import OtherPath
+
+        self._name = value if isinstance(value, OtherPath) else OtherPath(value)
+
+    @property
+    def temp_file_path(self):
+        """Where the file is read from (the file itself when it is local)."""
+        return self._temp_file_path
+
+    @temp_file_path.setter
+    def temp_file_path(self, value):
+        self._temp_file_path = value
+
+    def copy_to_temporary(self):
+        """Copy the file to a temporary file, always (also a local one).
+
+        The read deletes its input file when it is done (``_load_from_tmp_files``
+        and ``_clean_up_loadres``), so it must never be the user's file.
+        """
+        if self.name is None:
+            raise ValueError("no file name given to the reader")
+        if getattr(self.name, "is_external", False):
+            self._temp_file_path = pathlib.Path(self.name.copy())
+        else:
+            source = pathlib.Path(self.name)
+            self._temp_dir = pathlib.Path(tempfile.mkdtemp(prefix="cellpy_res_"))
+            target = self._temp_dir / source.name
+            shutil.copy2(source, target)
+            self._temp_file_path = target
+
+    def _remove_temp_dir(self):
+        temp_dir = getattr(self, "_temp_dir", None)
+        if temp_dir is not None:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+            self._temp_dir = None
+
+    def generate_fid(self, value=None):
+        self._fid = FileID(self.name if value is None else value)
+
+    @property
+    def fid(self):
+        if self._fid is None:
+            self.generate_fid()
+        return self._fid
+
+    @staticmethod
+    def identify_last_data_point(data):
+        from cellpy.readers import data_structures as core
+
+        return core.identify_last_data_point(data)
 
     @staticmethod
     def get_raw_units():
@@ -877,15 +948,18 @@ class DataLoader(BaseLoader):
         self.copy_to_temporary()
 
         use_mdbtools = _use_subprocess() or _is_posix
-        if use_mdbtools:
-            data = self._loader_posix(
-                self.name,
-                self.temp_file_path,
-                self.temp_file_path.parent,
-                **kwargs,
-            )
-        else:
-            data = self._loader_win(self.name, self.temp_file_path, **kwargs)
+        try:
+            if use_mdbtools:
+                data = self._loader_posix(
+                    self.name,
+                    self.temp_file_path,
+                    self.temp_file_path.parent,
+                    **kwargs,
+                )
+            else:
+                data = self._loader_win(self.name, self.temp_file_path, **kwargs)
+        finally:
+            self._remove_temp_dir()
 
         # Keep the Data shell so loader() can finish post_process/merge without
         # opening the Access file a second time (#560 Phase C).
@@ -1472,3 +1546,91 @@ class DataLoader(BaseLoader):
             normal_df = pd.DataFrame(columns=default_headers)
         return length_of_test, normal_df
 
+
+
+class ArbinResLoader:
+    """Loader for Arbin .res files (Stage 6 P2, #1367).
+
+    Reading needs mdbtools on posix and ODBC on Windows (see
+    `require_mdb_export`). A file with several tests gives one frame with
+    all of them, as the harmonized path did before the port.
+    """
+
+    name = "arbin_res"
+    instrument = "arbin"
+    supported_suffixes = (".res",)
+    #: Framework-facing extras (not part of the contract).
+    raw_units = ResReader.get_raw_units()
+    raw_limits = ResReader.get_raw_limits()
+
+    def __init__(self, *, keep_passthrough: bool = False) -> None:
+        """
+        Args:
+            keep_passthrough: keep columns ``harmonize`` passes through
+                without a native name (``date_time``, ...). ``False`` gives
+                native columns only; ``from_raw`` passes ``True``.
+        """
+        self.keep_passthrough = keep_passthrough
+        self._reader = None
+
+    def can_load(self, source) -> bool:
+        return pathlib.Path(source).suffix.lower() in self.supported_suffixes
+
+    def parse(self, source, **kwargs):
+        """Vendor stage: the normal table (plus wide aux columns) with Arbin names (polars)."""
+        self._reader = ResReader()
+        return self._reader.parse(source, **kwargs)
+
+    def declarations(self):
+        """Declarations for the most recently parsed file (aux columns depend on it)."""
+        if self._reader is None:
+            raise LoaderError("arbin_res.declarations() was called before parse().")
+        return self._reader.declarations()
+
+    def load(self, source, *, instrument_config=None, **kwargs):
+        """One `LoaderResult` for ``source``.
+
+        ``kwargs`` go to the reader (``data_points``, ``dataset_number``,
+        ``bad_steps``).
+        """
+        from cellpy.readers.instruments.porting import harmonized_result
+        from cellpy.readers.test_meta import draft_test_meta
+
+        reader = ResReader()
+        try:
+            vendor = reader.parse(source, **kwargs)
+            declarations = reader.declarations()
+        except (LoaderError, NoDataFound):
+            raise
+        except Exception as exc:  # noqa: BLE001 - the contract wraps vendor failures
+            raise LoaderError(f"{self.name}: could not read {source}: {exc}") from exc
+        shell = reader._parsed_data
+        reader._parsed_data = None
+        test_meta = draft_test_meta(shell)
+        # Keep Arbin's own test id and the file's comment, as the legacy
+        # loader stored them.
+        test_id = getattr(shell.meta_test_dependent, "test_ID", None)
+        try:
+            test_meta.test_id = 0 if test_id is None else int(test_id)
+        except (TypeError, ValueError):
+            test_meta.test_id = 0
+        comment = getattr(shell.meta_common, "comment", None)
+        if isinstance(comment, str) and comment.strip():
+            test_meta.comment = comment
+        return (
+            harmonized_result(
+                self.name,
+                source,
+                vendor,
+                declarations,
+                test_meta=test_meta,
+                keep_passthrough=self.keep_passthrough,
+            ),
+        )
+
+    def load_since(self, source, marker=None):
+        """Rows with ``Data_Point`` above the marker (`SupportsIncrementalLoad`, #780)."""
+        return ResReader().load_since(source, marker)
+
+
+LOADER = ArbinResLoader

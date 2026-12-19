@@ -164,8 +164,8 @@ def test_maccor_load_since_matches_full_read_and_row_marker():
 @needs_res
 @pytest.mark.essential
 def test_arbin_res_load_since_seeks_on_datapoint_and_rewinds_to_cycle_start():
-    full = _full(arbin_res.DataLoader(), RES)
-    chunk = arbin_res.DataLoader().load_since(RES, None)
+    full = _full(arbin_res.LOADER(), RES)
+    chunk = arbin_res.LOADER().load_since(RES, None)
     assert chunk.new_raw.equals(full)
     last_start_row = last_cycle_start(full, "cycle_num")
     last_start_dp = int(full["datapoint_num"][last_start_row])
@@ -173,11 +173,11 @@ def test_arbin_res_load_since_seeks_on_datapoint_and_rewinds_to_cycle_start():
     assert chunk.marker.row_count is None
 
     mid = int(full["datapoint_num"].max()) // 2
-    since = arbin_res.DataLoader().load_since(RES, LoadMarker(last_source_datapoint_num=mid))
+    since = arbin_res.LOADER().load_since(RES, LoadMarker(last_source_datapoint_num=mid))
     assert int(since.new_raw["datapoint_num"].min()) == mid + 1
     assert since.new_raw.equals(full.filter(pl.col("datapoint_num") > mid))
 
-    tail = arbin_res.DataLoader().load_since(RES, chunk.marker)
+    tail = arbin_res.LOADER().load_since(RES, chunk.marker)
     assert int(tail.new_raw["datapoint_num"].min()) == last_start_dp
     assert tail.new_raw["cycle_num"].n_unique() == 1
 

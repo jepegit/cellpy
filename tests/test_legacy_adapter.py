@@ -97,8 +97,8 @@ def test_unknown_module_raises_key_error():
 
 @pytest.mark.essential
 def test_can_load_is_a_suffix_check():
-    face = builtin_loader("arbin_res")()
-    assert face.can_load(Path("x.RES"))
+    face = builtin_loader("biologics_mpr")()
+    assert face.can_load(Path("x.MPR"))
     assert not face.can_load(Path("x.csv"))
     assert not builtin_loader("pec_csv")().can_load(Path("x.res"))
 
