@@ -126,20 +126,24 @@ def test_append_raw_skips_recorded_files(loader_reads):
 
 
 def test_append_raw_onto_single_file_cell(full_cell):
-    """A single-file (harmonized) base keeps its raw columns; steps/summary match."""
+    """One raw dialect (#1371): a single-file base appended to equals the full build."""
     cell = cellpy.get(PEC_FILES[0], **KWARGS)
-    extra = set(cell.data.raw.columns) - set(full_cell.data.raw.columns)
 
     assert cell.append_raw(PEC_FILES[1:]) == ["Test25205.csv", "Test25209.csv"]
 
-    _assert_frames_identical(cell, full_cell, frames=("steps", "summary"))
-    shared = list(full_cell.data.raw.columns)
-    pd.testing.assert_frame_equal(
-        cell.data.raw[shared].reset_index(drop=True),
-        full_cell.data.raw.reset_index(drop=True),
-        check_dtype=False,
-    )
-    assert not cell.data.raw[sorted(extra)].isna().all().any()
+    _assert_frames_identical(cell, full_cell)
+
+
+def test_single_and_multi_file_raw_have_the_same_dialect(full_cell):
+    """One file and several files give the same raw columns and dtypes (#1371)."""
+    single = cellpy.get(PEC_FILES[0], **KWARGS)
+
+    assert list(single.data.raw.columns) == list(full_cell.data.raw.columns)
+    # The only allowed difference is pd.concat widening an integer column to
+    # float where another file holds non-integer values.
+    for column in single.data.raw.columns:
+        one, many = single.data.raw[column].dtype, full_cell.data.raw[column].dtype
+        assert one == many or (one.kind in "iu" and many.kind == "f"), (column, one, many)
 
 
 def test_append_raw_rejects_changed_recorded_file(tmp_path):
