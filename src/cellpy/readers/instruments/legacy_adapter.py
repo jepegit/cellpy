@@ -61,8 +61,6 @@ class LegacyLoaderSpec:
 BUILTIN_LOADERS: dict[str, LegacyLoaderSpec] = {
     spec.module: spec
     for spec in (
-        LegacyLoaderSpec("ext_nda_reader", "neware", (".nda", ".ndax")),
-        LegacyLoaderSpec("neware_nda", "neware", (".nda", ".ndax")),
         LegacyLoaderSpec("pec_csv", "pec", (".csv",)),
     )
 }
