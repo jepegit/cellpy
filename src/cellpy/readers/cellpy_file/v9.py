@@ -19,6 +19,7 @@ import zipfile
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, Callable, Mapping, Optional, Union
 
+from cellpy import legacy
 from cellpy.exceptions import CorruptCellpyFile, WrongFileVersion
 from cellpy.readers import data_structures as ds
 from cellpy.readers import externals
@@ -362,7 +363,7 @@ def load(filename: PathLike, *, selector=None, load_raw: bool = True) -> LoadRes
 
     meta_archive.apply_meta_document(data, meta_doc)
     # Keep real campaign test_id columns; strip only injected ones.
-    cellpy_file_translate.to_legacy(data, injected_test_id=False)
+    legacy.to_legacy(data, injected_test_id=False)
     had = meta_doc.get("frames_had_test_id") or {
         "raw": True,
         "steps": False,
@@ -643,7 +644,7 @@ def read_frames(
         # use ``load(..., load_raw=False)`` instead.
 
         meta_archive.apply_meta_document(data, meta_doc)
-        cellpy_file_translate.to_legacy(data, injected_test_id=False)
+        legacy.to_legacy(data, injected_test_id=False)
         had = meta_doc.get("frames_had_test_id") or {
             "raw": True,
             "steps": False,

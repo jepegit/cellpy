@@ -43,6 +43,23 @@ def test_flag_false_selects_legacy_bridge():
     assert isinstance(c.core, OldCellpyCellCore)
 
 
+@pytest.mark.essential
+def test_legacy_runtime_warns_once_and_is_registered(monkeypatch):
+    """CellpyCell(native_schema=False) is deprecated (X1, #1371)."""
+    import warnings
+
+    from cellpy import _deprecation, legacy
+
+    monkeypatch.setattr(_deprecation, "_WARNED_SITES", set())
+    with pytest.warns(DeprecationWarning, match=r"native_schema=False"):
+        cellreader.CellpyCell(native_schema=False)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        cellreader.CellpyCell(native_schema=False)  # once per process
+        cellreader.CellpyCell()  # the native default never warns
+    assert legacy.DEPRECATED_NAME in _deprecation.get_registry()
+
+
 def test_flag_selects_native_core():
     c = cellreader.CellpyCell(native_schema=True)
     assert c.native_schema is True
