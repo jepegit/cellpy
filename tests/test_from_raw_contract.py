@@ -67,8 +67,10 @@ def test_continuation_file_is_offset_on_native_names():
 
 
 @pytest.mark.essential
-def test_legacy_path_is_still_reachable(monkeypatch):
-    """``use_harmonized_raw = False`` keeps the old loader() + to_native path."""
+def test_off_switch_does_not_reach_a_ported_loader(monkeypatch):
+    """``use_harmonized_raw = False`` keeps the old loader() + to_native path
+    only for a loader still on the cellpy 1 shell; every built-in loader is
+    ported (#1368), so pec_csv still reads through the contract."""
     from cellpy import config
     from cellpy.readers.cellreader import CellpyCell
 
@@ -83,4 +85,4 @@ def test_legacy_path_is_still_reachable(monkeypatch):
     monkeypatch.setattr(CellpyCell, "_from_raw_native", spy)
     raw = _raw([CASES["pec_csv"]], "pec_csv")
     assert len(raw)
-    assert not calls
+    assert calls

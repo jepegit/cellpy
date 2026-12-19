@@ -16,13 +16,9 @@ the contract requires.
 
 When a loader is ported (P2 / P3) its module gets a plain class with
 ``can_load`` / ``load``, and its row in `BUILTIN_LOADERS` is removed.
-
-Example::
-
-    from cellpy.readers.instruments.legacy_adapter import builtin_loader
-
-    PecLoader = builtin_loader("pec_csv")
-    (result,) = PecLoader().load(Path("testdata/data/pec.csv"))
+Since P3 (#1368) every built-in loader is ported, so `BUILTIN_LOADERS` is
+empty. `read_legacy` still reads with a loader module registered by the user
+that defines only the legacy ``DataLoader``; the faces go in P4b.
 """
 
 from __future__ import annotations
@@ -65,7 +61,6 @@ BUILTIN_LOADERS: dict[str, LegacyLoaderSpec] = {
         LegacyLoaderSpec("ext_nda_reader", "neware", (".nda", ".ndax")),
         LegacyLoaderSpec("local_instrument", "local", ()),
         LegacyLoaderSpec("neware_nda", "neware", (".nda", ".ndax")),
-        LegacyLoaderSpec("pec_csv", "pec", (".csv",)),
     )
 }
 

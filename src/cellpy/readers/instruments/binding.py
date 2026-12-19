@@ -230,6 +230,12 @@ class ContractLoaderBinding:
             )
             for result in results
         ]
+        # Bridge until P4b: a loader can put what the contract does not
+        # carry (vendor custom info, ...) on its shells.
+        finisher = getattr(self.loader, "finish_legacy_data", None)
+        if finisher is not None:
+            for index, data in enumerate(shells):
+                finisher(data, index)
         return results, shells
 
     def loader_executor(self, source: Any, *args: Any, **kwargs: Any) -> Any:

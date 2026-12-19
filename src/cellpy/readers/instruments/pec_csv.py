@@ -1,4 +1,12 @@
-"""PEC csv-type data files."""
+"""PEC csv-type data files.
+
+Ported to the loader contract in Stage 6 (P3, #1368): `PecCsvReader` reads
+one export into a canonical, unit-normalised frame and `PecCsvLoader` (the
+module's ``LOADER``) is the `InstrumentLoader` over it. They are separate
+classes because the reader keeps the file it reads in ``name`` (the chunk
+readers and their messages use it), while the contract's ``name`` is the
+loader name.
+"""
 
 import csv
 import dataclasses
@@ -12,14 +20,7 @@ import pandas as pd
 from dateutil.parser import parse
 from pandas.tseries.api import guess_datetime_format
 
-from cellpy.parameters.internal_settings import (
-    base_columns_float,
-    base_columns_int,
-    get_headers_normal,
-)
 from cellpy.exceptions import LoaderError
-from cellpy.readers.data_structures import Data
-from cellpy.readers.instruments.base import BaseLoader
 from cellpy.readers.instruments.hooks import cycle_number_not_zero
 
 logger = logging.getLogger(__name__)
@@ -31,11 +32,9 @@ _NAT_STRINGS = frozenset({"NaT", "nat", "NAT", "nan", "NaN", "NAN"})
 def inspect_pec_csv_metadata(file_name):
     """Inspect PEC CSV preamble metadata without loading the full dataset."""
 
-    loader = DataLoader()
-    loader.name = pathlib.Path(file_name)
-    loader.copy_to_temporary()
-    loader.number_of_header_lines = loader._find_header_length()
-    metadata = loader._parse_metadata()
+    reader = PecCsvReader()
+    reader.open(file_name)
+    metadata = reader._parse_metadata()
     metadata["file_name"] = pathlib.Path(file_name)
     metadata["test_number"] = _extract_test_number_from_pec_path(file_name)
     return metadata
@@ -155,7 +154,7 @@ class ChunkedRead:
         self.cell_id = None
         #: datetime column → format pinned from the first chunk with a value
         self.formats = {}
-        #: the file's record on the loaded cell (set by ``DataLoader.loader``)
+        #: the file's record on the loaded cell (set by ``PecCsvLoader.finish_legacy_data``)
         self.fid = None
         self.pec_metadata = None
         #: why ``parse`` failed (the load swallows parse errors)
@@ -311,11 +310,12 @@ def _compatible(dtype, other):
     return dtype.base_type() == other.base_type() or (dtype.is_numeric() and other.is_numeric())
 
 
-class DataLoader(BaseLoader):
-    """Class for loading exported data from PEC."""
+class PecCsvReader:
+    """Reads one PEC csv export into a canonical, unit-normalised frame.
 
-    instrument_name = "pec_csv"
-    raw_ext = "csv"
+    The file is read where it lies (``temp_file_path`` is the file itself; the
+    name stays for the chunk readers). ``name`` is the file being read.
+    """
 
     _HEADER_ALIASES = {
         "test": {"test"},
@@ -399,21 +399,23 @@ class DataLoader(BaseLoader):
         "discharge_capacity_txt",
     ]
 
-    def __init__(self, *args, **kwargs):
-        self.headers_normal = get_headers_normal()
-        self.cellpy_headers = self.headers_normal
-        self.current_chunk = 0
+    def __init__(self, passthrough_columns=None):
+        self.name = None
+        self.temp_file_path = None
         self.pec_settings = {}
         self.pec_file_delimiter = ","
         self.number_of_header_lines = None
-        self.passthrough_columns = self._check_passthrough_columns(
-            kwargs.get("passthrough_columns")
-        )
+        self.passthrough_columns = self._check_passthrough_columns(passthrough_columns)
         self._cell_id = None
-        self._shell = None
-        self._shell_of = None
-        self._reuse_temp_of = None
         self._chunked = None
+        self._parsed = False
+        self._parsed_columns = []
+
+    def open(self, source):
+        """Point the reader at ``source`` (a local file) and find its data table."""
+        self.name = pathlib.Path(source)
+        self.temp_file_path = self.name
+        self.number_of_header_lines = self._find_header_length()
 
     @staticmethod
     def _check_passthrough_columns(value):
@@ -431,20 +433,6 @@ class DataLoader(BaseLoader):
             self.passthrough_columns = self._check_passthrough_columns(
                 kwargs["passthrough_columns"]
             )
-
-    def copy_to_temporary(self):
-        """Reuse the temporary copy ``parse()`` just made for the same file.
-
-        ``loader_executor`` copies again right after ``parse()``; for a big
-        export that is a second full copy of the file. One-shot, so a later
-        ``parse()`` of a file that grew on disk still gets a fresh copy.
-        """
-        if self._reuse_temp_of is not None and self._reuse_temp_of == str(self.name):
-            self._reuse_temp_of = None
-            logger.debug("reusing the temporary copy made by parse()")
-            return
-        self._reuse_temp_of = None
-        super().copy_to_temporary()
 
     @staticmethod
     def _normalize_header_token(token):
@@ -482,8 +470,9 @@ class DataLoader(BaseLoader):
         raw_units["resistance"] = "ohm"
         return raw_units
 
-    def get_raw_limits(self):
-        warnings.warn("raw limits have not been subject for testing yet")
+    @staticmethod
+    def get_raw_limits():
+        """Not tested against real PEC data yet."""
         raw_limits = dict()
         raw_limits["current_hard"] = 0.1
         raw_limits["current_soft"] = 1.0
@@ -501,51 +490,24 @@ class DataLoader(BaseLoader):
     #: the "vendor" side ``declarations()`` maps to native — see there.
     _CANONICAL = {semantic: semantic for semantic in _COLUMN_KEY_TO_CELLPY_HEADER}
 
-    @classmethod
-    def chunked_reader(cls, chunk_rows):
-        """A chunk reader for ``config.reader.chunk_engine`` (`SupportsChunkedRead`).
-
-        ``"polars"`` (default) gives a `SpooledRead`, ``"stream"`` a
-        `StreamRead` and ``"pandas"`` a `ChunkedRead`; all give the same chunks.
-        """
-        from cellpy import config
-
-        engine = getattr(config.reader, "chunk_engine", "polars")
-        if engine == "pandas":
-            return ChunkedRead(chunk_rows)
-        if engine == "stream":
-            from cellpy.readers.instruments.pec_csv_stream import StreamRead
-
-            return StreamRead(chunk_rows)
-        if engine != "polars":
-            raise ValueError(f"config.reader.chunk_engine must be 'polars', 'stream' or 'pandas', got {engine!r}")
-        from cellpy.readers.instruments.pec_csv_spool import SpooledRead
-
-        return SpooledRead(chunk_rows)
-
     def parse(self, source, **kwargs):
         """Vendor stage: read PEC csv into a canonical, unit-normalised frame.
 
-        The two-stage counterpart to `loader`. Unlike the
-        configuration-driven loaders, PEC identifies columns by *alias set* and
+        Unlike the configuration-driven loaders, PEC identifies columns by *alias set* and
         carries a **different unit per column** in the header
         (``Voltage (V)`` vs ``(mV)``). ``harmonize()`` has no per-column unit
         scaling, so that scaling happens here: every matched column is renamed
         to its canonical name and converted to the canonical unit, leaving a
         frame ``harmonize()`` can treat like any other (decision, plan §2.6a).
 
-        The file is read once per load: ``parse()`` also keeps the few rows
-        ``loader()`` needs to build its ``Data`` shell when ``from_raw`` has
-        already taken the harmonized raw from here (see `loader`).
-
         Args:
-            source: the PEC csv export.
+            source: the PEC csv export (a local file, read in place).
             passthrough_columns: ``None`` (default) keeps every column of the
                 export. A list keeps only the core columns plus the listed
                 ones (original header or sanitised name); ``[]`` keeps only
                 the core columns. The other columns are never parsed, which
                 is most of the memory for wide commercial exports.
-            chunked: a reader from `chunked_reader`; only its first chunk of
+            chunked: a reader from `PecCsvLoader.chunked_reader`; only its first chunk of
                 rows is parsed here, and it yields the rest.
 
         Returns:
@@ -556,14 +518,7 @@ class DataLoader(BaseLoader):
         self._set_passthrough_columns(kwargs)
         chunked = kwargs.get("chunked")
         self._chunked = chunked
-        self.name = source
-        self._reuse_temp_of = None
-        # A reader that parses the file once (the polars spool) reads a local
-        # file in place: copying a multi-GiB export first costs as much as the parse.
-        self._copy_also_local = not getattr(chunked, "reads_once", False)
-        self.copy_to_temporary()
-        self._reuse_temp_of = str(self.name)
-        self.number_of_header_lines = self._find_header_length()
+        self.open(source)
 
         if chunked is None:
             vendor = self._vendor_frame(self._read_csv())
@@ -596,7 +551,6 @@ class DataLoader(BaseLoader):
             cell_id = chunked.cell_id
         if first:
             self._cell_id = cell_id
-            self._keep_shell(df)
             self._parsed_columns = list(df.columns)
 
         # Column by column, so each pandas column is freed once it is copied
@@ -722,32 +676,6 @@ class DataLoader(BaseLoader):
         ]
         return np.flatnonzero(df[must_have].notna().all(axis=1).to_numpy())
 
-    def _keep_shell(self, df):
-        """Keep the rows `loader` needs when it does not re-read the file.
-
-        The last row whose must-have columns are all set (so ``validate()``
-        keeps it) plus the very last row (so the last data point and the file
-        length match a full read), under legacy names.
-        """
-        valid = self._valid_rows(df)
-        rows = sorted({len(df) - 1, *valid[-1:]}) if len(df) else []
-        self._shell = (df.iloc[rows].rename(columns=self._shell_renaming()), len(df))
-        self._shell_of = str(self.name)
-
-    def _shell_renaming(self):
-        """Canonical → legacy names of the shell rows."""
-        hn = self.headers_normal
-        renaming = {
-            canonical: hn[attr]
-            for canonical, attr in self._COLUMN_KEY_TO_CELLPY_HEADER.items()
-        }
-        renaming.update(
-            data_point=hn.data_point_txt,
-            sub_step_index=hn.sub_step_index_txt,
-            sub_step_time=hn.sub_step_time_txt,
-        )
-        return renaming
-
     def declarations(self):
         """The declarations for the file most recently parsed.
 
@@ -758,14 +686,14 @@ class DataLoader(BaseLoader):
         of provenance (``test`` is dropped, not mapped onto the framework's
         ``test_id``) and the same energy handling for free. The **passthrough**
         set is per file: whatever non-canonical columns the export carried are
-        preserved under their sanitised names, matching what ``loader()`` keeps.
+        preserved under their sanitised names.
         """
         from cellpycore.units import CellpyUnits
 
         from cellpy.readers.instruments.config_declarations import derive_column_maps
         from cellpy.readers.instruments.declarations import LoaderDeclarations
 
-        if not getattr(self, "_parsed", False):
+        if not self._parsed:
             raise LoaderError(
                 "pec_csv.declarations() was called before parse(); the "
                 "passthrough columns are discovered while parsing."
@@ -789,7 +717,7 @@ class DataLoader(BaseLoader):
 
         # Non-canonical columns the file carried: keep them, as loader() does.
         known = set(column_map) | set(passthrough)
-        for column in getattr(self, "_parsed_columns", []):
+        for column in self._parsed_columns:
             if column not in known:
                 passthrough[column] = column
 
@@ -868,7 +796,7 @@ class DataLoader(BaseLoader):
         if not (pd.api.types.is_string_dtype(series) or series.dtype == object):
             return pd.to_datetime(series, errors="coerce")
         if series.name not in formats:
-            value = DataLoader._first_date_value(series)
+            value = PecCsvReader._first_date_value(series)
             if value is None:
                 return pd.to_datetime(series, errors="coerce")
             guess = guess_datetime_format(value) if type(value) is str else None
@@ -892,120 +820,6 @@ class DataLoader(BaseLoader):
         if "sub_step_time" not in df.columns:
             df["sub_step_time"] = 0.0
 
-    def loader(self, file_name, bad_steps=None, **kwargs):
-        """Build the ``Data`` for one PEC csv export.
-
-        When ``from_raw`` already took the harmonized raw from `parse` for this
-        file, the legacy raw built here is thrown away, so the file is not read
-        again: ``data.raw`` holds only the rows `parse` kept for the shell.
-        """
-        if bad_steps is not None:
-            warnings.warn("bad_steps is not implemented yet for this instrument")
-        self._set_passthrough_columns(kwargs)
-
-        self.number_of_header_lines = self._find_header_length()
-        chunked = kwargs.get("chunked")
-        prefetched = getattr(self, "_harmonized_prefetch_ok", False)
-        if prefetched and self._shell_of == str(self.name):
-            raw, n_rows = self._shell
-        elif chunked is not None:
-            if chunked.error is not None:
-                raise chunked.error
-            raise LoaderError(
-                f"{self.name}: a chunked pec_csv read takes the raw from parse(), "
-                "which did not run for this file (is config.reader.use_harmonized_raw off?)"
-            )
-        else:
-            raw = self._load_pec_data()
-            n_rows = len(raw)
-        self._shell = self._shell_of = None
-        metadata = self._parse_metadata()
-        cell_id = self._cell_id
-
-        data = Data()
-        self.generate_fid()
-        data.raw_data_files.append(self.fid)
-        data.loaded_from = self.name
-        data.channel_index = None
-        data.creator = None
-        data.schedule_file_name = None
-        data.test_ID = metadata.get("test_id")
-        data.test_name = metadata.get("test_regime_name")
-        data.start_datetime = metadata.get("start_time")
-        data.custom_info = {
-            "pec_metadata": {
-                "test_id": metadata.get("test_id"),
-                "test_regime_name": metadata.get("test_regime_name"),
-                "start_time": metadata.get("start_time"),
-                "end_time": metadata.get("end_time"),
-                "lot_id": metadata.get("lot_id"),
-                "cell_id": cell_id,
-            }
-        }
-        data.raw = raw
-        data.raw_data_files_length.append(n_rows)
-        data.summary = pd.DataFrame()
-        if chunked is not None:
-            chunked.fid = self.fid
-            chunked.pec_metadata = data.custom_info["pec_metadata"]
-
-        data = self.identify_last_data_point(data)
-        return self.validate(data)
-
-    def validate(self, data):
-        missing_must_have_columns = []
-
-        for col in base_columns_float:
-            if col in data.raw.columns:
-                data.raw[col] = pd.to_numeric(data.raw[col], errors="coerce")
-            elif col in [self.headers_normal[k] for k in self._MUST_HAVE_RAW_COLUMNS]:
-                missing_must_have_columns.append(col)
-
-        for col in base_columns_int:
-            if col in data.raw.columns:
-                # fillna before int cast — numpy int64 has no NaN representation
-                data.raw[col] = pd.to_numeric(data.raw[col], errors="coerce").fillna(0).astype("int64")
-            elif col in [self.headers_normal[k] for k in self._MUST_HAVE_RAW_COLUMNS]:
-                missing_must_have_columns.append(col)
-
-        if missing_must_have_columns:
-            raise IOError(
-                f"Missing needed columns: {missing_must_have_columns}\nAborting!"
-            )
-
-        # Drop rows where essential columns are NaN — unparseable rows (empty
-        # trailing rows, footer lines) would otherwise cause RuntimeWarning from
-        # numpy cumsum in make_summary/make_step_table.
-        must_have_cols = [
-            self.headers_normal[k]
-            for k in self._MUST_HAVE_RAW_COLUMNS
-            if self.headers_normal[k] in data.raw.columns
-        ]
-        n_before = len(data.raw)
-        data.raw = data.raw.dropna(subset=must_have_cols).reset_index(drop=True)
-        n_dropped = n_before - len(data.raw)
-        if n_dropped:
-            logger.warning(
-                "pec_csv: dropped %d row(s) with NaN in essential columns", n_dropped
-            )
-
-        return data
-
-    def _load_pec_data(self):
-        df = self._read_csv()
-        self._cell_id = self._take_cell_id(df)
-        pec_columns = self._find_pec_columns(df.columns)
-        self._rename_pec_columns(df, pec_columns)
-        self._sanitize_non_cellpy_columns(df)
-        self._convert_units(df, pec_columns)
-        self._add_missing_columns(df)
-
-        cycle_header = self.headers_normal.cycle_index_txt
-        if cycle_header in df.columns and df[cycle_header].min() == 0:
-            df[cycle_header] = df[cycle_header] + 1
-
-        return df
-
     def _find_pec_columns(self, columns):
         matches = {}
         for column in columns:
@@ -1014,71 +828,6 @@ class DataLoader(BaseLoader):
                 if normalized in aliases:
                     matches[semantic_name] = column
         return matches
-
-    def _rename_pec_columns(self, df, pec_columns):
-        renaming = {}
-        for semantic_name, column in pec_columns.items():
-            header_key = self._COLUMN_KEY_TO_CELLPY_HEADER.get(semantic_name)
-            if header_key is None:
-                continue
-            renaming[column] = self.headers_normal[header_key]
-        if renaming:
-            df.rename(columns=renaming, inplace=True)
-
-    def _sanitize_non_cellpy_columns(self, df):
-        protected_columns = set(self._COLUMN_KEY_TO_CELLPY_HEADER.values())
-        protected_columns = {self.headers_normal[key] for key in protected_columns}
-        renaming = {}
-        for column in df.columns:
-            if column in protected_columns:
-                continue
-            sanitized = self._sanitize_column_name(column)
-            if sanitized and sanitized != column:
-                renaming[column] = sanitized
-        if renaming:
-            df.rename(columns=renaming, inplace=True)
-
-    def _add_missing_columns(self, df):
-        if self.headers_normal.data_point_txt not in df.columns:
-            df.insert(0, self.headers_normal.data_point_txt, range(1, len(df) + 1))
-
-        if self.headers_normal.sub_step_index_txt not in df.columns:
-            df[self.headers_normal.sub_step_index_txt] = 0
-
-        if self.headers_normal.sub_step_time_txt not in df.columns:
-            df[self.headers_normal.sub_step_time_txt] = 0.0
-
-    def _convert_units(self, df, pec_columns):
-        datetime_header = self.headers_normal.datetime_txt
-        if datetime_header in df.columns:
-            df[datetime_header] = pd.to_datetime(df[datetime_header], errors="coerce")
-
-        if "position_start_time" in df.columns:
-            df["position_start_time"] = pd.to_datetime(
-                df["position_start_time"], errors="coerce"
-            )
-
-        for semantic_name, original_header in pec_columns.items():
-            header_key = self._COLUMN_KEY_TO_CELLPY_HEADER.get(semantic_name)
-            if header_key is None:
-                continue
-            cellpy_header = self.headers_normal[header_key]
-            if cellpy_header not in df.columns:
-                continue
-
-            if semantic_name in {"test_time", "step_time"}:
-                df[cellpy_header] = self._convert_time_column(
-                    df[cellpy_header], original_header
-                )
-                continue
-
-            if semantic_name == "date_time":
-                continue
-
-            df[cellpy_header] = pd.to_numeric(df[cellpy_header], errors="coerce")
-            factor = self._get_unit_factor(semantic_name, original_header)
-            if factor != 1.0:
-                df[cellpy_header] = df[cellpy_header] * factor
 
     def _convert_time_column(self, series, original_header):
         unit = self._extract_unit_label(original_header)
@@ -1193,5 +942,152 @@ class DataLoader(BaseLoader):
         return int(h) * 3600 + int(m) * 60 + float(s)
 
 
-if __name__ == "__main__":
-    pass
+class PecCsvLoader:
+    """Loader for PEC csv exports (Stage 6, P3, #1368).
+
+    One `LoaderResult` per export. With ``chunked`` (a reader from
+    `chunked_reader`) the result holds the first chunk of rows only, and the
+    reader gives the others (see `ChunkedRead`).
+    """
+
+    name = "pec_csv"
+    instrument = "pec"
+    supported_suffixes = (".csv",)
+    #: Framework-facing extras (not part of the contract).
+    raw_units = PecCsvReader.get_raw_units()
+    raw_limits = PecCsvReader.get_raw_limits()
+
+    def __init__(self, *, keep_passthrough: bool = False) -> None:
+        """
+        Args:
+            keep_passthrough: keep columns ``harmonize`` passes through
+                without a native name (``date_time``, ``test``, vendor
+                extras). ``False`` gives native columns only; ``from_raw``
+                passes ``True``.
+        """
+        self.keep_passthrough = keep_passthrough
+        #: the last ``passthrough_columns`` given to `load`; a later load
+        #: without it keeps it, so ``append_raw`` (which reuses the loader)
+        #: reads every file of a cell alike, as the legacy loader did
+        self.passthrough_columns = None
+        self._reader = None
+        self._chunked = None
+        self._legacy = []
+
+    @classmethod
+    def chunked_reader(cls, chunk_rows):
+        """A chunk reader for ``config.reader.chunk_engine`` (`SupportsChunkedRead`).
+
+        ``"polars"`` (default) gives a `SpooledRead`, ``"stream"`` a
+        `StreamRead` and ``"pandas"`` a `ChunkedRead`; all give the same chunks.
+        """
+        from cellpy import config
+
+        engine = getattr(config.reader, "chunk_engine", "polars")
+        if engine == "pandas":
+            return ChunkedRead(chunk_rows)
+        if engine == "stream":
+            from cellpy.readers.instruments.pec_csv_stream import StreamRead
+
+            return StreamRead(chunk_rows)
+        if engine != "polars":
+            raise ValueError(f"config.reader.chunk_engine must be 'polars', 'stream' or 'pandas', got {engine!r}")
+        from cellpy.readers.instruments.pec_csv_spool import SpooledRead
+
+        return SpooledRead(chunk_rows)
+
+    def can_load(self, source) -> bool:
+        """Suffix check only. Never opens the file."""
+        return pathlib.Path(source).suffix.lower() in self.supported_suffixes
+
+    def parse(self, source, **kwargs):
+        """Vendor stage (see `PecCsvReader.parse`); ``declarations`` describes its frame."""
+        if "passthrough_columns" in kwargs:
+            self.passthrough_columns = PecCsvReader._check_passthrough_columns(kwargs["passthrough_columns"])
+        self._reader = PecCsvReader(self.passthrough_columns)
+        return self._reader.parse(source, chunked=kwargs.get("chunked"))
+
+    def declarations(self):
+        """Declarations for the frame `parse` made (see `PecCsvReader.declarations`)."""
+        if self._reader is None:
+            raise LoaderError("pec_csv.declarations() was called before parse().")
+        return self._reader.declarations()
+
+    def load(self, source, *, instrument_config=None, bad_steps=None, **kwargs):
+        """One `LoaderResult` for the export in ``source``.
+
+        Args:
+            source: the PEC csv export (a local file).
+            instrument_config: not used.
+            bad_steps: not supported by this instrument (a warning is given).
+            passthrough_columns: see `PecCsvReader.parse`; kept for later
+                loads with this instance that do not give it.
+            chunked: a reader from `chunked_reader`; the result then holds
+                the first chunk of rows only.
+        """
+        from cellpycore.metadata.models import TestMeta
+
+        from cellpy.readers.instruments.porting import harmonized_result
+
+        if bad_steps is not None:
+            warnings.warn("bad_steps is not implemented yet for this instrument")
+        self._chunked = chunked = kwargs.get("chunked")
+        # a wrong argument is the caller's error, not a vendor failure
+        if "passthrough_columns" in kwargs:
+            self.passthrough_columns = PecCsvReader._check_passthrough_columns(kwargs.pop("passthrough_columns"))
+        try:
+            vendor = self.parse(source, **kwargs)
+        except LoaderError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - the contract wraps vendor failures
+            raise LoaderError(f"{self.name}: could not read {source}: {exc}") from exc
+        reader = self._reader
+        metadata = reader._parse_metadata()
+        start = metadata.get("start_time")
+        cell_id = reader._cell_id if chunked is None else chunked.cell_id
+        self._legacy = [
+            {
+                "test_ID": metadata.get("test_id"),
+                "test_name": metadata.get("test_regime_name"),
+                "custom_info": {
+                    "pec_metadata": {
+                        "test_id": metadata.get("test_id"),
+                        "test_regime_name": metadata.get("test_regime_name"),
+                        "start_time": start,
+                        "end_time": metadata.get("end_time"),
+                        "lot_id": metadata.get("lot_id"),
+                        "cell_id": cell_id,
+                    }
+                },
+            }
+        ]
+        result = harmonized_result(
+            self.name,
+            source,
+            vendor,
+            self.declarations(),
+            # a datetime, as the legacy loader gave it (from_raw stores that)
+            test_meta=TestMeta(start_datetime=start),
+            keep_passthrough=self.keep_passthrough,
+        )
+        return (result,)
+
+    def finish_legacy_data(self, data, index: int) -> None:
+        """Put what the contract does not carry on the ``Data`` of result ``index``.
+
+        Called by `ContractLoaderBinding` after the last `load`; goes with the
+        binding (P4b). The tester's test id and the ``pec_metadata`` custom
+        info are kept as the legacy loader kept them, and a chunked read gets
+        the file record it completes in `ChunkedRead.finish`.
+        """
+        extras = self._legacy[index]
+        data.test_ID = extras["test_ID"]
+        data.meta_test_dependent.test_ID = extras["test_ID"]
+        data.test_name = extras["test_name"]
+        data.custom_info = extras["custom_info"]
+        if self._chunked is not None:
+            self._chunked.fid = data.raw_data_files[0]
+            self._chunked.pec_metadata = data.custom_info["pec_metadata"]
+
+
+LOADER = PecCsvLoader
