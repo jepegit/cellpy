@@ -68,20 +68,6 @@ class BiologicsMprContract:
         return _two_stage_load(biologics_mpr.DataLoader(), source, **kwargs)
 
 
-class BatmoBdfContract:
-    """InstrumentLoader face for ``batmo_bdf.DataLoader``."""
-
-    name = "batmo_bdf"
-    instrument = "batmo"
-    supported_suffixes = (".csv",)
-
-    def can_load(self, source: Path) -> bool:
-        return Path(source).suffix.lower() in self.supported_suffixes
-
-    def load(self, source, *, instrument_config=None, **kwargs):
-        return _two_stage_load(batmo_bdf.DataLoader(), source, **kwargs)
-
-
 @pytest.mark.essential
 def test_biologics_mpr_passes_check_loader():
     check_loader(BiologicsMprContract, BIOL_FIXTURE)
@@ -89,4 +75,5 @@ def test_biologics_mpr_passes_check_loader():
 
 @pytest.mark.essential
 def test_batmo_bdf_passes_check_loader():
-    check_loader(BatmoBdfContract, BATMO_FIXTURE)
+    # Ported in P3 (#1368): the module's own LOADER is the contract class.
+    check_loader(batmo_bdf.LOADER, BATMO_FIXTURE)

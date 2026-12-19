@@ -1,81 +1,67 @@
-""" batmo outputs in BDF format. """
+""" batmo outputs in BDF format.
+
+Ported to the loader contract (Stage 6, P3, #1368): `BatmoBdfLoader` is a
+configuration-driven `ConfigTxtLoader` (``LOADER`` below) whose `parse`
+also runs the BDF decode (hours to seconds, signed current from
+``Step Type``, continuous step indices, step time, synthetic data point and
+date time).
+"""
 import cellpy.config as config
 
 import pandas as pd
 
-from cellpy import exceptions
-from cellpy.parameters.internal_settings import (
-    base_columns_float,
-    base_columns_int,
-    get_headers_normal,
-    headers_normal,
-)
-from cellpy.readers.instruments.base import TxtLoader
-
+from cellpy.parameters.internal_settings import get_headers_normal, headers_normal
+from cellpy.readers.instruments.config_txt import ConfigTxtLoader
 SUPPORTED_MODELS = {
     "BDF": "batmo_bdf_bdf",
 }
 
-MUST_HAVE_RAW_COLUMNS = [
-    headers_normal.test_time_txt,
-    headers_normal.current_txt,
-    headers_normal.voltage_txt,
-    headers_normal.step_index_txt,
-    headers_normal.cycle_index_txt,
-    headers_normal.charge_capacity_txt,
-    headers_normal.discharge_capacity_txt,
-]
+class BatmoBdfLoader(ConfigTxtLoader):
+    """Loader for BatMo BDF csv files."""
 
+    name = "batmo_bdf"
+    instrument = "batmo"
+    supported_suffixes = (".csv",)
+    supported_models = SUPPORTED_MODELS
+    default_model = config.instruments.Batmo.default_model
 
-class DataLoader(TxtLoader):
-    """Class for loading data from BatMo BDF txt files."""
+    #: The decode needs the whole file (continuous step indices, data
+    #: points from 1), so there is no incremental read: ``update()`` reloads.
+    load_since = None
 
-    instrument_name = "batmo"
-    raw_ext = "csv"
-
-    default_model = config.instruments.Batmo.default_model  # Required
-    supported_models = SUPPORTED_MODELS  # Required
+    def __init__(self, *, keep_passthrough: bool = False, instrument_config: dict | None = None) -> None:
+        super().__init__(keep_passthrough=keep_passthrough, instrument_config=instrument_config)
+        self._parsed_raw = None
 
     def parse(self, source, **kwargs):
-        """Vendor stage: BDF decode into a cellpy-named frame.
-
-        BatMo's inherited ``TxtLoader.parse()`` only reads the CSV. The real
-        decoding — hours→seconds, signed current from ``Step Type``, continuous
-        step indices, step_time, synthetic ``data_point`` / ``date_time`` —
-        lives in `_post_rename_headers` and used to run only on the
-        legacy ``loader()`` path. Under ``harmonize(parse())`` that left
-        ``test_time`` in hours. Mirror the biologics pattern: ``parse()``
-        performs the decode, ``declarations()`` maps the resulting cellpy
-        headers to native.
-        """
+        """Vendor stage: the BDF file decoded into a cellpy-named frame (polars)."""
         import polars as pl
 
         from cellpy.readers.data_structures import Data
         from cellpy.readers.instruments.processors import post_processors
 
-        vendor = super().parse(source, **kwargs)
-        if not isinstance(vendor, pd.DataFrame):
-            vendor = vendor.to_pandas()
-
+        vendor, params, _ = self._read(source, kwargs)
+        self._config_params = params
         data = Data()
         data.raw = vendor
         # rename_headers is what turns "Test Time / h" into test_time, etc.
-        data = post_processors.rename_headers(data, self.config_params)
+        data = post_processors.rename_headers(data, params)
         data = self._post_rename_headers(data)
         self._parsed_raw = data.raw
-        self._parsed = True
         return pl.from_pandas(data.raw.reset_index(drop=True))
 
     def declarations(self):
-        """Declarations for BatMo BDF.
+        """Declarations for the frame `parse` made.
 
-        The parsed frame already uses cellpy header names (see `parse`),
-        so the map is ``derive_column_maps`` over the identity
-        ``{legacy_attr -> its own header name}`` restricted to columns this
-        file produced. ``datetime_kind="datetime"`` because
-        `_post_rename_headers` builds a real datetime from test_time.
-        ``cumulate_capacity_within_cycle`` in the configuration marks
-        capacities as ``PER_STEP``.
+        The parsed frame already uses cellpy header names, so the map is
+        ``derive_column_maps`` over the identity ``{legacy_attr -> its own
+        header name}`` restricted to columns this file produced.
+        ``datetime_kind="datetime"`` because the decode builds a real
+        datetime from test_time. ``cumulate_capacity_within_cycle`` in the
+        configuration marks capacities as ``PER_STEP``.
+
+        Raises:
+            LoaderError: before `parse`.
         """
         from cellpycore.units import CellpyUnits
 
@@ -86,46 +72,25 @@ class DataLoader(TxtLoader):
             ResetGranularity,
         )
 
-        if not getattr(self, "_parsed", False):
+        if self._parsed_raw is None:
             raise LoaderError("batmo_bdf.declarations() was called before parse().")
 
         produced = set(self._parsed_raw.columns)
-        renaming = {
-            attr: name
-            for attr, name in get_headers_normal().items()
-            if name in produced
-        }
+        renaming = {attr: name for attr, name in get_headers_normal().items() if name in produced}
         column_map, passthrough, _ = derive_column_maps(renaming)
 
-        # Hours→seconds and the other decode steps already ran in parse(); the
-        # configuration's cumulate flag still states PER_STEP granularity.
         raw_units = {
-            key: value
-            for key, value in self.get_raw_units().items()
-            if hasattr(CellpyUnits(), key)
+            key: value for key, value in dict(self._config_params.raw_units).items() if hasattr(CellpyUnits(), key)
         }
         granularity = {
             column: ResetGranularity.PER_STEP
-            for column in (
-                "cumulative_charge_capacity",
-                "cumulative_discharge_capacity",
-            )
+            for column in ("cumulative_charge_capacity", "cumulative_discharge_capacity")
             if column in column_map.values()
         }
-        # Protocol / step-type columns are decode inputs, not measurements.
-        dropped = tuple(
-            column
-            for column in ("Protocol Name / 1", "Step Type / 1")
-            if column in produced
-        )
-        # Anything still on the frame under a vendor name (state column is
-        # kept through rename as raw text sometimes) — silence if unmapped.
+        # Protocol / step-type columns are decode inputs, not measurements;
+        # anything else left under a vendor name is dropped too.
         claimed = set(column_map) | set(passthrough)
-        dropped = dropped + tuple(
-            column
-            for column in produced
-            if column not in claimed and column not in dropped
-        )
+        dropped = tuple(column for column in self._parsed_raw.columns if column not in claimed)
 
         return LoaderDeclarations(
             column_map=column_map,
@@ -135,6 +100,36 @@ class DataLoader(TxtLoader):
             dropped=dropped,
             datetime_kind="datetime",
         )
+
+    def load(self, source, *, instrument_config=None, **kwargs):
+        """One `LoaderResult` for the test in ``source``."""
+        from cellpycore.metadata.models import TestMeta
+
+        from cellpy.exceptions import LoaderError
+        from cellpy.readers.instruments.porting import harmonized_result
+
+        if instrument_config is not None and not isinstance(instrument_config, dict):
+            raise LoaderError(f"{self.name}: instrument_config must be a dict, got {type(instrument_config).__name__}")
+        try:
+            vendor = self.parse(source, instrument_config=instrument_config, **kwargs)
+        except LoaderError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - the contract wraps vendor failures
+            raise LoaderError(f"{self.name}: could not read {source}: {exc}") from exc
+        # The decode's synthetic date time (epoch + test time), as before.
+        datetime_col = headers_normal.datetime_txt
+        start = None
+        if len(self._parsed_raw) and datetime_col in self._parsed_raw.columns:
+            start = pd.Timestamp(self._parsed_raw[datetime_col].iloc[0]).isoformat()
+        result = harmonized_result(
+            self.name,
+            source,
+            vendor,
+            self.declarations(),
+            test_meta=TestMeta(start_datetime=start),
+            keep_passthrough=self.keep_passthrough,
+        )
+        return (result,)
 
     def _post_rename_headers(self, data):
         """Normalize BatMo columns after they have been renamed to cellpy names."""
@@ -176,31 +171,5 @@ class DataLoader(TxtLoader):
 
         return data
 
-    def validate(self, data):
-        """A simple check that all the needed columns has been successfully
-        loaded and that they get the correct type"""
-        missing_must_have_columns = []
 
-        # validating the float-type raw data
-        for col in base_columns_float:
-            if col in data.raw.columns:
-                data.raw[col] = pd.to_numeric(data.raw[col], errors="coerce")
-            else:
-                if col in MUST_HAVE_RAW_COLUMNS:
-                    missing_must_have_columns.append(col)
-
-        # validating the integer-type raw data
-        for col in base_columns_int:
-            if col in data.raw.columns:
-                data.raw[col] = pd.to_numeric(
-                    data.raw[col], errors="coerce", downcast="integer"
-                )
-            else:
-                if col in MUST_HAVE_RAW_COLUMNS:
-                    missing_must_have_columns.append(col)
-
-        if missing_must_have_columns:
-            raise exceptions.CellpyIOError(
-                f"Missing needed columns: {missing_must_have_columns}\nAborting!"
-            )
-        return data
+LOADER = BatmoBdfLoader
