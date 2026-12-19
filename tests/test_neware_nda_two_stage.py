@@ -28,7 +28,7 @@ _LOCAL_NDAX = (
 def _declarations():
     """declarations() needs only the static renaming dict, not parsed data (which
     would require fastnda), so we set the parsed flag directly."""
-    loader = neware_nda.DataLoader()
+    loader = neware_nda.LOADER()
     loader._parsed = True
     return loader.declarations()
 
@@ -58,14 +58,14 @@ def test_unix_time_is_declared_epoch_seconds():
 
 @pytest.mark.essential
 def test_declarations_before_parse_raises():
-    loader = neware_nda.DataLoader()
+    loader = neware_nda.LOADER()
     with pytest.raises(LoaderError, match="before parse"):
         loader.declarations()
 
 
 @pytest.mark.essential
 def test_raw_units_follow_fastnda_column_suffixes():
-    units = merge_raw_units(neware_nda.DataLoader.get_raw_units())
+    units = merge_raw_units(neware_nda.LOADER.get_raw_units())
     assert units.current == "mA"
     assert units.charge == "mAh"
     assert units.energy == "mWh"
@@ -83,7 +83,7 @@ def test_charge_and_discharge_unit_suffixes_must_agree(monkeypatch):
     renaming["discharge_capacity_txt"] = "discharge_capacity_mWh"
     monkeypatch.setattr(neware_nda, "normal_headers_renaming_dict", renaming)
     with pytest.raises(ValueError, match="charge columns disagree"):
-        neware_nda.DataLoader.get_raw_units()
+        neware_nda.LOADER.get_raw_units()
 
 
 @pytest.mark.skipif(not _LOCAL_NDAX.is_file(), reason="gitignored local ndax is absent")
@@ -135,7 +135,7 @@ def test_declarations_without_aux_columns_are_unchanged():
 
 @pytest.mark.essential
 def test_declarations_declare_aux_channels_found_by_parse():
-    loader = neware_nda.DataLoader()
+    loader = neware_nda.LOADER()
     loader._parsed = True
     loader._parsed_vendor_columns = ("voltage_V", "current_mA", *_BTS85_AUX_COLUMNS)
     declarations = loader.declarations()

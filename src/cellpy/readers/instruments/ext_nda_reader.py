@@ -13,7 +13,6 @@ replacement. Removal in 2.1 unless users object.
 """
 
 from cellpy.exceptions import LoaderError
-from cellpy.readers.instruments.base import BaseLoader
 
 _PARKED_MESSAGE = (
     "the 'ext_nda_reader' loader is parked in cellpy 2.0: it was never "
@@ -24,31 +23,27 @@ _PARKED_MESSAGE = (
 )
 
 
-class DataLoader(BaseLoader):
-    """Parked. Use ``instrument="neware_nda"`` instead."""
+class ParkedNdaLoader:
+    """Parked. Use ``instrument="neware_nda"`` instead.
 
-    # The old module claimed instrument_name "neware_nda", colliding with the
-    # real fastnda-backed loader of that name. The parked stub answers to its
-    # own module name only.
-    instrument_name = "ext_nda_reader"
-    raw_ext = "nda"
+    A contract class (Stage 6, P3, #1368) that refuses to be built: selecting
+    the loader raises `LoaderError` naming the replacement.
+    """
+
+    # The old module claimed the name "neware_nda", colliding with the real
+    # fastnda-backed loader. The parked stub answers to its own name only.
+    name = "ext_nda_reader"
+    instrument = "neware"
+    supported_suffixes = ()
 
     def __init__(self, *args, **kwargs):
         raise LoaderError(_PARKED_MESSAGE)
 
-    @staticmethod
-    def get_params(parameter=None):
-        params = {"raw_ext": "nda"}
-        if parameter is not None:
-            return params[parameter]
-        return params
+    def can_load(self, source) -> bool:
+        return False
 
-    @staticmethod
-    def get_raw_units() -> dict:
+    def load(self, source, *, instrument_config=None, **kwargs):
         raise LoaderError(_PARKED_MESSAGE)
 
-    def get_raw_limits(self) -> dict:
-        raise LoaderError(_PARKED_MESSAGE)
 
-    def loader(self, *args, **kwargs) -> list:
-        raise LoaderError(_PARKED_MESSAGE)
+LOADER = ParkedNdaLoader

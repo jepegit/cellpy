@@ -20,10 +20,10 @@ log.setup_logging(default_level=logging.DEBUG, testing=True)
 
 @pytest.mark.essential
 def test_ext_nda_reader_is_parked_with_a_pointer():
-    from cellpy.readers.instruments.ext_nda_reader import DataLoader
+    from cellpy.readers.instruments.ext_nda_reader import LOADER
 
     with pytest.raises(LoaderError, match="neware_nda"):
-        DataLoader()
+        LOADER()
 
 
 @pytest.mark.essential
@@ -40,8 +40,8 @@ def test_ext_nda_reader_no_longer_claims_the_live_instrument_name():
     loader's name - so the zombie and the live loader collided."""
     from cellpy.readers.instruments import ext_nda_reader, neware_nda
 
-    assert ext_nda_reader.DataLoader.instrument_name == "ext_nda_reader"
-    assert neware_nda.DataLoader.instrument_name == "neware_nda"
+    assert ext_nda_reader.LOADER.name == "ext_nda_reader"
+    assert neware_nda.LOADER.name == "neware_nda"
 
 
 @pytest.mark.essential
