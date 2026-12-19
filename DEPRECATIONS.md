@@ -8,6 +8,7 @@ uv run python -m cellpy._deprecation
 
 | Name | Replacement | Introduced | Removal |
 | --- | --- | --- | --- |
+| `CellpyCell(native_schema=False)` | `the native schema (the default; use cell.schema for column names)` | 2.4 | X3, after the 2027-07-26 gate |
 | `CellpyCell.set_mass` | `CellpyCell.mass = value` | 2.0 | 2.4 |
 | `cellpy.collect.IcaOptions` | `cellpy.ica.IcaOptions plus cycles= / transforms=` | 2.1 | 2.3 |
 | `cellpy.parameters.prms._date_time_format` | `config.reader.date_time_format` | 2.3 | 2.5 |

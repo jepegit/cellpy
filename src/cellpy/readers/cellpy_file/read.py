@@ -393,7 +393,7 @@ def load(
     legacy vintages (escape hatch used by ``cli_api.convert``).
     ``load_raw=False`` (v9 only) skips the raw frame; see ``v9.load``.
     """
-    from cellpy.readers.cellpy_file import legacy_read
+    from cellpy import legacy
     from cellpy.readers.cellpy_file import v9 as cellpy_file_v9
 
     if parent_level is None:
@@ -444,7 +444,7 @@ def load(
                     "Loading old file-type. It is recommended that you remake the step table and the "
                     "summary table."
                 )
-                data, limits = legacy_read.load_legacy(
+                data, limits = legacy.load_legacy(
                     filename, cellpy_file_version, selector=selector
                 )
                 _module_logger.debug("loaded old file")

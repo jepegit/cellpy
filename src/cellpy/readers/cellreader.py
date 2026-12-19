@@ -56,11 +56,10 @@ from cellpy.parameters.internal_settings import (
 )
 
 # cellpy-core seam: CellpyCell delegates Data ownership and the per-cycle summary
-# pipeline to cellpy-core. OldCellpyCellCore is the legacy bridge that restores the
-# old headers/units (identical to cellpy.parameters.internal_settings) that cellpy
-# still expects. cellpy-core's __init__ is intentionally empty, so import submodules.
+# pipeline to cellpy-core. The legacy bridge (OldCellpyCellCore, cellpy 1.x
+# headers) comes from cellpy.legacy, the one import point for the legacy schema.
+# cellpy-core's __init__ is intentionally empty, so import submodules.
 from cellpycore import units as core_units
-from cellpycore.cell_core import OldCellpyCellCore
 from cellpycore.config import STEP_TYPES, StepDirection
 
 from cellpy.readers.cellpy_file import dtype as cellpy_file_dtype
@@ -509,7 +508,9 @@ class CellpyCell:
                 in native cellpy-core column names and the polars engine runs
                 directly (no legacy rename sandwich); use ``self.schema`` for
                 column names. Set False for the legacy bridge
-                (``OldCellpyCellCore``, legacy column names) — the path for v8
+                (``OldCellpyCellCore``, legacy column names; deprecated in
+                2.4 with a ``DeprecationWarning``, deleted in X3, see
+                `cellpy.legacy`) — the path for v8
                 byte round-trips and ``merge`` until native merge lands (5b).
                 ``get_cap`` / exporters / plotting work on a native cell via the
                 shim; ``merge`` still requires the legacy path.
@@ -546,7 +547,9 @@ class CellpyCell:
 
             self.core = NativeCellpyCellCore(initialize=False, debug=debug)
         else:
-            self.core = OldCellpyCellCore(initialize=False, debug=debug)
+            from cellpy import legacy
+
+            self.core = legacy.legacy_core(debug=debug)
 
         self._cell_name = None
         self._schema = None  # lazily wrapped core schema (#558)
@@ -1486,8 +1489,9 @@ class CellpyCell:
         if ported and not self.native_schema:
             # A ported loader (Stage 6 P2) has one path; translate its native
             # frames for the legacy schema afterwards.
-            from cellpy.readers.cellpy_file import translate as cellpy_file_translate
             from cellpycore.config import default_schema
+
+            from cellpy import legacy
 
             self._from_raw_native(
                 pre_processor_hook=pre_processor_hook,
@@ -1497,7 +1501,7 @@ class CellpyCell:
                 recalc=recalc,
                 **kwargs,
             )
-            cellpy_file_translate.to_legacy(self.data)
+            legacy.to_legacy(self.data)
             # Native-only raw columns have no legacy name; the legacy loaders
             # never produced them, so drop them for the legacy schema.
             native_only = [
@@ -2123,11 +2127,9 @@ class CellpyCell:
                     # frames, so self.data stays native).
                     import copy as _copy
 
-                    from cellpy.readers.cellpy_file import (
-                        translate as cellpy_file_translate,
-                    )
+                    from cellpy import legacy
 
-                    data_to_write = cellpy_file_translate.to_legacy(_copy.copy(my_data))
+                    data_to_write = legacy.to_legacy(_copy.copy(my_data))
                 cellpy_file_write.save(data_to_write, outfile_all)
                 _module_logger.debug(" all -> hdf5 OK")
             else:
@@ -2953,13 +2955,14 @@ class CellpyCell:
         if self.native_schema:
             import copy as _copy
 
+            from cellpy import legacy
             from cellpy.readers.cellpy_file import translate as _merge_translate
 
-            _merge_translate.to_legacy(self.data, injected_test_id=False)
+            legacy.to_legacy(self.data, injected_test_id=False)
             legacy_datas = []
             for other in datas:
                 other_copy = _copy.copy(other)
-                _merge_translate.to_legacy(other_copy, injected_test_id=False)
+                legacy.to_legacy(other_copy, injected_test_id=False)
                 legacy_datas.append(other_copy)
             datas = legacy_datas
 
