@@ -496,7 +496,7 @@ class PecCsvReader:
         starts = [i for i, cell in enumerate(header) if self._normalize_header_token(cell) == "test"]
         if len(starts) < 2 or starts[0] != 0:
             return None
-        blocks = list(zip(starts, starts[1:] + [len(header)]))
+        blocks = list(zip(starts, starts[1:] + [len(header)], strict=True))
         for start, stop in blocks:
             matched = self._header_matches(header[start:stop])
             if len(matched) < self._MIN_HEADER_MATCHES or not self._REQUIRED_HEADER_FIELDS <= matched:
