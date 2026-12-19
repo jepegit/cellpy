@@ -173,6 +173,12 @@ Quick facts:
   `append_to_cellpy_file` (so also `batch.load`); a refused file is read
   whole with a `UserWarning`; `auto_chunk_mib = None` turns it off. Big synthetic PEC files for
   tests/benchmarks: `benchmarks/synthetic_pec.py` (never commit big CSVs).
+- Multi-cell PEC CSV (cells side by side, headers repeated, #827):
+  `cellpy.get(path, instrument="pec_csv", cell="TestCell-03")` (or a
+  position from 0) loads one cell, named after it; no `cell=` ⇒
+  `ValueError`. All cells: `pec_csv.load_pec_csv_cells(path, mass=...)` →
+  `{name: CellpyCell}`; names: `pec_csv.list_pec_csv_cells(path)`. The
+  loader contract gives one `LoaderResult` per cell. Not with `chunk_rows`.
 - External metadata (lab DB / BatBase): `c.fetch_meta("batbase", key=None,
   kind="cell_name")` pulls mass / area / nominal capacity / project onto the
   cell like a journal row and records `c.external_links["batbase"]`;

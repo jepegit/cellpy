@@ -1798,6 +1798,15 @@ class CellpyCell:
                 warnings.warn(item.message, stacklevel=3)
         if not tests:
             raise IOError(f"Could not read any data from {file_name}. Aborting.")
+        # Several tests of one file are joined as one cell; several *cells*
+        # (a multi-cell export, #827) must not be.
+        cell_names = [getattr(result.test_meta, "cell_name", None) for result, _ in tests]
+        if len(set(name for name in cell_names if name is not None)) > 1:
+            raise ValueError(
+                f"{file_name} holds {len(tests)} cells ({', '.join(map(str, cell_names))}); "
+                "load one of them with cell=<name or position from 0>, or all of them with "
+                "cellpy.readers.instruments.pec_csv.load_pec_csv_cells for PEC exports"
+            )
         return tests
 
     def _try_harmonized_raw_frame(self, *, refuse_copying=False, source=None, **parse_kwargs):

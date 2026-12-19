@@ -367,6 +367,17 @@ Useful methods on `CellpyCell` (non-exhaustive):
   `get`, `build_cellpy_file` and `append_to_cellpy_file`; a file the
   chunked read refuses is then read whole with a `UserWarning`. Set
   `auto_chunk_mib = None` to always read whole files.
+- A PEC export with several cells side by side (each cell repeats the
+  column headers, #827): `cellpy.get(export, instrument="pec_csv",
+  cell="TestCell-03")` loads one cell (a `Cell ID` value, or a position
+  from 0); the cell is named after it, and
+  `custom_info["pec_metadata"]` records `cell` and `cells_in_file`.
+  Without `cell=`, `get` raises `ValueError` (the cells are never joined).
+  `from cellpy.readers.instruments.pec_csv import list_pec_csv_cells,
+  load_pec_csv_cells`; `list_pec_csv_cells(export)` lists the cells and
+  `load_pec_csv_cells(export, mass=...)` returns `{name: CellpyCell}`.
+  `update()` and `append_raw` in the same session keep the cell. Not with
+  `chunk_rows` (`LoaderError`).
 - `cellpy.peek("cell.cellpy")` is the cheap v9 manifest (footers only).
   `cellpy.read_frames("cell.cellpy", frames=("summary",))` loads summary
   without opening steps or raw; pass `columns=` / `cycles=` to project.
