@@ -153,6 +153,11 @@ def _seed_known_deprecations() -> None:
         introduced="2.3",
     )
 
+    # The legacy (cellpy 1.x schema) runtime; deleted in X3 after the gate (#1371).
+    from cellpy import legacy
+
+    _register(legacy.DEPRECATED_NAME, legacy.REPLACEMENT, removal=legacy.REMOVAL, introduced=legacy.INTRODUCED)
+
     # helpers.concat_summaries has no callers left in cellpy; it goes in 2.5 (#1328).
     _register(
         "cellpy.utils.helpers.concat_summaries",
