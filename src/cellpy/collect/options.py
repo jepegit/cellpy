@@ -161,7 +161,7 @@ def resolve_ica_collection(
         warn_once(
             "cellpy.collect.IcaOptions",
             "cellpy.ica.IcaOptions plus cycles= / transforms=",
-            removal="2.3",
+            removal="2.5",
             introduced="2.1",
         )
         extra = {}

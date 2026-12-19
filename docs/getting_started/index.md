@@ -33,3 +33,5 @@ the dozen calls you'll use most, one block each.
   format, and what to change in your scripts.
 - [From cellpy 2.0](migration_v2.0_to_2.1.md): the shims removed in 2.1,
   including the old ICA helpers.
+- [From cellpy 2.3](migration_v2.3_to_2.4.md): the names removed in 2.4, the
+  loader port, and what to test in the 2.4 pre-releases.
