@@ -180,9 +180,16 @@ def test_factory_loader_is_package_path_class(parameters, instrument):
         instrument_file=parameters.custom_instrument_definitions_file,
     )
 
+    # A ported module (Stage 6, #1368) is reached through a binding around
+    # its LOADER class; check the class the factory actually instantiated.
+    from cellpy.readers.instruments.binding import ContractLoaderBinding
+
+    if isinstance(loader, ContractLoaderBinding):
+        loader = loader.loader
+    expected = getattr(module, "LOADER", None) or module.DataLoader
     assert type(loader).__module__ == f"cellpy.readers.instruments.{instrument}"
-    assert type(loader) is module.DataLoader
-    assert isinstance(loader, module.DataLoader)
+    assert type(loader) is expected
+    assert isinstance(loader, expected)
 
 
 # ---- app-facing list_instruments (#786 / #938) --------------------------------

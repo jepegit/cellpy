@@ -226,9 +226,21 @@ class ConfigTxtLoader:
         Deep-copied, so load keywords that update it (``raw_units=``, ...)
         never touch the configuration module.
         """
+        options = {**self.instrument_config, **(instrument_config or {})}
+        params = copy.deepcopy(self._registered_configuration(options))
+        for key in ("pre_processors", "post_processors"):
+            if options.get(key):
+                getattr(params, key).update(options[key])
+        return params
+
+    def _registered_configuration(self, options: dict):
+        """The (shared, not copied) ``ModelParameters`` for ``options``.
+
+        Looks the model up in ``supported_models``. Loaders whose
+        configuration comes from elsewhere (a YAML file) override this.
+        """
         from cellpy.readers.instruments.configurations import register_configuration_from_module
 
-        options = {**self.instrument_config, **(instrument_config or {})}
         model = options.get("model") or self.default_model
         module = self.supported_models.get(str(model).upper())
         if module is None:
@@ -236,11 +248,7 @@ class ConfigTxtLoader:
                 f"{self.name}: the model {model} has no configuration; "
                 f"supported models are {[*self.supported_models]}"
             )
-        params = copy.deepcopy(register_configuration_from_module(model, module))
-        for key in ("pre_processors", "post_processors"):
-            if options.get(key):
-                getattr(params, key).update(options[key])
-        return params
+        return register_configuration_from_module(model, module)
 
     @property
     def model(self) -> str:
