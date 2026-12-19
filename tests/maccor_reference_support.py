@@ -1,26 +1,26 @@
-"""Pilot loader for the two-stage design: Maccor txt.
+"""Hand-declared reference loader for Maccor txt "THREE" (test support).
 
-The first loader written as ``harmonize(parse(source), declarations)``. It runs
-alongside the legacy ``maccor_txt`` loader and changes no existing behaviour —
-the legacy path stays the default until the port switches over. What it
-proves is that the vendor-specific part really is just parsing, and everything
-after it can be declared.
+This was the ``maccor_txt_native`` pilot in ``cellpy.readers.instruments``,
+the first loader written as ``harmonize(parse(source), declarations)``. The
+built-in ``maccor_txt`` loader is now contract-native (Stage 6, P2) and builds
+its declarations from the configuration modules, so the pilot moved here
+(#1367). It stays useful as an *independent* reference: its declarations are
+written by hand, so comparing it with ``maccor_txt`` catches a wrong
+``reset_granularity`` coming out of the configuration path.
 
-The Maccor "three" dialect (WMG/SIMBA) has three quirks worth naming, because
-they are the kind of thing that has to live *somewhere*:
+The Maccor "three" dialect (WMG/SIMBA) has three quirks worth naming:
 
 - **One signed capacity column.** ``mAmp-hr`` holds whichever direction is
   active, identified by the ``State`` column (C/D/R). Splitting it into the two
   native columns is a post hook, since no rename can express it.
 - **Duration strings.** ``TestTime`` looks like ``  0d 00:01:00.00``.
-- **Milli-everything.** Currents in mA, capacities in mAh, potentials in mV —
-  declared in ``raw_units``, converted once at ingestion by the framework, not
-  by hand here.
+- **Milli-everything.** Currents in mA, capacities in mAh, potentials in mV,
+  declared in ``raw_units`` and converted once at ingestion by the framework.
 
 Capacity granularity was determined from the data, not assumed: ``mAmp-hr``
 resets when the direction changes within a cycle and continues across
 same-direction steps, so once split by state each column is already
-cycle-cumulative — the harmonized-raw target. Hence ``PER_CYCLE``.
+cycle-cumulative. Hence ``PER_CYCLE``.
 """
 
 from __future__ import annotations
@@ -122,20 +122,18 @@ MACCOR_THREE = LoaderDeclarations(
     post_hooks=(split_capacity_by_state,),
     # Known-and-discarded: State/mAmp-hr are consumed by the split hook, ES is
     # a Maccor status flag, "Unnamed: 12" is a trailing-tab artifact.
-    # TODO(#560 tier port): mWatt-hr is an energy and should become a
-    # passthrough column instead of a discard (cellpy-core#139).
     dropped=("State", "ES", "mAmp-hr", "mWatt-hr", "Unnamed: 12"),
 )
 
 
-class MaccorTxtLoader:
-    """Maccor tab-delimited txt, two-stage style.
+class MaccorThreeReferenceLoader:
+    """Maccor tab-delimited txt, declared by hand (test reference).
 
     Conforms structurally to
     `InstrumentLoader`.
     """
 
-    name = "maccor_txt_native"
+    name = "maccor_three_reference"
     instrument = "maccor"
     supported_suffixes = (".txt",)
 

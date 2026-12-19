@@ -11,8 +11,8 @@ Two differences from the legacy version, both structural rather than semantic:
 
 - **Hooks run before renaming**, so these work on *vendor* column names. A hook
   that synthesises a column gives it a vendor-side name which the declarations
-  then map like any other (the ``maccor_txt_native`` pilot established the
-  pattern).
+  then map like any other (the Maccor pilot, now
+  ``tests/maccor_reference_support.py``, established the pattern).
 - **Polars, expression-based**, so the per-cycle Python loop is gone.
 
 The semantics are deliberately a faithful port, quirks included — see

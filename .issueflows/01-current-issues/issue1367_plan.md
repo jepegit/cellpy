@@ -106,7 +106,7 @@ and the conformance kit, unchanged except where rule 1 changes the frame.
 - Legacy-schema raw (`native_schema=False`) no longer carries vendor columns
   without a cellpy name (as the native default already did); `test_ID` is 0
   instead of None. Goldens regenerated.
-- `maccor_txt_native` (test-only pilot) left as is; remove with P4a.
+- `maccor_txt_native` (test-only pilot) moved to `tests/maccor_reference_support.py` as a hand-declared reference loader (step 6).
 
 ## arbin_sql / arbin_sql_7 port (step 4)
 

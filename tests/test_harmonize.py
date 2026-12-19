@@ -468,23 +468,26 @@ def test_harmonize_keeps_datapoint_num_a_column_not_an_index():
 
 
 @pytest.mark.essential
-def test_harmonized_per_cycle_capacities_match_the_legacy_pipeline():
+def test_harmonized_per_cycle_capacities_match_the_full_pipeline():
     """The correctness landmine of the whole loader port (loader plan §5).
 
     A wrong ``reset_granularity`` declaration does not raise — it silently
     rescales every capacity. The only thing that catches it is recomputing
     per-cycle capacities from the harmonized raw and comparing them against an
-    independent pipeline on the same file.
+    independent pipeline on the same file. Here the hand-declared reference
+    loader (``tests/maccor_reference_support.py``) is checked against
+    ``cellpy.get`` with the built-in ``maccor_txt`` loader, whose declarations
+    come from the configuration modules.
 
-    Note the legacy path shifts cycle numbers so they start at 1
-    (``set_cycle_number_not_zero``), which the native pilot does not; compare
-    by position, not by cycle number.
+    Note ``cellpy.get`` shifts cycle numbers so they start at 1
+    (``set_cycle_number_not_zero``), which the reference loader does not;
+    compare by position, not by cycle number.
     """
     import warnings
 
     import cellpy
     import cellpy.utils.example_data as ed
-    from cellpy.readers.instruments.maccor_txt_native import MaccorTxtLoader
+    from tests.maccor_reference_support import MaccorThreeReferenceLoader
 
     source = ed.maccor_file_path()
 
@@ -499,7 +502,7 @@ def test_harmonized_per_cycle_capacities_match_the_legacy_pipeline():
         legacy.schema.summary.discharge_capacity
     ].tolist()
 
-    raw = MaccorTxtLoader().load(source)[0].raw
+    raw = MaccorThreeReferenceLoader().load(source)[0].raw
     per_cycle = raw.group_by(SCHEMA.cycle_num, maintain_order=True).agg(
         pl.col(SCHEMA.cumulative_charge_capacity).last().alias("charge"),
         pl.col(SCHEMA.cumulative_discharge_capacity).last().alias("discharge"),
@@ -535,11 +538,11 @@ def test_a_wrong_granularity_declaration_would_be_caught():
     import warnings
 
     import cellpy.utils.example_data as ed
-    from cellpy.readers.instruments import maccor_txt_native as pilot
+    from tests import maccor_reference_support as pilot
 
     source = ed.maccor_file_path()
 
-    correct = pilot.MaccorTxtLoader().load(source)[0].raw
+    correct = pilot.MaccorThreeReferenceLoader().load(source)[0].raw
     correct_per_cycle = (
         correct.group_by(SCHEMA.cycle_num, maintain_order=True)
         .agg(pl.col(SCHEMA.cumulative_charge_capacity).last().alias("charge"))["charge"]
@@ -556,7 +559,7 @@ def test_a_wrong_granularity_declaration_would_be_caught():
         post_hooks=pilot.MACCOR_THREE.post_hooks,
     )
 
-    class WrongLoader(pilot.MaccorTxtLoader):
+    class WrongLoader(pilot.MaccorThreeReferenceLoader):
         declarations = wrong_declarations
 
     with warnings.catch_warnings():
