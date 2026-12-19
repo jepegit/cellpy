@@ -100,7 +100,7 @@ def test_can_load_is_a_suffix_check():
     face = builtin_loader("arbin_res")()
     assert face.can_load(Path("x.RES"))
     assert not face.can_load(Path("x.csv"))
-    assert not builtin_loader("arbin_sql")().can_load(Path("x.csv"))
+    assert not builtin_loader("pec_csv")().can_load(Path("x.res"))
 
 
 @pytest.mark.essential

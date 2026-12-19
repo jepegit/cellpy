@@ -62,8 +62,6 @@ BUILTIN_LOADERS: dict[str, LegacyLoaderSpec] = {
     spec.module: spec
     for spec in (
         LegacyLoaderSpec("arbin_res", "arbin", (".res",)),
-        LegacyLoaderSpec("arbin_sql", "arbin", ()),
-        LegacyLoaderSpec("arbin_sql_7", "arbin", ()),
         LegacyLoaderSpec("batmo_bdf", "batmo", (".csv",)),
         LegacyLoaderSpec("biologics_mpr", "biologics", (".mpr",)),
         LegacyLoaderSpec("custom", "custom", ()),

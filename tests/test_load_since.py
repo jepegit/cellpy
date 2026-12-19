@@ -202,21 +202,21 @@ def test_arbin_sql_load_since_filters_on_datapoint(monkeypatch):
         frame = mock if since_data_point is None else mock[mock["Data_Point"] > since_data_point]
         return frame.reset_index(drop=True), pd.DataFrame()
 
-    monkeypatch.setattr(arbin_sql.DataLoader, "_query_sql", fake_query)
+    monkeypatch.setattr(arbin_sql.LOADER, "_query_sql", fake_query)
 
-    chunk = arbin_sql.DataLoader().load_since("some_test", None)
+    chunk = arbin_sql.LOADER().load_since("some_test", None)
     assert seen == [None]
     assert chunk.new_raw.height == len(mock)
     # cycle 2 starts at Data_Point 30 -> marker 29
     assert chunk.marker.last_source_datapoint_num == 29
 
-    tail = arbin_sql.DataLoader().load_since("some_test", chunk.marker)
+    tail = arbin_sql.LOADER().load_since("some_test", chunk.marker)
     assert seen[-1] == 29
     assert tail.new_raw.height == 29
     assert int(tail.new_raw["datapoint_num"].min()) == 30
     assert tail.marker == chunk.marker
 
-    empty = arbin_sql.DataLoader().load_since("some_test", LoadMarker(last_source_datapoint_num=10**6))
+    empty = arbin_sql.LOADER().load_since("some_test", LoadMarker(last_source_datapoint_num=10**6))
     assert empty.new_raw.height == 0
 
 
@@ -239,11 +239,11 @@ def test_arbin_sql_query_gets_a_datapoint_clause(monkeypatch):
     monkeypatch.setattr(arbin_sql.pyodbc, "connect", fake_connect)
     monkeypatch.setattr(arbin_sql.pd, "read_sql_query", fake_read_sql_query)
 
-    arbin_sql.DataLoader()._query_sql("t", since_data_point=123)
+    arbin_sql.LOADER()._query_sql("t", since_data_point=123)
     data_queries = [q for q in queries if "IV_Basic_Table" in q]
     assert len(data_queries) == 1
     assert "ArbinPro8Data.dbo.IV_Basic_Table.Data_Point > 123" in data_queries[0]
 
     queries.clear()
-    arbin_sql.DataLoader()._query_sql("t")
+    arbin_sql.LOADER()._query_sql("t")
     assert all("Data_Point >" not in q for q in queries)

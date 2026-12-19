@@ -70,7 +70,7 @@ def _local_path(source: Any) -> pathlib.Path:
     return pathlib.Path(source)
 
 
-def build_data(source: Any, result: LoaderResult) -> Any:
+def build_data(source: Any, result: LoaderResult, *, is_db: bool = False, label: Any = None) -> Any:
     """The legacy ``Data`` shell for one `LoaderResult`.
 
     The framework stamps what the loader does not know: the ``FileID`` and
@@ -78,6 +78,12 @@ def build_data(source: Any, result: LoaderResult) -> Any:
     remote). The draft ``TestMeta`` and the optional ``CellMeta`` go into the
     meta boxes. ``raw`` is the result's frame (native names, pandas). The
     shell has no vendor summary table.
+
+    Args:
+        source: what was loaded (path, or a database test name).
+        result: the loader's result.
+        is_db: ``source`` is a database test, not a file.
+        label: ``loaded_from`` to record instead of ``source``.
     """
     import pandas as pd
 
@@ -87,8 +93,8 @@ def build_data(source: Any, result: LoaderResult) -> Any:
     from cellpycore.config import default_schema
 
     data = ds.Data()
-    data.loaded_from = source
-    fid = ds.FileID(source)
+    data.loaded_from = source if label is None else label
+    fid = ds.FileID(source, is_db=is_db) if is_db else ds.FileID(source)
     data.raw_data_files.append(fid)
     data.raw = result.raw.to_pandas()
     data.raw_data_files_length.append(len(data.raw))
@@ -153,6 +159,8 @@ class ContractLoaderBinding:
         # Read by the legacy loaders; harmless here.
         self._harmonized_prefetch_ok = False
         self.refuse_copying = False
+        #: A database loader takes a test name, not a file.
+        self.is_db = bool(getattr(loader_cls, "is_db", False))
 
     def __getattr__(self, name: str) -> Any:
         # Only called for names not found on the binding: parse,
@@ -200,11 +208,20 @@ class ContractLoaderBinding:
                 "%s: pre_processor_hook is not supported by ported loaders; ignored",
                 self.loader_cls.name,
             )
-        local = _local_path(source)
+        local = source if self.is_db else _local_path(source)
         results = self.loader.load(local, instrument_config=self.instrument_config, **kwargs)
         if results:
             self._raw_units = _units_as_dict(results[0].raw_units) or self._raw_units
-        shells = [build_data(source, result) for result in results]
+        labeller = getattr(self.loader, "source_label", None)
+        shells = [
+            build_data(
+                source,
+                result,
+                is_db=self.is_db,
+                label=labeller(source, result) if labeller is not None else None,
+            )
+            for result in results
+        ]
         return results, shells
 
     def loader_executor(self, source: Any, *args: Any, **kwargs: Any) -> Any:

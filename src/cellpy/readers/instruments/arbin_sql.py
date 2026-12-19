@@ -1,19 +1,20 @@
-"""arbin MS SQL Server data"""
+"""Arbin MS SQL Server data.
+
+Ported to the loader contract (Stage 6, P2, #1367): `ArbinSqlLoader` is a
+plain `InstrumentLoader` (``LOADER`` below), with no cellpy 1 base class.
+The source is a test name, not a file (``is_db = True``). The statistics
+table is not carried (vendor summary tables are not part of the contract).
+"""
 import cellpy.config as config
 
 import datetime
 import logging
+from pathlib import Path
 
 import pandas as pd
 import pyodbc
-from dateutil.parser import parse
 
-from cellpy.parameters.internal_settings import HeaderDict, get_headers_normal
-from cellpy.readers.data_structures import (
-    Data,
-)
 from cellpy.readers.instruments import _settings
-from cellpy.readers.instruments.base import BaseLoader
 from cellpy.readers.instruments.arbin_sql_config import arbin_sql_value
 
 logger = logging.getLogger(__name__)
@@ -110,135 +111,112 @@ def from_arbin_to_datetime(n):
     return time_in_str
 
 
-class DataLoader(BaseLoader):
-    """Class for loading arbin-data from MS SQL server."""
+RAW_UNITS = {"current": "A", "charge": "Ah", "mass": "g", "voltage": "V"}
 
-    instrument_name = "arbin_sql"
-    _is_db = True
+RAW_LIMITS = {
+    "current_hard": 0.000_000_000_000_1,
+    "current_soft": 0.000_01,
+    "stable_current_hard": 2.0,
+    "stable_current_soft": 4.0,
+    "stable_voltage_hard": 2.0,
+    "stable_voltage_soft": 4.0,
+    "stable_charge_hard": 0.001,
+    "stable_charge_soft": 5.0,
+    "ir_change": 0.00001,
+}
 
-    def __init__(self, *args, **kwargs):
-        """initiates the ArbinSQLLoader class"""
-        self.arbin_headers_normal = (
-            get_headers_normal()
-        )  # the column headers defined by Arbin
-        self.cellpy_headers_normal = (
-            get_headers_normal()
-        )  # the column headers defined by cellpy
-        self.arbin_headers_global = self.get_headers_global()
-        self.arbin_headers_aux_global = self.get_headers_aux_global()
-        self.arbin_headers_aux = self.get_headers_aux()
-        self.current_chunk = 0  # use this to set chunks to load
-        self.server = arbin_sql_value("SQL_server")
 
-    @staticmethod
-    def get_headers_normal():
-        """Defines the so-called normal column headings for Arbin SQL Server"""
-        # covered by cellpy at the moment
-        return get_headers_normal()
+def _declarations(loader_name: str = "arbin_sql"):
+    """``datetime_kind="arbin_epoch"``: ``Date_Time`` is integer 100 ns ticks since the Unix epoch."""
+    from cellpy.readers.instruments.config_declarations import declarations_from_renaming
 
-    @staticmethod
-    def get_headers_aux():
-        """Defines the so-called auxiliary table column headings for Arbin SQL Server"""
-        # not in use (yet)
-        headers = HeaderDict()
-        # - aux column headings (specific for Arbin)
-        headers["test_id_txt"] = "Test_ID"
-        headers["data_point_txt"] = "Data_Point"
-        headers["aux_index_txt"] = "Auxiliary_Index"
-        headers["data_type_txt"] = "Data_Type"
-        headers["x_value_txt"] = "X"
-        headers["x_dt_value"] = "dX_dt"
-        return headers
+    return declarations_from_renaming(RAW_UNITS, normal_headers_renaming_dict, "arbin_epoch", True, loader_name)
 
-    @staticmethod
-    def get_headers_aux_global():
-        """Defines the so-called auxiliary global column headings for Arbin SQL Server"""
-        # not in use yet
-        headers = HeaderDict()
-        # - aux global column headings (specific for Arbin)
-        headers["channel_index_txt"] = "Channel_Index"
-        headers["aux_index_txt"] = "Auxiliary_Index"
-        headers["data_type_txt"] = "Data_Type"
-        headers["aux_name_txt"] = "Nickname"
-        headers["aux_unit_txt"] = "Unit"
-        return headers
 
-    @staticmethod
-    def get_headers_global():
-        """Defines the so-called global column headings for Arbin SQL Server"""
-        # not in use yet
-        headers = HeaderDict()
-        # - global column headings (specific for Arbin)
-        headers["applications_path_txt"] = "Applications_Path"
-        headers["channel_index_txt"] = "Channel_Index"
-        headers["channel_number_txt"] = "Channel_Number"
-        headers["channel_type_txt"] = "Channel_Type"
-        headers["comments_txt"] = "Comments"
-        headers["creator_txt"] = "Creator"
-        headers["daq_index_txt"] = "DAQ_Index"
-        headers["item_id_txt"] = "Item_ID"
-        headers["log_aux_data_flag_txt"] = "Log_Aux_Data_Flag"
-        headers["log_chanstat_data_flag_txt"] = "Log_ChanStat_Data_Flag"
-        headers["log_event_data_flag_txt"] = "Log_Event_Data_Flag"
-        headers["log_smart_battery_data_flag_txt"] = "Log_Smart_Battery_Data_Flag"
-        headers["mapped_aux_conc_cnumber_txt"] = "Mapped_Aux_Conc_CNumber"
-        headers["mapped_aux_di_cnumber_txt"] = "Mapped_Aux_DI_CNumber"
-        headers["mapped_aux_do_cnumber_txt"] = "Mapped_Aux_DO_CNumber"
-        headers["mapped_aux_flow_rate_cnumber_txt"] = "Mapped_Aux_Flow_Rate_CNumber"
-        headers["mapped_aux_ph_number_txt"] = "Mapped_Aux_PH_Number"
-        headers["mapped_aux_pressure_number_txt"] = "Mapped_Aux_Pressure_Number"
-        headers["mapped_aux_temperature_number_txt"] = "Mapped_Aux_Temperature_Number"
-        headers["mapped_aux_voltage_number_txt"] = "Mapped_Aux_Voltage_Number"
-        headers["schedule_file_name_txt"] = (
-            "Schedule_File_Name"  # KEEP FOR CELLPY FILE FORMAT
-        )
-        headers["start_datetime_txt"] = "Start_DateTime"
-        headers["test_id_txt"] = "Test_ID"  # KEEP FOR CELLPY FILE FORMAT
-        headers["test_name_txt"] = "Test_Name"  # KEEP FOR CELLPY FILE FORMAT
-        return headers
+def _first(frame: pd.DataFrame, column: str):
+    if column not in frame.columns or frame.empty:
+        return None
+    value = frame[column].iloc[0]
+    if pd.isna(value):
+        return None
+    return value.item() if hasattr(value, "item") else value
 
-    @staticmethod
-    def get_raw_units():
-        raw_units = dict()
-        raw_units["current"] = "A"
-        raw_units["charge"] = "Ah"
-        raw_units["mass"] = "g"
-        raw_units["voltage"] = "V"
-        return raw_units
 
-    @staticmethod
-    def get_raw_limits():
-        """returns a dictionary with resolution limits"""
-        raw_limits = dict()
-        raw_limits["current_hard"] = 0.000_000_000_000_1
-        raw_limits["current_soft"] = 0.000_01
-        raw_limits["stable_current_hard"] = 2.0
-        raw_limits["stable_current_soft"] = 4.0
-        raw_limits["stable_voltage_hard"] = 2.0
-        raw_limits["stable_voltage_soft"] = 4.0
-        raw_limits["stable_charge_hard"] = 0.001
-        raw_limits["stable_charge_soft"] = 5.0
-        raw_limits["ir_change"] = 0.00001
-        return raw_limits
+def _start_datetime(ticks) -> str | None:
+    """ISO text (naive UTC) for Arbin ``Date_Time`` ticks, as ``harmonize`` decodes them."""
+    if ticks is None:
+        return None
+    return pd.Timestamp(int(ticks) * 100, unit="ns").isoformat()
+
+
+class ArbinSqlLoader:
+    """Loader for Arbin MS SQL Server (ArbinPro8) tests, by test name."""
+
+    name = "arbin_sql"
+    instrument = "arbin"
+    supported_suffixes = ()
+    #: The source is a database test name, not a file.
+    is_db = True
+    #: Framework-facing extras (not part of the contract).
+    raw_units = RAW_UNITS
+    raw_limits = RAW_LIMITS
+
+    def __init__(self, *, keep_passthrough: bool = False) -> None:
+        """
+        Args:
+            keep_passthrough: keep columns ``harmonize`` passes through
+                without a native name (``date_time``, ...). ``False`` gives
+                native columns only; ``from_raw`` passes ``True``.
+        """
+        self.keep_passthrough = keep_passthrough
+
+    def can_load(self, source: Path) -> bool:
+        """Never by suffix: a database loader is chosen by name."""
+        return False
+
+    def source_label(self, source, result) -> str:
+        """``server:test_name:test_id``, as the legacy loader recorded ``loaded_from``."""
+        return f"{arbin_sql_value('SQL_server')}:{source}:{result.test_meta.test_id}"
 
     def parse(self, source, **kwargs):
-        """Vendor stage: query the SQL Server into an Arbin-named frame.
-
-        The two-stage counterpart to `loader`, tapping the same
-        ``_query_sql`` read. It stops before ``_post_process`` — the rename, the
-        Arbin-integer datetime decode and the dtype coercion are declared and
-        handled by ``harmonize()``. No in-repo fixture exists (this needs a live
-        SQL Server), so the port is exercised at the declaration level; the
-        column map and ``datetime_kind`` mirror the parity-verified
-        ``arbin_sql_h5``, which shares the vendor's integer-tick timestamp.
-        """
+        """Vendor stage: the normal table for test ``source`` with Arbin names (polars)."""
         import polars as pl
 
-        self.name = source
-        self.is_db = True
-        data_df, _ = self._query_sql(self.name, since_data_point=kwargs.pop("since_data_point", None))
-        self._parsed = True
+        data_df, _ = self._query_sql(str(source), since_data_point=kwargs.pop("since_data_point", None))
         return pl.from_pandas(data_df.reset_index(drop=True))
+
+    def declarations(self):
+        """Column map and units from the module renaming dict."""
+        return _declarations(self.name)
+
+    def load(self, source, *, instrument_config=None, **kwargs):
+        """One `LoaderResult` for test ``source``."""
+        import polars as pl
+        from cellpycore.metadata.models import TestMeta
+
+        from cellpy.exceptions import LoaderError
+        from cellpy.readers.instruments.porting import harmonized_result
+
+        try:
+            data_df, _ = self._query_sql(str(source))
+        except Exception as exc:  # noqa: BLE001 - the contract wraps vendor failures
+            raise LoaderError(f"{self.name}: could not query {source}: {exc}") from exc
+        data_df = data_df.reset_index(drop=True)
+        test_id = _first(data_df, "Test_ID")
+        test_meta = TestMeta(
+            start_datetime=_start_datetime(_first(data_df, "Date_Time")),
+            test_id=0 if test_id is None else int(test_id),
+            channel=_first(data_df, "Channel_ID"),
+        )
+        result = harmonized_result(
+            self.name,
+            source,
+            pl.from_pandas(data_df),
+            _declarations(self.name),
+            test_meta=test_meta,
+            keep_passthrough=self.keep_passthrough,
+        )
+        return (result,)
 
     def load_since(self, source, marker=None):
         """Rows with ``Data_Point`` above the marker (`SupportsIncrementalLoad`, #780).
@@ -246,8 +224,7 @@ class DataLoader(BaseLoader):
         Seeks on ``LoadMarker.last_source_datapoint_num`` with one extra
         ``WHERE`` clause on the normal-table query. The returned marker is one
         below the first ``Data_Point`` of the last cycle read, so the next
-        call re-reads that cycle whole (see
-        ``cellpy.readers.instruments.incremental``).
+        call re-reads that cycle whole.
         """
         import polars as pl
 
@@ -272,152 +249,6 @@ class DataLoader(BaseLoader):
             new_raw=new_raw,
             marker=LoadMarker(last_source_datapoint_num=cycle_start - 1),
         )
-
-    def declarations(self):
-        """Declarations for Arbin SQL Server.
-
-        Derived from the module ``normal_headers_renaming_dict`` restricted to
-        real cellpy headers — the same set the legacy ``_post_process`` renames
-        by iterating ``arbin_headers_normal`` — so ``derive_column_maps`` gives
-        Arbin → native with ``Test_ID`` dropped as provenance. ``datetime_kind``
-        is ``"arbin_epoch"``: the vendor ``Date_Time`` is integer 100 ns ticks
-        since the Unix epoch.
-        """
-        from cellpy.readers.instruments.config_declarations import (
-            declarations_from_renaming,
-        )
-
-        return declarations_from_renaming(
-            self.get_raw_units(),
-            normal_headers_renaming_dict,
-            "arbin_epoch",
-            getattr(self, "_parsed", False),
-            "arbin_sql",
-        )
-
-    # TODO: rename this (for all instruments) to e.g. load
-    # TODO: implement more options (bad_cycles, ...)
-    def loader(self, name, **kwargs):
-        """returns a Data object with loaded data.
-
-        Loads data from arbin SQL server db.
-
-        Args:
-            name (str): name of the test
-
-        Returns:
-            new_tests (list of data objects)
-        """
-        # self.name = name
-        self.is_db = True
-        data_df, stat_df = self._query_sql(self.name)
-        aux_data_df = None  # Needs to be implemented
-        meta_data = None  # Should be implemented
-
-        # init data
-
-        # selecting only one value (might implement multi-channel/id use later)
-        test_id = data_df["Test_ID"].iloc[0]
-        id_name = f"{arbin_sql_value('SQL_server')}:{name}:{test_id}"
-
-        channel_id = data_df["Channel_ID"].iloc[0]
-
-        data = Data()
-        data.loaded_from = id_name
-        data.channel_index = channel_id
-        data.test_ID = test_id
-        data.test_name = name
-
-        # The following metadata is not implemented yet for SQL loader:
-        data.creator = None
-        data.schedule_file_name = None
-        data.start_datetime = None  # REMARK! convert to datetime when implementing
-
-        # Generating a FileID project:
-        self.generate_fid()
-        data.raw_data_files.append(self.fid)
-
-        data.raw = data_df
-        data.raw_data_files_length.append(len(data_df))
-        data.summary = stat_df
-        data = self._post_process(data)
-        data = self.identify_last_data_point(data)
-
-        return data
-
-    def _post_process(self, data, **kwargs):
-        # TODO: move this to parent
-
-        fix_datetime = kwargs.pop("fix_datetime", True)
-        set_index = kwargs.pop("set_index", True)
-        rename_headers = kwargs.pop("rename_headers", True)
-        extract_start_datetime = kwargs.pop("extract_start_datetime", True)
-        set_dtypes = kwargs.pop("set_dtypes", True)
-
-        # TODO:  insert post-processing and div tests here
-        #    - check dtypes
-
-        # Remark that we also set index during saving the file to hdf5 if
-        #   it is not set.
-
-        if rename_headers:
-            columns = {}
-            for key in self.arbin_headers_normal:
-                old_header = normal_headers_renaming_dict.get(key, None)
-                new_header = self.cellpy_headers_normal[key]
-                if old_header:
-                    columns[old_header] = new_header
-                logger.debug(
-                    f"processing cellpy normal header key '{key}':"
-                    f" old_header='{old_header}' -> new_header='{new_header}'"
-                )
-            logger.debug(f"renaming dict: {columns}")
-            data.raw.rename(index=str, columns=columns, inplace=True)
-            try:
-                columns = {}
-                for key, old_header in summary_headers_renaming_dict.items():
-                    try:
-                        columns[old_header] = self.cellpy_headers_normal[key]
-                    except KeyError:
-                        columns[old_header] = old_header.lower()
-                data.summary.rename(index=str, columns=columns, inplace=True)
-            except Exception as e:
-                logger.debug(f"Could not rename summary df ::\n{e}")
-
-        if fix_datetime:
-            h_datetime = self.cellpy_headers_normal.datetime_txt
-            data.raw[h_datetime] = data.raw[h_datetime].apply(from_arbin_to_datetime)
-
-            if h_datetime in data.summary:
-                data.summary[h_datetime] = data.summary[h_datetime].apply(
-                    from_arbin_to_datetime
-                )
-
-        if set_index:
-            hdr_data_point = self.cellpy_headers_normal.data_point_txt
-            if data.raw.index.name != hdr_data_point:
-                data.raw = data.raw.set_index(hdr_data_point, drop=False)
-
-        if extract_start_datetime:
-            hdr_date_time = self.arbin_headers_normal.datetime_txt
-            data.start_datetime = parse(data.raw[hdr_date_time].iat[0][:-7])
-
-        if set_dtypes:
-            logger.debug("setting data types")
-            # test_time_txt = self.cellpy_headers_normal.test_time_txt
-            # step_time_txt = self.cellpy_headers_normal.step_time_txt
-            date_time_txt = self.cellpy_headers_normal.datetime_txt
-            logger.debug("converting to datetime format")
-            try:
-                # data.raw[test_time_txt] = pd.to_timedelta(data.raw[test_time_txt])  # cellpy is not ready for this
-                # data.raw[step_time_txt] = pd.to_timedelta(data.raw[step_time_txt])  # cellpy is not ready for this
-                data.raw[date_time_txt] = pd.to_datetime(
-                    data.raw[date_time_txt], format=_settings.date_time_format()
-                )
-            except ValueError:
-                logger.debug("could not convert to datetime format")
-
-        return data
 
     def _query_sql(self, name, since_data_point=None):
         """Query the normal and statistics tables for test ``name``.
@@ -487,3 +318,6 @@ class DataLoader(BaseLoader):
         stat_df = pd.concat(stats_df, axis=0)
 
         return data_df, stat_df
+
+
+LOADER = ArbinSqlLoader

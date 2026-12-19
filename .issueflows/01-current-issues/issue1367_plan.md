@@ -107,3 +107,13 @@ and the conformance kit, unchanged except where rule 1 changes the frame.
   without a cellpy name (as the native default already did); `test_ID` is 0
   instead of None. Goldens regenerated.
 - `maccor_txt_native` (test-only pilot) left as is; remove with P4a.
+
+## arbin_sql / arbin_sql_7 port (step 4)
+
+- `ArbinSqlLoader`, `ArbinSql7Loader`: `is_db = True`, `supported_suffixes = ()`,
+  `can_load` is always False (chosen by name). `source_label()` gives the
+  legacy `loaded_from` (`server:test:test_id`).
+- Binding: a database source goes to `load()` unchanged; `FileID(is_db=True)`.
+- The statistics table is not carried (plan finding 2). `start_datetime`
+  for arbin_sql is naive UTC from the first tick (as arbin_sql_h5).
+- Tests mock `_query_sql` (`tests/test_sql.py`, `tests/test_load_since.py`).
