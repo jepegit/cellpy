@@ -1,6 +1,6 @@
 {
   "instrument": "pec_csv",
-  "n_columns": 37,
+  "n_columns": 38,
   "n_rows": 16255,
   "source": "testdata/data/pec.csv",
   "suite": "loader_pec_csv"

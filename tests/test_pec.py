@@ -12,7 +12,8 @@ from cellpycore.config import default_schema
 import cellpy
 from cellpy import log
 from cellpy.readers.instruments.pec_csv import (
-    DataLoader,
+    LOADER,
+    PecCsvReader,
     group_pec_csv_files_by_lot,
     load_pec_csv_groups_by_lot,
 )
@@ -47,35 +48,33 @@ def _header_line_after_skiprows(path: Path, skiprows: int) -> str:
 def test_detect_pec_header_row(relative_path, expected_skiprows):
     repo_root = Path(__file__).resolve().parents[1]
     path = repo_root / relative_path
-    loader = DataLoader()
-    loader.name = path
-    loader.copy_to_temporary()
+    reader = PecCsvReader()
+    reader.temp_file_path = path
 
-    skiprows = loader._find_header_length()
+    skiprows = reader._find_header_length()
 
     assert skiprows == expected_skiprows
     assert _header_line_after_skiprows(path, skiprows).startswith("Test,Cell,Rack,Shelf,Position,")
 
 
-def test_loader_executor_parses_pec_export():
-    repo_root = Path(__file__).resolve().parents[1]
-    path = repo_root / "testdata/data/pec.csv"
-    loader = DataLoader()
+def test_loader_parses_pec_export():
+    from cellpy.readers.instruments.binding import ContractLoaderBinding
 
-    data = loader.loader_executor(path)
+    path = PEC_CSV
+    data = ContractLoaderBinding(LOADER).loader_executor(path)
     raw = data.raw
-    headers = loader.headers_normal
+    s = default_schema().raw
 
     assert not raw.empty
     assert data.start_datetime == datetime(2019, 2, 22, 16, 21, 35)
     assert data.test_ID == "187"
     assert data.custom_info["pec_metadata"]["lot_id"] is None
-    assert raw[headers.data_point_txt].iloc[0] == 1
-    assert raw[headers.cycle_index_txt].min() == 1
-    assert raw[headers.voltage_txt].iloc[0] == pytest.approx(3.272632)
-    assert raw[headers.current_txt].iloc[5] == pytest.approx(-1.6339)
-    assert raw[headers.discharge_capacity_txt].iloc[6] == pytest.approx(0.000455)
-    assert raw[headers.discharge_energy_txt].iloc[6] == pytest.approx(0.001487)
+    assert raw[s.datapoint_num].iloc[0] == 1
+    assert raw[s.cycle_num].min() == 1
+    assert raw[s.potential].iloc[0] == pytest.approx(3.272632)
+    assert raw[s.current].iloc[5] == pytest.approx(-1.6339)
+    assert raw[s.cumulative_discharge_capacity].iloc[6] == pytest.approx(0.000455)
+    assert raw[s.cumulative_discharge_energy].iloc[6] == pytest.approx(0.001487)
 
 
 def test_group_pec_csv_files_by_lot_sorts_by_numeric_test_id():
@@ -124,15 +123,15 @@ def test_set_instrument(cellpy_data_instance, parameters):
 
 
 def test_get_reads_the_csv_once(monkeypatch):
-    """The harmonized raw comes from parse(); loader() must not read the file again."""
+    """The load reads the csv once (there is no legacy shell to build any more)."""
     reads = []
-    read_csv = DataLoader._read_csv
+    read_csv = PecCsvReader._read_csv
 
     def counting_read_csv(self):
         reads.append(self.name)
         return read_csv(self)
 
-    monkeypatch.setattr(DataLoader, "_read_csv", counting_read_csv)
+    monkeypatch.setattr(PecCsvReader, "_read_csv", counting_read_csv)
     c = cellpy.get(PEC_CSV, **GET_KWARGS)
 
     assert len(reads) == 1
@@ -164,13 +163,15 @@ def test_empty_passthrough_columns_keeps_only_core_columns_and_the_cell_id():
 
 def test_passthrough_columns_must_be_a_list_of_names():
     with pytest.raises(TypeError, match="passthrough_columns"):
-        DataLoader(passthrough_columns="temp_degc")
+        PecCsvReader(passthrough_columns="temp_degc")
+    with pytest.raises(TypeError, match="passthrough_columns"):
+        cellpy.get(PEC_CSV, passthrough_columns="temp_degc", **GET_KWARGS)
 
 
 def test_clock_columns_convert_like_timestamp_to_seconds():
     values = pd.Series(["00:00:00.002", "123:04:05.500", None, "01:02:03", "junk"], dtype="str")
 
-    seconds = DataLoader._clock_to_seconds(values).to_numpy()
+    seconds = PecCsvReader._clock_to_seconds(values).to_numpy()
 
     np.testing.assert_array_equal(seconds, [0.002, 443045.5, np.nan, 3723.0, np.nan])
-    assert seconds[1] == DataLoader.timestamp_to_seconds("123:04:05.500")
+    assert seconds[1] == PecCsvReader.timestamp_to_seconds("123:04:05.500")

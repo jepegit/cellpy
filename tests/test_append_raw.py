@@ -44,13 +44,13 @@ def full_cell():
 def loader_reads(monkeypatch):
     """File names passed to the PEC loader from here on."""
     reads = []
-    original = pec_csv.DataLoader.loader
+    original = pec_csv.LOADER.load
 
-    def spy(self, file_name, *args, **kwargs):
-        reads.append(Path(str(file_name)).name)
-        return original(self, file_name, *args, **kwargs)
+    def spy(self, source, *args, **kwargs):
+        reads.append(Path(str(source)).name)
+        return original(self, source, *args, **kwargs)
 
-    monkeypatch.setattr(pec_csv.DataLoader, "loader", spy)
+    monkeypatch.setattr(pec_csv.LOADER, "load", spy)
     return reads
 
 
