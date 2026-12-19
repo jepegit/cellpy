@@ -4,7 +4,8 @@
 single-file raw loading through the two-stage ``harmonize(parse())`` pipeline.
 Set it to ``False`` for the emergency ``loader()+to_native`` fallback.
 
-biologics_mpr covers the clean end-to-end path (epoch_time_utc / mask).
+biologics_mpr covers the clean end-to-end path (epoch_time_utc / mask);
+the off-switch test uses pec_csv, which still has the cellpy 1 path.
 ``arbin_res`` with the wide-aux fixture covers the #621 regressions
 (aux survival + datapoint preservation).
 """
@@ -49,8 +50,12 @@ def test_default_is_on_so_raw_has_epoch_time_utc():
 
 @pytest.mark.essential
 def test_flip_off_falls_back_to_loader_to_native(harmonized_raw_off):
-    """Emergency off-switch restores the rename path (date_time, no epoch)."""
-    c = _get()
+    """Emergency off-switch restores the rename path (date_time, no epoch).
+
+    Only loaders still on the cellpy 1 shell have that path; a ported loader
+    (Stage 6, #1367/#1368) always harmonizes. pec_csv is ported last.
+    """
+    c = _get("testdata/data/pec.csv", "pec_csv")
     assert "epoch_time_utc" not in c.data.raw.columns
     assert "date_time" in c.data.raw.columns or "datetime" in [
         c.lower() for c in c.data.raw.columns
