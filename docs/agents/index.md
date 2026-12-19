@@ -721,6 +721,7 @@ Other measured knobs for a slow first batch load:
 | Tutorials | [Examples](../examples/index.md) |
 | ICA / DVA | [How-to](../guides/ica.md), [API](../api/ica.md) |
 | API signatures | [API reference](../api/index.md) |
+| Read a new instrument format (write a loader) | [Loader plugin guide](../guides/writing_a_loader_plugin.md) |
 | Contribute to cellpy itself | [Developers guide](../contributing/developers_guide/index.md) |
 
 ## Maintaining this page

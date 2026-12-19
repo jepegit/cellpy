@@ -194,7 +194,7 @@ plotting.raw_plot(c, width=1200, height=400)
 ## Using the "local_instrument" loader
 
 This loader is used for loading data using the corresponding local yaml file with definitions on how the data should be loaded. This loader
-is based on the ``TxtLoader`` and can only be used to load csv-type files.
+reads delimited text (csv-type) files only. To support a new format in code, see the [loader plugin guide](../guides/writing_a_loader_plugin.md).
 As a "short-cut", this loader will be used if you set the ``instrument`` to the name of the instrument file (with the ``.yml`` extension) e.g.
 ``c = cellpy.get(rawfile, instrument="instrumentfile.yml")``.
 The default instrument file is defined in your cellpy configuration file:

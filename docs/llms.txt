@@ -22,6 +22,7 @@
 - [Compute ICA / DVA](https://cellpy.readthedocs.io/en/latest/guides/ica/)
 - [Pull cell metadata from a lab database](https://cellpy.readthedocs.io/en/latest/guides/metadata_sources/)
 - [Batch processing](https://cellpy.readthedocs.io/en/latest/examples/batch_utility/cellpy_batch_processing/)
+- [Write an instrument loader plugin](https://cellpy.readthedocs.io/en/latest/guides/writing_a_loader_plugin/)
 
 ## Reference
 
