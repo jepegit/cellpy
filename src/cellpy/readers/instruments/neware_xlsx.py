@@ -12,7 +12,6 @@ from cellpy.exceptions import WrongFileVersion
 from cellpy.parameters.internal_settings import HeaderDict, get_headers_normal
 from cellpy.readers.data_structures import Data
 from cellpy.readers.instruments import _settings
-from cellpy.readers.instruments.base import BaseLoader
 from cellpy.readers.instruments.processors import post_processors as pp
 
 logger = logging.getLogger(__name__)
@@ -37,14 +36,30 @@ def to_datetime(n):
     return time_in_str
 
 
-class DataLoader(BaseLoader):
-    """Class for loading Neware data exported as xlsx."""
+class NewareXlsxLoader:
+    """Loader for Neware data exported as xlsx (experimental).
 
-    instrument_name = "neware_xlsx"
-    raw_ext = "xlsx"
+    Ported to the loader contract (Stage 6, P3, #1368). `parse` reads the
+    ``record`` / ``step`` sheets, renames to cellpy headers, converts the
+    times to seconds and splits the capacity by step type (the cellpy 1
+    ``loader()`` recipe); `declarations` maps that frame to native names.
+    """
 
-    def __init__(self, *args, **kwargs):
-        """initiates the neware xlsx reader class"""
+    name = "neware_xlsx"
+    instrument = "neware"
+    supported_suffixes = (".xlsx",)
+
+    def __init__(self, *, keep_passthrough: bool = False, **kwargs):
+        """
+        Args:
+            keep_passthrough: keep columns ``harmonize`` passes through
+                without a native name. ``False`` gives native columns only;
+                ``from_raw`` passes ``True``.
+        """
+        self.keep_passthrough = keep_passthrough
+        self._parsed_raw = None
+        self._meta = {}
+        self.temp_file_path = None
         self.raw_headers_normal = None  # the column headers defined by Neware
         self.cellpy_headers_normal = (
             get_headers_normal()
@@ -130,72 +145,99 @@ class DataLoader(BaseLoader):
         raw_limits["ir_change"] = 0.00001
         return raw_limits
 
+    @property
+    def raw_units(self) -> dict:
+        """Raw units (framework-facing extra)."""
+        return self.get_raw_units()
+
+    @property
+    def raw_limits(self) -> dict:
+        """Resolution limits (framework-facing extra)."""
+        return self.get_raw_limits()
+
+    def can_load(self, source) -> bool:
+        return pathlib.Path(source).suffix.lower() in self.supported_suffixes
+
     # TODO: extract units from the file and link it to the get_raw_units method
-    # TODO: extract meta from the file
-    def loader(self, name, **kwargs):
-        """returns a Data object with loaded data.
+    def parse(self, source, **kwargs):
+        """Vendor stage: the export as a cellpy-named frame (polars)."""
+        import polars as pl
 
-        Loads data from a Neware xlsx export.
-
-        Args:
-            name (str): name of the file
-
-        Returns:
-            data object
-        """
-        # self.name = name
-        # self.copy_to_temporary()
-        logger.critical("Experimental loader for neware xlsx files")
-        data_df, meta = self._query()
-
+        self.temp_file_path = pathlib.Path(source)
+        data_df, self._meta = self._query()
         self.normal_headers_renaming_dict = self.get_normal_headers_renaming_dict()
+        self.config_params = kwargs.get("config_params") or ModelParameters(
+            {
+                "column_name": "step_type",  # renamed from "Step Type" in _post_process
+                "charge_keys": ["CC Chg"],
+                "discharge_keys": ["CC DChg"],
+                "rest_keys": ["Rest"],
+            }
+        )
         data = Data()
-
-        if kwargs.get("config_params"):
-            self.config_params = kwargs.get("config_params")
-        else:
-            self.config_params = ModelParameters(
-                {
-                    "column_name": "step_type",  # changed from "Step Type" in the _query method
-                    "charge_keys": ["CC Chg"],
-                    "discharge_keys": ["CC DChg"],
-                    "rest_keys": ["Rest"],
-                }
-            )
-
-        # some metadata is available in the info_df part of the h5 file
-        data.loaded_from = self.name
-
-        if meta.keys():
-            data.test_name = meta.get(name, "unknown")
-            data.custom_info = meta
-
-            if start_time := meta.get("start_time"):
-                # TODO: implement conversion to datetime
-                logger.debug(f"start_time: {start_time}")
-
-            if end_time := meta.get("end_time"):
-                # TODO: implement conversion to datetime
-                logger.debug(f"end-time: {end_time}")
-            if units := meta.get("units"):
-                # TODO: implement handling of units and updating get_raw_units
-                logger.debug(f"units: {units}")
-
-            # TODO: implement handling of the rest of the meta data
-
-        # Generating a FileID project:
-        self.generate_fid()
-        data.raw_data_files.append(self.fid)
-
         data.raw = data_df
-        data.raw_data_files_length.append(len(data_df))
-        data.summary = (
-            pd.DataFrame()
-        )  # creating an empty frame - loading summary is not implemented yet
+        data.summary = pd.DataFrame()
         data = self._post_process(data)
-        data = self.identify_last_data_point(data)
+        self._parsed_raw = data.raw
+        return pl.from_pandas(data.raw.reset_index(drop=True))
 
-        return data
+    def declarations(self):
+        """Declarations for the frame `parse` made.
+
+        Capacities keep the default ``PER_CYCLE`` granularity, which leaves
+        the values as the cellpy 1 loader gave them.
+
+        Raises:
+            LoaderError: before `parse`.
+        """
+        from cellpycore.units import CellpyUnits
+
+        from cellpy.exceptions import LoaderError
+        from cellpy.readers.instruments.config_declarations import derive_column_maps
+        from cellpy.readers.instruments.declarations import LoaderDeclarations
+
+        if self._parsed_raw is None:
+            raise LoaderError("neware_xlsx.declarations() was called before parse().")
+        produced = set(self._parsed_raw.columns)
+        renaming = {attr: name for attr, name in get_headers_normal().items() if name in produced}
+        column_map, passthrough, _ = derive_column_maps(renaming)
+        raw_units = {key: value for key, value in self.get_raw_units().items() if hasattr(CellpyUnits(), key)}
+        claimed = set(column_map) | set(passthrough)
+        return LoaderDeclarations(
+            column_map=column_map,
+            raw_units=CellpyUnits(**raw_units),
+            passthrough=passthrough,
+            dropped=tuple(column for column in self._parsed_raw.columns if column not in claimed),
+            datetime_kind="datetime",
+        )
+
+    def load(self, source, *, instrument_config=None, **kwargs):
+        """One `LoaderResult` for the test in ``source``."""
+        from cellpycore.metadata.models import TestMeta
+
+        from cellpy.exceptions import LoaderError
+        from cellpy.readers.instruments.porting import harmonized_result
+
+        logger.info("Experimental loader for neware xlsx files")
+        try:
+            vendor = self.parse(source, **kwargs)
+        except LoaderError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - the contract wraps vendor failures
+            raise LoaderError(f"{self.name}: could not read {source}: {exc}") from exc
+        start = None
+        datetime_col = self.cellpy_headers_normal.datetime_txt
+        if len(self._parsed_raw) and datetime_col in self._parsed_raw.columns:
+            start = pd.Timestamp(self._parsed_raw[datetime_col].iloc[0]).isoformat()
+        result = harmonized_result(
+            self.name,
+            source,
+            vendor,
+            self.declarations(),
+            test_meta=TestMeta(start_datetime=start),
+            keep_passthrough=self.keep_passthrough,
+        )
+        return (result,)
 
     def _post_process(self, data):
         set_index = False
@@ -320,15 +362,13 @@ class DataLoader(BaseLoader):
         if file_format == "xls":
             engine = "xlrd"
             logger.debug(
-                f"parsing with pandas.read_excel using {engine} (old format): {self.name}"
+                f"parsing with pandas.read_excel using {engine} (old format): {file_name}"
             )
             raise WrongFileVersion("reading old xls not implemented yet")
 
         elif file_format == "xlsx":
             engine = "openpyxl"
-            logger.critical(
-                f"parsing with pandas.read_excel using {engine}: {self.name}"
-            )
+            logger.debug(f"parsing with pandas.read_excel using {engine}: {file_name}")
 
         else:
             raise IOError(
@@ -440,3 +480,6 @@ class DataLoader(BaseLoader):
             data_frame.loc[mask, hdr_step_index] = int(step_index)
 
         return data_frame, meta_dict
+
+
+LOADER = NewareXlsxLoader

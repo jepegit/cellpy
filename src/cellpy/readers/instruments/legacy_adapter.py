@@ -65,7 +65,6 @@ BUILTIN_LOADERS: dict[str, LegacyLoaderSpec] = {
         LegacyLoaderSpec("ext_nda_reader", "neware", (".nda", ".ndax")),
         LegacyLoaderSpec("local_instrument", "local", ()),
         LegacyLoaderSpec("neware_nda", "neware", (".nda", ".ndax")),
-        LegacyLoaderSpec("neware_xlsx", "neware", (".xlsx",)),
         LegacyLoaderSpec("pec_csv", "pec", (".csv",)),
     )
 }
