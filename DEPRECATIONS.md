@@ -17,6 +17,12 @@ uv run python -m cellpy._deprecation
 | `cellpy.parameters.prms._sort_if_subprocess` | `config.instruments.Arbin.sort_if_subprocess` | 2.3 | 2.5 |
 | `cellpy.parameters.prms._sub_process_path` | `config.instruments.Arbin.sub_process_path` | 2.3 | 2.5 |
 | `cellpy.parameters.prms._use_local_fastnda` | `config.instruments.Neware.use_local_fastnda` | 2.3 | 2.5 |
+| `cellpy.readers.instruments.base.AtomicLoad` | `a plain InstrumentLoader class (cellpy.readers.instruments.contract; see docs/guides/writing_a_loader_plugin.md)` | 2.4 | 2.6 |
+| `cellpy.readers.instruments.base.AutoLoader` | `a plain InstrumentLoader class (cellpy.readers.instruments.contract; see docs/guides/writing_a_loader_plugin.md)` | 2.4 | 2.6 |
+| `cellpy.readers.instruments.base.BaseLoader` | `a plain InstrumentLoader class (cellpy.readers.instruments.contract; see docs/guides/writing_a_loader_plugin.md)` | 2.4 | 2.6 |
+| `cellpy.readers.instruments.base.TxtLoader` | `a plain InstrumentLoader class (cellpy.readers.instruments.contract; see docs/guides/writing_a_loader_plugin.md)` | 2.4 | 2.6 |
+| `cellpy.readers.instruments.processors.post_processors` | `a plain InstrumentLoader class (cellpy.readers.instruments.contract; see docs/guides/writing_a_loader_plugin.md)` | 2.4 | 2.6 |
+| `cellpy.readers.instruments.processors.pre_processors` | `a plain InstrumentLoader class (cellpy.readers.instruments.contract; see docs/guides/writing_a_loader_plugin.md)` | 2.4 | 2.6 |
 | `cellpy.utils.collectors` | `cellpy.collect (collectors) / cellpy.plotting (figure and legend helpers)` | 2.3 | 2.5 |
 | `cellpy.utils.helpers.concat_summaries` | `cellpy.collect.collect_summaries` | 2.3 | 2.5 |
 | `cellpy.utils.ica` | `cellpy.ica` | 2.3 | 2.5 |

@@ -62,7 +62,7 @@ The `cellpy` source code is structured as follows:
 │   │   ├── 📂 loader_specific_modules
 │   │   │   ├── 🐍 __init__.py
 │   │   │   └── 🐍 biologic_file_format.py
-│   │   ├── 📂 processors
+│   │   ├── 📂 processors          (deprecated shims, removed in 2.6)
 │   │   │   ├── 🐍 __init__.py
 │   │   │   ├── 🐍 post_processors.py
 │   │   │   └── 🐍 pre_processors.py

@@ -1,14 +1,17 @@
-"""
-When you make a new loader you have to subclass the Loader class.
-Remember also to register it in cellpy.cellreader.
+"""The cellpy 1 loader shell: ``AtomicLoad``, ``BaseLoader``, ``AutoLoader``, ``TxtLoader``.
 
-(for future development, not used very efficiently yet).
+Deprecated in 2.4 (Stage 6 P4a, #1369) and removed in 2.6. Every built-in
+loader is a plain ``InstrumentLoader`` class now
+(``cellpy.readers.instruments.contract``); write new loaders that way, as
+docs/guides/writing_a_loader_plugin.md shows. Subclassing one of these
+classes outside cellpy warns once (``DeprecationWarning``).
 """
 
 import abc
 import logging
 import pathlib
 import shutil
+import sys
 import tempfile
 from abc import ABC
 from typing import List, Union
@@ -23,12 +26,27 @@ from cellpy.readers.instruments.configurations import (
     ModelParameters,
     register_configuration_from_module,
 )
-from cellpy.readers.instruments.processors import post_processors, pre_processors
-from cellpy.readers.instruments.processors.post_processors import (
+from cellpy.readers.instruments import _post_processors as post_processors
+from cellpy.readers.instruments import _pre_processors as pre_processors
+from cellpy.readers.instruments._post_processors import (
     ORDERED_POST_PROCESSING_STEPS,
 )
 
 logger = logging.getLogger(__name__)
+
+#: The deprecation of the shell and the processors modules (P4a, #1369).
+DEPRECATION_INTRODUCED = "2.4"
+DEPRECATION_REMOVAL = "2.6"
+LOADER_REPLACEMENT = (
+    "a plain InstrumentLoader class (cellpy.readers.instruments.contract; "
+    "see docs/guides/writing_a_loader_plugin.md)"
+)
+#: The classes that warn when subclassed outside cellpy, most derived first.
+DEPRECATED_SHELL_CLASSES = ("TxtLoader", "AutoLoader", "BaseLoader", "AtomicLoad")
+
+
+def _deprecated_name(class_name: str) -> str:
+    return f"cellpy.readers.instruments.base.{class_name}"
 
 MINIMUM_SELECTION = [
     "Data_Point",
@@ -96,9 +114,29 @@ def query_csv(
 
 
 class AtomicLoad:
-    """Atomic loading class"""
+    """Atomic loading class (deprecated, removed in 2.6; see the module docstring)."""
 
     instrument_name = "atomic_loader"
+
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        if cls.__module__.split(".")[0] == "cellpy":
+            return
+        from cellpy._deprecation import warn_once
+
+        bases = {klass.__name__ for klass in cls.__mro__[1:] if klass.__module__ == __name__}
+        shell = next(name for name in DEPRECATED_SHELL_CLASSES if name in bases)
+        # point the warning at the class statement (ABCMeta.__new__ sits between)
+        level, frame = 2, sys._getframe(1)
+        while frame is not None and frame.f_globals.get("__name__") == "abc":
+            level, frame = level + 1, frame.f_back
+        warn_once(
+            _deprecated_name(shell),
+            LOADER_REPLACEMENT,
+            removal=DEPRECATION_REMOVAL,
+            introduced=DEPRECATION_INTRODUCED,
+            stacklevel=level,
+        )
 
     _name = None
     _temp_file_path = None

@@ -38,7 +38,7 @@ class BatmoBdfLoader(ConfigTxtLoader):
         import polars as pl
 
         from cellpy.readers.data_structures import Data
-        from cellpy.readers.instruments.processors import post_processors
+        from cellpy.readers.instruments import _post_processors as post_processors
 
         vendor, params, _ = self._read(source, kwargs)
         self._config_params = params

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from cellpy.readers.instruments.processors.pre_processors import remove_empty_lines
+from cellpy.readers.instruments._pre_processors import remove_empty_lines
 
 
 @pytest.mark.essential

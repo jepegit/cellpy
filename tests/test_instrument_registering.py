@@ -1,4 +1,5 @@
 import logging
+import warnings
 from abc import ABC
 
 import pytest
@@ -10,33 +11,37 @@ from cellpy import config, log
 from . import instrument_configuration_module
 
 
-class MockLoader(AutoLoader, ABC):
-    """This is a minimal subclass of AutoLoader that
-    reads its configuration from the 'instrument_configuration_module'
-    located in the 'tests' directory.
-    """
+with warnings.catch_warnings():
+    # AutoLoader is deprecated (removed in 2.6, #1369); this checks it still works.
+    warnings.simplefilter("ignore", DeprecationWarning)
 
-    def pre_init(self):
-        self.supported_models = None
-        self.default_model = None
-        self.auto_register_config = False
-        self.config_params = register_configuration_from_module(
-            name="test",
-            _m=instrument_configuration_module,
-        )
+    class MockLoader(AutoLoader, ABC):
+        """This is a minimal subclass of AutoLoader that
+        reads its configuration from the 'instrument_configuration_module'
+        located in the 'tests' directory.
+        """
 
-    def parse_formatter_parameters(self):
-        pass
+        def pre_init(self):
+            self.supported_models = None
+            self.default_model = None
+            self.auto_register_config = False
+            self.config_params = register_configuration_from_module(
+                name="test",
+                _m=instrument_configuration_module,
+            )
 
-    def parse_loader_parameters(self):
-        pass
+        def parse_formatter_parameters(self):
+            pass
 
-    def query_file(self):
-        pass
+        def parse_loader_parameters(self):
+            pass
 
-    @staticmethod
-    def return_42():
-        return 42
+        def query_file(self):
+            pass
+
+        @staticmethod
+        def return_42():
+            return 42
 
 
 log.setup_logging(default_level=logging.DEBUG, testing=True)

@@ -1,60 +1,26 @@
-"""Pre-processing methods for instrument loaders.
+"""Deprecated: the cellpy 1 loader pre-processors (Stage 6 P4a, #1369).
 
-All methods must implement the following parameters/arguments::
-
-    - filename: Union[str, pathlib.Path]
-    - *args and **kwargs: Any additional parameters/arguments should be supported.
-
-All methods should return None (i.e. nothing).
-
+Importing this module warns once (``DeprecationWarning``); it goes in 2.6
+with the legacy loader shell. Write a loader for the ``InstrumentLoader``
+protocol instead (see docs/guides/writing_a_loader_plugin.md); vendor
+clean-up after parsing belongs in ``cellpy.readers.instruments.hooks``.
 """
 
-import logging
-import pathlib
-import tempfile
-import uuid
-from typing import Union
+from cellpy._deprecation import warn_once
+from cellpy.readers.instruments import _pre_processors as _impl
+from cellpy.readers.instruments.base import DEPRECATION_INTRODUCED, DEPRECATION_REMOVAL, LOADER_REPLACEMENT
 
-logger = logging.getLogger(__name__)
+warn_once(
+    "cellpy.readers.instruments.processors.pre_processors",
+    LOADER_REPLACEMENT,
+    removal=DEPRECATION_REMOVAL,
+    introduced=DEPRECATION_INTRODUCED,
+)
 
 
-def remove_empty_lines(
-    filename: Union[str, pathlib.Path], *args, **kwargs
-) -> pathlib.Path:
-    """Remove all the empty lines in the file.
+def __getattr__(name):
+    return getattr(_impl, name)
 
-    The method saves to the same name as the original file, so it is recommended to work on a temporary
-    copy of the file instead of the original file.
 
-    Args:
-        filename: path to the file.
-        *args: None supported.
-        **kwargs: None supported.
-
-    Returns:
-        pathlib.Path of modified file
-    """
-    logger.debug(f"args: {args}, kwargs: {kwargs}")
-    logger.debug(f"filename: {filename}")
-
-    filename = pathlib.Path(filename)
-
-    if not filename.is_file():
-        raise IOError(f"Could not find the file ({filename})")
-    out_file_name = filename.parent / (str(uuid.uuid4()) + ".txt")
-
-    # Encoding is stated, not left to the platform default. Without it this
-    # read used cp1252 on Windows and UTF-8 on Linux, so a Maccor file carrying
-    # a stray non-UTF-8 byte — 0xFF in maccor_002.txt's Description line, which
-    # is real vendor output — loaded on Windows and raised a bare
-    # UnicodeDecodeError on Linux. `errors="replace"` keeps such a file
-    # loadable: this pre-processor only strips blank lines, so it has no reason
-    # to be the thing that rejects a file over one undecodable byte in a
-    # header comment.
-    with open(filename, "r", encoding="utf-8", errors="replace") as file:
-        with open(out_file_name, "w", encoding="utf-8") as out_file:
-            for line in file.readlines():
-                if line.strip():
-                    out_file.write(f"{line.strip()}\n")
-
-    return out_file_name
+def __dir__():
+    return dir(_impl)
