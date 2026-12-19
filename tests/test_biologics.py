@@ -103,6 +103,8 @@ def test_mpr_data_version_other_than_0_2_3_raises(tmp_path):
     bad.write_bytes(data)
 
     import cellpy
+    from cellpy.exceptions import LoaderError
 
-    with pytest.raises(OSError, match="Unrecognised version for data module: 1"):
+    # A ported loader (#1368) wraps vendor failures in LoaderError.
+    with pytest.raises(LoaderError, match="Unrecognised version for data module: 1"):
         cellpy.get(bad, instrument="biologics_mpr")

@@ -18,8 +18,6 @@ import numpy as np
 import pandas as pd
 
 from cellpy.parameters.internal_settings import get_headers_normal
-from cellpy.readers.data_structures import Data, FileID, humanize_bytes
-from cellpy.readers.instruments.base import BaseLoader
 from cellpy.readers.instruments.loader_specific_modules.biologic_file_format import (
     bl_dtypes,
     bl_flags,
@@ -77,13 +75,13 @@ def _read_modules(fileobj):
     return hdr_dict
 
 
-class DataLoader(BaseLoader):
-    """Class for loading biologics-data from mpr-files."""
+class MprReader:
+    """Decodes one Bio-Logic mpr file into a cellpy-named frame.
 
-    # Note: the class is sub-classing Loader. At the moment, Loader does
-    # not really contain anything...
-    instrument_name = "biologics_mpr"
-    raw_ext = "mpr"
+    The vendor part of `BiologicsMprLoader` (the cellpy 1 ``DataLoader``
+    without the ``BaseLoader`` shell). It reads the file in place and never
+    changes it.
+    """
 
     def __init__(self, *args, **kwargs):
         self.logger = logging.getLogger(__name__)
@@ -145,33 +143,6 @@ class DataLoader(BaseLoader):
         raw_limits["ir_change"] = 0.00001
         return raw_limits
 
-    def inspect(self, run_data):
-        """inspect the file."""
-        return run_data
-
-    def repair(self, file_name):
-        """try to repair a broken/corrupted file"""
-        raise NotImplementedError
-
-    def dump(self, file_name, path):
-        """Dumps the raw file to an intermediate hdf5 file.
-
-        This method can be used if the raw file is too difficult to load and it
-        is likely that it is more efficient to convert it to an hdf5 format
-        and then load it using the `from_intermediate_file` function.
-
-        Args:
-            file_name: name of the raw file
-            path: path to where to store the intermediate hdf5 file (optional)
-
-        Returns:
-            full path to stored intermediate hdf5 file
-            information about the raw file (needed by the
-            `from_intermediate_file` function)
-
-        """
-        raise NotImplementedError
-
     def parse(self, source, bad_steps=None, **kwargs):
         """Vendor stage: read the mpr file into a cellpy-named frame.
 
@@ -190,12 +161,10 @@ class DataLoader(BaseLoader):
         import polars as pl
         from pathlib import Path
 
-        self.name = source if isinstance(source, Path) else Path(source)
-        self.copy_to_temporary()
         self.mpr_data = None
         self.mpr_log = None
         self.mpr_settings = None
-        self._load_mpr_data(self.temp_file_path, bad_steps)
+        self._load_mpr_data(str(Path(source)), bad_steps)
         self._rename_headers()
         self._parsed = True
         return pl.from_pandas(self.mpr_data.reset_index(drop=True))
@@ -242,84 +211,6 @@ class DataLoader(BaseLoader):
             passthrough=passthrough,
             datetime_kind="datetime",
         )
-
-    def loader(self, file_name, bad_steps=None, **kwargs):
-        """Loads data from BioLogics mpr files.
-
-        Args:
-            file_name (str): path to .mpr file.
-            bad_steps (list of tuples): (c, s) tuples of steps s
-             (in cycle c) to skip loading.
-
-        Returns:
-            new test
-        """
-        # print("bad steps: %s" % bad_steps)
-        # print(f"kwargs: {kwargs}")
-        # self.name = file_name
-
-        # creating temporary file and connection
-        # self.copy_to_temporary()
-        temp_filename = self.temp_file_path
-
-        filesize = os.path.getsize(self.temp_file_path)
-        hfilesize = humanize_bytes(filesize)
-        txt = "File size: %i (%s)" % (filesize, hfilesize)
-        self.logger.debug(txt)
-
-        self.logger.debug("tmp file: %s" % temp_filename)
-        self.logger.debug("HERE WE LOAD THE DATA")
-
-        data = Data()
-        self.generate_fid()
-        data.raw_data_files.append(self.fid)
-
-        # div parameters and information (probably load this last)
-        data.loaded_from = self.name
-
-        # some overall prms
-        data.channel_index = None
-        data.creator = None
-        data.schedule_file_name = None
-        data.start_datetime = None
-        data.test_ID = None
-        data.test_name = None
-
-        # --------- read raw-data (normal-data) -------------------------
-        self.logger.debug("reading raw-data")
-        if getattr(self, "_parsed", False) and self.mpr_data is not None:
-            # parse() already loaded + renamed; reuse for the Data shell
-            # (#560 Phase C — avoid a second mpr decode).
-            length_of_test = self.mpr_data.shape[0]
-            logger.debug(f"length of test (from parse cache): {length_of_test}")
-        else:
-            self.mpr_data = None
-            self.mpr_log = None
-            self.mpr_settings = None
-
-            # print(" loading mpr-data ".center(80, "-"))
-            self._load_mpr_data(temp_filename, bad_steps)
-
-            length_of_test = self.mpr_data.shape[0]
-            logger.debug(f"length of test: {length_of_test}")
-
-            self.logger.debug("renaming columns")
-            self._rename_headers()
-        # ---------  stats-data (summary-data) -------------------------
-        summary_df = self._create_summary_data()
-
-        if summary_df.empty:
-            txt = "\nCould not find any summary (stats-file)!"
-            txt += " (summary_df.empty = True)"
-            txt += "\n -> issue make_summary(use_cellpy_stat_file=False)"
-            logger.debug(txt)
-
-        data.summary = summary_df
-        data.raw = self.mpr_data
-
-        data.raw_data_files_length.append(length_of_test)
-        self._clean_up(temp_filename)
-        return data
 
     def _parse_mpr_log_data(self):
         if not self.mpr_log:
@@ -708,31 +599,67 @@ class DataLoader(BaseLoader):
                 self.cellpy_headers["step_index_txt"]
             ]
 
-    def _create_summary_data(self):
-        # Summary data should contain datapoint-number
-        # for last point in the cycle. It must also contain
-        # capacity
-        df_summary = pd.DataFrame()
-        mpr_log = self.mpr_log
-        mpr_settings = self.mpr_settings
-        # TODO: @jepe - finalise making summary of mpr-files
-        # after figuring out steps etc
-        logger.debug(
-            "Creating summary data for biologics mpr-files is not implemented yet"
+
+class BiologicsMprLoader:
+    """Loader for Bio-Logic mpr files (Stage 6, P3, #1368)."""
+
+    name = "biologics_mpr"
+    instrument = "biologics"
+    supported_suffixes = (".mpr",)
+    #: Framework-facing extras (not part of the contract).
+    raw_units = MprReader.get_raw_units()
+    raw_limits = MprReader.get_raw_limits()
+
+    def __init__(self, *, keep_passthrough: bool = False) -> None:
+        """
+        Args:
+            keep_passthrough: keep columns ``harmonize`` passes through
+                without a native name (``date_time``, ...). ``False`` gives
+                native columns only; ``from_raw`` passes ``True``.
+        """
+        self.keep_passthrough = keep_passthrough
+        self._reader = None
+
+    def can_load(self, source) -> bool:
+        from pathlib import Path
+
+        return Path(source).suffix.lower() in self.supported_suffixes
+
+    def parse(self, source, bad_steps=None, **kwargs):
+        """Vendor stage: the decoded mpr frame with cellpy header names (polars)."""
+        self._reader = MprReader()
+        return self._reader.parse(source, bad_steps=bad_steps)
+
+    def declarations(self):
+        """Declarations for the frame `parse` made (see `MprReader.declarations`)."""
+        from cellpy.exceptions import LoaderError
+
+        if self._reader is None:
+            raise LoaderError("biologics_mpr.declarations() was called before parse().")
+        return self._reader.declarations()
+
+    def load(self, source, *, instrument_config=None, bad_steps=None, **kwargs):
+        """One `LoaderResult` for the test in ``source``."""
+        from cellpycore.metadata.models import TestMeta
+
+        from cellpy.exceptions import LoaderError
+        from cellpy.readers.instruments.porting import harmonized_result
+
+        try:
+            vendor = self.parse(source, bad_steps=bad_steps)
+        except LoaderError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - the contract wraps vendor failures
+            raise LoaderError(f"{self.name}: could not read {source}: {exc}") from exc
+        result = harmonized_result(
+            self.name,
+            source,
+            vendor,
+            self.declarations(),
+            test_meta=TestMeta(),
+            keep_passthrough=self.keep_passthrough,
         )
-        self.logger.info(mpr_settings)
-        self.logger.info(mpr_log)
-        start_date = mpr_settings["start_date"]
-        self.logger.info(start_date)
-        return df_summary
+        return (result,)
 
-    def _clean_up(self, tmp_filename):
-        if os.path.isfile(tmp_filename):
-            try:
-                os.remove(tmp_filename)
-            except WindowsError as e:
-                self.logger.warning(
-                    "could not remove tmp-file\n%s %s" % (tmp_filename, e)
-                )
-        pass
 
+LOADER = BiologicsMprLoader
