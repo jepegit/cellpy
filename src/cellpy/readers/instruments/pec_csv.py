@@ -6,6 +6,14 @@ module's ``LOADER``) is the `InstrumentLoader` over it. They are separate
 classes because the reader keeps the file it reads in ``name`` (the chunk
 readers and their messages use it), while the contract's ``name`` is the
 loader name.
+
+Multi-cell exports (#827): PEC can write the cells of one test side by side
+in one file, each cell with its own copy of the column headers (``Test, Cell,
+..., Station Temperature``), padded with empty fields where a cell has fewer
+rows. `PecCsvReader` finds these column blocks; `PecCsvLoader.load` gives one
+`LoaderResult` per cell, or the one picked with ``cell=``. ``cellpy.get`` makes
+one cell, so it needs ``cell=`` for such a file; `load_pec_csv_cells` loads
+them all, one ``CellpyCell`` per cell.
 """
 
 import csv
@@ -80,6 +88,56 @@ def load_pec_csv_groups_by_lot(file_names, **kwargs):
         _update_pec_group_metadata(cell, lot_id, files)
         cells[lot_id] = cell
     return cells
+
+
+def list_pec_csv_cells(file_name):
+    """The cells in a PEC csv export, in file order (#827).
+
+    Returns:
+        One name per cell: its ``Cell ID`` value (``cell_<position>`` when the
+        block has none). A single-cell export gives one name. Pass a name, or
+        its position from 0, as ``cell=`` to ``cellpy.get``.
+    """
+    reader = PecCsvReader()
+    reader.open(file_name)
+    return reader.cell_names()
+
+
+def load_pec_csv_cells(file_name, **kwargs):
+    """Load each cell of a (multi-cell) PEC csv export into its own CellpyCell.
+
+    Args:
+        file_name: the PEC csv export.
+        **kwargs: passed to ``cellpy.get`` for every cell (``mass=``,
+            ``passthrough_columns=``, ...). ``cell`` and ``instrument`` are set
+            here.
+
+    Returns:
+        dict of cell name (see `list_pec_csv_cells`) -> ``CellpyCell``, in file
+        order. Each cell's ``cell_name`` is that name unless ``cell_name`` is
+        given.
+    """
+    import cellpy
+
+    for key in ("cell", "instrument"):
+        if key in kwargs:
+            raise TypeError(f"load_pec_csv_cells sets {key!r} itself")
+    names = list_pec_csv_cells(file_name)
+    return {
+        name: cellpy.get(file_name, instrument="pec_csv", cell=position, **kwargs)
+        for position, name in enumerate(names)
+    }
+
+
+def _unique_cell_names(cell_ids):
+    """One name per cell: its id, else ``cell_<position>``; repeats get ``_<position>``."""
+    names = []
+    for position, cell_id in enumerate(cell_ids):
+        name = f"cell_{position}" if cell_id is None or pd.isna(cell_id) else str(cell_id)
+        if name in names:
+            name = f"{name}_{position}"
+        names.append(name)
+    return names
 
 
 def _extract_test_number_from_pec_path(file_name):
@@ -410,12 +468,91 @@ class PecCsvReader:
         self._chunked = None
         self._parsed = False
         self._parsed_columns = []
+        #: the data table's header row (as split by ``csv``)
+        self._header = []
+        #: ``(start, stop)`` column range of each cell in a multi-cell export,
+        #: ``None`` for a single-cell export (#827)
+        self.cell_blocks = None
+        #: the block this reader reads (``None``: the whole table)
+        self._block = None
 
     def open(self, source):
         """Point the reader at ``source`` (a local file) and find its data table."""
         self.name = pathlib.Path(source)
         self.temp_file_path = self.name
         self.number_of_header_lines = self._find_header_length()
+        self.cell_blocks = self._find_cell_blocks()
+        self._block = None
+
+    def _find_cell_blocks(self):
+        """The column ranges of the cells of a multi-cell export, else ``None``.
+
+        A multi-cell export repeats the whole header for each cell, starting
+        with ``Test``. Each block must look like a PEC table on its own (the
+        same test as for the header row), so a file that merely repeats some
+        other column name stays a single-cell export.
+        """
+        header = self._header
+        starts = [i for i, cell in enumerate(header) if self._normalize_header_token(cell) == "test"]
+        if len(starts) < 2 or starts[0] != 0:
+            return None
+        blocks = list(zip(starts, starts[1:] + [len(header)], strict=True))
+        for start, stop in blocks:
+            matched = self._header_matches(header[start:stop])
+            if len(matched) < self._MIN_HEADER_MATCHES or not self._REQUIRED_HEADER_FIELDS <= matched:
+                return None
+        return blocks
+
+    def cell_names(self):
+        """One name per cell (see `list_pec_csv_cells`), in file order."""
+        blocks = self.cell_blocks or [(0, len(self._header))]
+        positions = []
+        for start, stop in blocks:
+            found = [i for i in range(start, stop) if self._sanitize_column_name(self._header[i]) == "cell_id"]
+            positions.append(found[0] if found else None)
+        ids = [None] * len(blocks)
+        columns = sorted(p for p in positions if p is not None)
+        if columns:
+            df = pd.read_csv(
+                self.temp_file_path,
+                skiprows=self.number_of_header_lines + 1,
+                header=None,
+                usecols=columns,
+                encoding="utf-8-sig",
+                dtype=str,
+            )
+            for index, position in enumerate(positions):
+                if position is None:
+                    continue
+                values = df[position].dropna()
+                ids[index] = values.iloc[0] if len(values) else None
+        return _unique_cell_names(ids)
+
+    def select_cell(self, cell):
+        """Read only ``cell``: its name (see `cell_names`) or position from 0.
+
+        Returns:
+            The cell's position.
+
+        Raises:
+            LoaderError: no such cell in the file.
+        """
+        names = self.cell_names()
+        if isinstance(cell, (int, np.integer)) and not isinstance(cell, bool):
+            position = int(cell)
+            if not 0 <= position < len(names):
+                raise LoaderError(
+                    f"pec_csv: cell={cell!r} is out of range; {self.name} holds {len(names)} cell(s): {names}"
+                )
+        elif isinstance(cell, str) and cell in names:
+            position = names.index(cell)
+        else:
+            raise LoaderError(
+                f"pec_csv: no cell {cell!r} in {self.name}; pass one of {names} or a position from 0"
+            )
+        if self.cell_blocks is not None:
+            self._block = self.cell_blocks[position]
+        return position
 
     @staticmethod
     def _check_passthrough_columns(value):
@@ -509,6 +646,9 @@ class PecCsvReader:
                 is most of the memory for wide commercial exports.
             chunked: a reader from `PecCsvLoader.chunked_reader`; only its first chunk of
                 rows is parsed here, and it yields the rest.
+            cell: the cell to read from a multi-cell export (#827): its name
+                (see `cell_names`) or its position from 0. Required for a
+                multi-cell export; a single-cell export takes its own name or 0.
 
         Returns:
             A polars frame whose recognised columns carry canonical names in
@@ -517,8 +657,22 @@ class PecCsvReader:
         """
         self._set_passthrough_columns(kwargs)
         chunked = kwargs.get("chunked")
+        cell = kwargs.get("cell")
         self._chunked = chunked
         self.open(source)
+        if self.cell_blocks is not None:
+            if chunked is not None:
+                raise LoaderError(
+                    f"pec_csv: {self.name} holds {len(self.cell_blocks)} cells side by side; "
+                    "a chunked read (chunk_rows) does not support multi-cell exports yet"
+                )
+            if cell is None:
+                raise LoaderError(
+                    f"pec_csv: {self.name} holds {len(self.cell_blocks)} cells ({self.cell_names()}); "
+                    "pick one with cell=<name or position>"
+                )
+        if cell is not None:
+            self.select_cell(cell)
 
         if chunked is None:
             vendor = self._vendor_frame(self._read_csv())
@@ -574,7 +728,7 @@ class PecCsvReader:
         extra = None if keep is None else set(keep)
 
         def wanted(column):
-            if column.startswith("Unnamed"):
+            if not column.strip() or column.startswith("Unnamed"):
                 return False
             if extra is None:
                 return True
@@ -593,7 +747,27 @@ class PecCsvReader:
 
         ``read_kwargs`` go to ``pandas.read_csv`` (``chunksize`` gives a
         reader of row chunks).
+
+        With a cell selected in a multi-cell export, only that cell's columns
+        are read, under their own header names, and only down to the cell's
+        last row with a value: the empty padding below a shorter cell is not
+        read, so the columns get the dtypes a single-cell export gives them.
         """
+        if self._block is not None:
+            start, stop = self._block
+            wanted = self._wanted_columns()
+            columns = [i for i in range(start, stop) if wanted(self._header[i])]
+            block_kwargs = dict(
+                skiprows=self.number_of_header_lines + 1,
+                header=None,
+                usecols=columns,
+                encoding="utf-8-sig",
+            )
+            rows = self._block_rows(block_kwargs)
+            nrows = min(read_kwargs.pop("nrows", rows), rows)
+            df = pd.read_csv(self.temp_file_path, nrows=nrows, **block_kwargs, **read_kwargs)
+            df.columns = [self._header[i] for i in columns]
+            return df
         return pd.read_csv(
             self.temp_file_path,
             skiprows=self.number_of_header_lines,
@@ -601,6 +775,12 @@ class PecCsvReader:
             usecols=self._wanted_columns(),
             **read_kwargs,
         )
+
+    def _block_rows(self, block_kwargs):
+        """The number of data rows of the selected cell, down to its last row with a value."""
+        filled = pd.read_csv(self.temp_file_path, dtype=str, **block_kwargs).notna().any(axis=1).to_numpy()
+        found = np.flatnonzero(filled)
+        return int(found[-1]) + 1 if len(found) else 0
 
     def _take_cell_id(self, df):
         """The export's cell id: the first value of its cell id column.
@@ -920,6 +1100,7 @@ class PecCsvReader:
                 if len(matched) >= self._MIN_HEADER_MATCHES and (
                     self._REQUIRED_HEADER_FIELDS <= matched
                 ):
+                    self._header = cells
                     return line_number - 1
 
         raise IOError(
@@ -945,9 +1126,11 @@ class PecCsvReader:
 class PecCsvLoader:
     """Loader for PEC csv exports (Stage 6, P3, #1368).
 
-    One `LoaderResult` per export. With ``chunked`` (a reader from
-    `chunked_reader`) the result holds the first chunk of rows only, and the
-    reader gives the others (see `ChunkedRead`).
+    One `LoaderResult` per cell: one for a single-cell export, one per cell
+    for a multi-cell export (#827), or only the cell picked with ``cell=``.
+    With ``chunked`` (a reader from `chunked_reader`) the result holds the
+    first chunk of rows only, and the reader gives the others (see
+    `ChunkedRead`); multi-cell exports cannot be chunked.
     """
 
     name = "pec_csv"
@@ -970,6 +1153,10 @@ class PecCsvLoader:
         #: without it keeps it, so ``append_raw`` (which reuses the loader)
         #: reads every file of a cell alike, as the legacy loader did
         self.passthrough_columns = None
+        #: the last ``cell`` given to `load`; kept like ``passthrough_columns``
+        #: so ``update`` and ``append_raw`` read the same cell of a
+        #: multi-cell export (a single-cell export ignores it)
+        self.cell = None
         self._reader = None
         self._chunked = None
         self._legacy = []
@@ -1005,7 +1192,7 @@ class PecCsvLoader:
         if "passthrough_columns" in kwargs:
             self.passthrough_columns = PecCsvReader._check_passthrough_columns(kwargs["passthrough_columns"])
         self._reader = PecCsvReader(self.passthrough_columns)
-        return self._reader.parse(source, chunked=kwargs.get("chunked"))
+        return self._reader.parse(source, chunked=kwargs.get("chunked"), cell=kwargs.get("cell"))
 
     def declarations(self):
         """Declarations for the frame `parse` made (see `PecCsvReader.declarations`)."""
@@ -1014,7 +1201,7 @@ class PecCsvLoader:
         return self._reader.declarations()
 
     def load(self, source, *, instrument_config=None, bad_steps=None, **kwargs):
-        """One `LoaderResult` for the export in ``source``.
+        """One `LoaderResult` per cell in ``source`` (see the class).
 
         Args:
             source: the PEC csv export (a local file).
@@ -1024,19 +1211,49 @@ class PecCsvLoader:
                 loads with this instance that do not give it.
             chunked: a reader from `chunked_reader`; the result then holds
                 the first chunk of rows only.
+            cell: load only this cell of a multi-cell export: its name (see
+                `list_pec_csv_cells`) or its position from 0. ``None``
+                (default) loads every cell. Kept for later loads with this
+                instance that do not give it.
         """
+        if bad_steps is not None:
+            warnings.warn("bad_steps is not implemented yet for this instrument")
+        self._chunked = kwargs.get("chunked")
+        # a wrong argument is the caller's error, not a vendor failure
+        if "passthrough_columns" in kwargs:
+            self.passthrough_columns = PecCsvReader._check_passthrough_columns(kwargs.pop("passthrough_columns"))
+        explicit = "cell" in kwargs
+        if explicit:
+            self.cell = kwargs.pop("cell")
+        cell = self.cell
+        try:
+            probe = PecCsvReader(self.passthrough_columns)
+            probe.open(source)
+            names = probe.cell_names() if probe.cell_blocks is not None else None
+        except Exception as exc:  # noqa: BLE001 - the contract wraps vendor failures
+            raise LoaderError(f"{self.name}: could not read {source}: {exc}") from exc
+        if names is None:  # single-cell export: only an explicit cell is checked
+            cells = [cell if explicit else None]
+        elif cell is None:
+            cells = list(range(len(names)))
+        else:
+            cells = [probe.select_cell(cell)]
+
+        self._legacy = []
+        results = []
+        for position in cells:
+            results.append(self._load_one(source, position, names, kwargs))
+        return tuple(results)
+
+    def _load_one(self, source, cell, names, kwargs):
+        """The `LoaderResult` of one cell (``names``: the cells of a multi-cell export, else ``None``)."""
         from cellpycore.metadata.models import TestMeta
 
         from cellpy.readers.instruments.porting import harmonized_result
 
-        if bad_steps is not None:
-            warnings.warn("bad_steps is not implemented yet for this instrument")
-        self._chunked = chunked = kwargs.get("chunked")
-        # a wrong argument is the caller's error, not a vendor failure
-        if "passthrough_columns" in kwargs:
-            self.passthrough_columns = PecCsvReader._check_passthrough_columns(kwargs.pop("passthrough_columns"))
+        chunked = self._chunked
         try:
-            vendor = self.parse(source, **kwargs)
+            vendor = self.parse(source, cell=cell, **kwargs)
         except LoaderError:
             raise
         except Exception as exc:  # noqa: BLE001 - the contract wraps vendor failures
@@ -1045,32 +1262,37 @@ class PecCsvLoader:
         metadata = reader._parse_metadata()
         start = metadata.get("start_time")
         cell_id = reader._cell_id if chunked is None else chunked.cell_id
-        self._legacy = [
+        pec_metadata = {
+            "test_id": metadata.get("test_id"),
+            "test_regime_name": metadata.get("test_regime_name"),
+            "start_time": start,
+            "end_time": metadata.get("end_time"),
+            "lot_id": metadata.get("lot_id"),
+            "cell_id": cell_id,
+        }
+        cell_name = None
+        if names is not None:
+            # which cell of the file this is; the name also tells cellreader
+            # not to join the cells of one file as one test
+            cell_name = names[cell]
+            pec_metadata["cell"] = cell
+            pec_metadata["cells_in_file"] = list(names)
+        self._legacy.append(
             {
                 "test_ID": metadata.get("test_id"),
                 "test_name": metadata.get("test_regime_name"),
-                "custom_info": {
-                    "pec_metadata": {
-                        "test_id": metadata.get("test_id"),
-                        "test_regime_name": metadata.get("test_regime_name"),
-                        "start_time": start,
-                        "end_time": metadata.get("end_time"),
-                        "lot_id": metadata.get("lot_id"),
-                        "cell_id": cell_id,
-                    }
-                },
+                "custom_info": {"pec_metadata": pec_metadata},
             }
-        ]
-        result = harmonized_result(
+        )
+        return harmonized_result(
             self.name,
             source,
             vendor,
             self.declarations(),
             # a datetime, as the legacy loader gave it (from_raw stores that)
-            test_meta=TestMeta(start_datetime=start),
+            test_meta=TestMeta(start_datetime=start, cell_name=cell_name),
             keep_passthrough=self.keep_passthrough,
         )
-        return (result,)
 
     def finish_legacy_data(self, data, index: int) -> None:
         """Put what the contract does not carry on the ``Data`` of result ``index``.
