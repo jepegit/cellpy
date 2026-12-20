@@ -34,6 +34,19 @@ def _group_lookup(journal: Journal | None) -> dict[str, tuple[Any, Any]]:
     return lookup
 
 
+def _cells_and_journal(cells: Any, journal: Journal | None) -> tuple[Mapping[str, Any], Journal | None]:
+    """Accept a `Batch` as well as a label -> cell mapping."""
+    if not hasattr(cells, "items") and hasattr(cells, "cells"):
+        if journal is None:
+            journal = getattr(cells, "journal", None)
+        cells = cells.cells
+    if not hasattr(cells, "items"):
+        raise TypeError(
+            f"expected a Batch or a mapping of label -> cell, got {type(cells).__name__}"
+        )
+    return cells, journal
+
+
 def _summary_of(cell: Any) -> pl.DataFrame | None:
     summary = getattr(getattr(cell, "data", None), "summary", None)
     if summary is None:
@@ -92,6 +105,7 @@ def combine_tests(
     merged (campaign) cell holds in ``Data.tests`` at the batch level.
     Returns an empty frame when no cell exposes test metadata.
     """
+    cells, journal = _cells_and_journal(cells, journal)
     lookup = _group_lookup(journal)
     rows: list[dict[str, Any]] = []
     for label, cell in cells.items():
@@ -114,6 +128,7 @@ def combine_summaries(
     ``sub_group`` keys. Cells without a summary are skipped. Returns an empty
     frame when nothing has a summary.
     """
+    cells, journal = _cells_and_journal(cells, journal)
     lookup = _group_lookup(journal)
     frames: list[pl.DataFrame] = []
     for label, cell in cells.items():

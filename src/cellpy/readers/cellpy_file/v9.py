@@ -58,6 +58,16 @@ _CYCLE_ALIASES = frozenset({"cycle", "cycle_index", "cycle_num"})
 _VALID_FRAMES = frozenset(_FRAME_MEMBERS)
 
 
+def _read_zip(path: Path) -> zipfile.ZipFile:
+    """Open a cellpy-file zip for reading; a damaged zip is `CorruptCellpyFile`."""
+    try:
+        return zipfile.ZipFile(path, mode="r")
+    except zipfile.BadZipFile as e:
+        raise CorruptCellpyFile(
+            f"{path} is not a readable cellpy-file (damaged or truncated zip: {e})"
+        ) from e
+
+
 def is_zip_cellpy(path: PathLike) -> bool:
     """True if ``path`` looks like a zip archive (PK\\x03\\x04 local header)."""
     try:
@@ -329,7 +339,7 @@ def load(filename: PathLike, *, selector=None, load_raw: bool = True) -> LoadRes
     if not path.is_file():
         raise IOError(f"File does not exist: {filename}")
 
-    with zipfile.ZipFile(path, mode="r") as zf:
+    with _read_zip(path) as zf:
         try:
             meta_raw = zf.read(META_JSON_NAME)
         except KeyError as e:
@@ -399,7 +409,7 @@ def read_meta(path: PathLike) -> dict:
     if not path.is_file():
         raise IOError(f"File does not exist: {path}")
 
-    with zipfile.ZipFile(path, mode="r") as zf:
+    with _read_zip(path) as zf:
         try:
             meta_raw = zf.read(META_JSON_NAME)
         except KeyError as e:
@@ -420,7 +430,7 @@ def _open_v9_zip(path: Path) -> tuple[zipfile.ZipFile, dict]:
     """Open a v9 zip and return ``(ZipFile, meta_doc)``. Caller closes the zip."""
     if not path.is_file():
         raise IOError(f"File does not exist: {path}")
-    zf = zipfile.ZipFile(path, mode="r")
+    zf = _read_zip(path)
     try:
         meta_raw = zf.read(META_JSON_NAME)
     except KeyError:
