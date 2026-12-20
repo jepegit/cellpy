@@ -1165,12 +1165,12 @@ class PecCsvLoader:
     def chunked_reader(cls, chunk_rows):
         """A chunk reader for ``config.reader.chunk_engine`` (`SupportsChunkedRead`).
 
-        ``"polars"`` (default) gives a `SpooledRead`, ``"stream"`` a
-        `StreamRead` and ``"pandas"`` a `ChunkedRead`; all give the same chunks.
+        ``"stream"`` (default) gives a `StreamRead`, ``"polars"`` a
+        `SpooledRead` and ``"pandas"`` a `ChunkedRead`; all give the same chunks.
         """
         from cellpy import config
 
-        engine = getattr(config.reader, "chunk_engine", "polars")
+        engine = getattr(config.reader, "chunk_engine", "stream")
         if engine == "pandas":
             return ChunkedRead(chunk_rows)
         if engine == "stream":
