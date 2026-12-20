@@ -232,6 +232,7 @@ def test_refetch_on_a_loaded_cell_replaces_the_hints(labdb, no_stat):
 # -- batch path ----------------------------------------------------------------
 
 
+@pytest.mark.needs_mdbtools
 def test_batch_links_carry_hints_and_refresh_skips_stat(labdb, no_stat):
     b = batch_api.from_source("labdb", "MATCH", policy=LoadPolicy(source=SourcePreference.NEWEST))
     assert b.journal.session[SESSION_KEY][fdv.run_name]["file_refs"][0]["size"] == RES_STAT.st_size
