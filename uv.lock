@@ -420,7 +420,6 @@ dependencies = [
     { name = "requests" },
     { name = "rich" },
     { name = "scipy" },
-    { name = "setuptools" },
     { name = "sqlalchemy" },
     { name = "sqlalchemy-access", marker = "sys_platform == 'win32'" },
     { name = "tqdm" },
@@ -433,15 +432,27 @@ dependencies = [
 [package.optional-dependencies]
 all = [
     { name = "cellpy-figure" },
+    { name = "cookiecutter" },
     { name = "ipykernel" },
     { name = "ipython" },
+    { name = "jinja2-time" },
     { name = "jupyter" },
     { name = "kaleido" },
     { name = "lmfit" },
     { name = "matplotlib" },
+    { name = "paramiko" },
     { name = "plotly" },
+    { name = "pygithub" },
+    { name = "pyodbc" },
     { name = "seaborn" },
+    { name = "sqlalchemy" },
+    { name = "sqlalchemy-access", marker = "sys_platform == 'win32'" },
     { name = "tables" },
+]
+arbin = [
+    { name = "pyodbc" },
+    { name = "sqlalchemy" },
+    { name = "sqlalchemy-access", marker = "sys_platform == 'win32'" },
 ]
 batch = [
     { name = "cellpy-figure" },
@@ -450,6 +461,11 @@ batch = [
     { name = "kaleido" },
     { name = "plotly" },
     { name = "seaborn" },
+]
+cli = [
+    { name = "cookiecutter" },
+    { name = "jinja2-time" },
+    { name = "pygithub" },
 ]
 fit = [
     { name = "lmfit" },
@@ -464,6 +480,9 @@ notebook = [
 plotting-mpl = [
     { name = "cellpy-figure" },
     { name = "matplotlib" },
+]
+remote = [
+    { name = "paramiko" },
 ]
 
 [package.dev-dependencies]
@@ -502,6 +521,8 @@ requires-dist = [
     { name = "cellpycore", specifier = "==0.2.9" },
     { name = "charset-normalizer" },
     { name = "cookiecutter" },
+    { name = "cookiecutter", marker = "extra == 'all'" },
+    { name = "cookiecutter", marker = "extra == 'cli'" },
     { name = "dateparser" },
     { name = "defusedxml" },
     { name = "ipykernel", marker = "extra == 'all'" },
@@ -511,6 +532,8 @@ requires-dist = [
     { name = "ipython", marker = "extra == 'notebook'" },
     { name = "isal" },
     { name = "jinja2-time" },
+    { name = "jinja2-time", marker = "extra == 'all'" },
+    { name = "jinja2-time", marker = "extra == 'cli'" },
     { name = "jupyter", marker = "extra == 'all'" },
     { name = "jupyter", marker = "extra == 'batch'" },
     { name = "kaleido", marker = "extra == 'all'", specifier = ">=0.1,<1.6" },
@@ -523,6 +546,8 @@ requires-dist = [
     { name = "openpyxl" },
     { name = "pandas", specifier = ">=3.0.3,<4" },
     { name = "paramiko", specifier = ">=5.0.0" },
+    { name = "paramiko", marker = "extra == 'all'", specifier = ">=5.0.0" },
+    { name = "paramiko", marker = "extra == 'remote'", specifier = ">=5.0.0" },
     { name = "pint" },
     { name = "platformdirs", specifier = ">=4.10.0" },
     { name = "plotly", marker = "extra == 'all'" },
@@ -531,16 +556,23 @@ requires-dist = [
     { name = "pyarrow", specifier = ">=16" },
     { name = "pydantic-settings", specifier = ">=2.14.2" },
     { name = "pygithub" },
+    { name = "pygithub", marker = "extra == 'all'" },
+    { name = "pygithub", marker = "extra == 'cli'" },
     { name = "pyodbc" },
+    { name = "pyodbc", marker = "extra == 'all'" },
+    { name = "pyodbc", marker = "extra == 'arbin'" },
     { name = "pyyaml" },
     { name = "requests" },
     { name = "rich" },
     { name = "scipy" },
     { name = "seaborn", marker = "extra == 'all'" },
     { name = "seaborn", marker = "extra == 'batch'" },
-    { name = "setuptools" },
     { name = "sqlalchemy", specifier = ">=2.0.0" },
+    { name = "sqlalchemy", marker = "extra == 'all'", specifier = ">=2.0.0" },
+    { name = "sqlalchemy", marker = "extra == 'arbin'", specifier = ">=2.0.0" },
     { name = "sqlalchemy-access", marker = "sys_platform == 'win32'" },
+    { name = "sqlalchemy-access", marker = "sys_platform == 'win32' and extra == 'all'" },
+    { name = "sqlalchemy-access", marker = "sys_platform == 'win32' and extra == 'arbin'" },
     { name = "tables", marker = "extra == 'all'" },
     { name = "tables", marker = "extra == 'legacy-files'" },
     { name = "tqdm" },
@@ -549,7 +581,7 @@ requires-dist = [
     { name = "xlrd", specifier = ">=2.0.1" },
     { name = "xmltodict" },
 ]
-provides-extras = ["all", "batch", "fit", "legacy-files", "notebook", "plotting-mpl"]
+provides-extras = ["all", "arbin", "batch", "cli", "fit", "legacy-files", "notebook", "plotting-mpl", "remote"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -3964,15 +3996,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/c5/f0/184b4b5f8d00f2a92cf96eec8967a3d550b52cf94362dad1100df9e48d57/send2trash-2.1.0.tar.gz", hash = "sha256:1c72b39f09457db3c05ce1d19158c2cbef4c32b8bedd02c155e49282b7ea7459", size = 17255, upload-time = "2026-01-14T06:27:36.056Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/1c/78/504fdd027da3b84ff1aecd9f6957e65f35134534ccc6da8628eb71e76d3f/send2trash-2.1.0-py3-none-any.whl", hash = "sha256:0da2f112e6d6bb22de6aa6daa7e144831a4febf2a87261451c4ad849fe9a873c", size = 17610, upload-time = "2026-01-14T06:27:35.218Z" },
-]
-
-[[package]]
-name = "setuptools"
-version = "84.2.1"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/70/b3/c19426f783614d625699a4b247faf628ea9ab1db228674491767b417f9e1/setuptools-84.2.1.tar.gz", hash = "sha256:3ff8b3b5492a0aa66960f4419365a86b84e013070d4313e4d4a6894f5d64d6bc", size = 1230289, upload-time = "2026-10-20T19:01:37.742Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/ef/55/6dc6d6bb953bdfc52519a0059592c52b6e3b8ad51cf8256dffceb55b0610/setuptools-84.2.1-py3-none-any.whl", hash = "sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2", size = 876263, upload-time = "2026-10-20T19:01:35.678Z" },
 ]
 
 [[package]]

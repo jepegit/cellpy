@@ -40,7 +40,6 @@ import warnings
 
 import numpy as np
 import pandas as pd
-import sqlalchemy as sa
 
 from cellpy.exceptions import (
     LoaderError,
@@ -112,6 +111,22 @@ def _sub_process_path() -> str:
 
 
 _DBLOADERS: dict = {}
+
+
+def _sqlalchemy():
+    """Import sqlalchemy (needed for the ODBC route on Windows) or say how to get it.
+
+    Imported here rather than at module top, so reading ``.res`` files with
+    mdbtools does not need it (#1248).
+    """
+    try:
+        import sqlalchemy
+    except ImportError as e:
+        raise OptionalDependencyError(
+            "Reading Arbin .res over ODBC needs sqlalchemy (and sqlalchemy-access on Windows): "
+            "pip install cellpy[arbin]"
+        ) from e
+    return sqlalchemy
 
 
 def _get_dbloader():
@@ -513,6 +528,7 @@ class ResReader:
         return constr
 
     def _get_connection_or_engine(self, temp_filename):
+        sa = _sqlalchemy()
         # updated to use sqlalchemy - needs sqlalchemy-access
         constr = self._get_res_connector(temp_filename)
         self.logger.debug(f"constr str: {constr}")
@@ -613,7 +629,7 @@ class ResReader:
         raise NotImplementedError("repairing .res files is not supported")
 
     def _query_table(self, table_name, conn, sql=None):
-        from sqlalchemy import create_engine, text
+        sa = _sqlalchemy()
 
         self.logger.debug(f"reading {table_name}")
         if sql is None:
@@ -1424,6 +1440,7 @@ class ResReader:
         return summary_df
 
     def _load_res_normal_table(self, conn, test_ids, bad_steps, data_points):
+        sa = _sqlalchemy()
         self.logger.debug("starting loading raw-data")
         self.logger.debug(f"connection: {conn} internal test-ID: {test_ids}")
         self.logger.debug(f"bad steps:  {bad_steps}")
