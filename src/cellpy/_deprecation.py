@@ -141,10 +141,8 @@ def _seed_known_deprecations() -> None:
     # helpers.concatenate_summaries / load_and_save_resfile, the public
     # plot_cycle_life_summary_matplotlib name, and the cellpy.utils.batch module.
     #
-    # KEPT past 2.4: CellpyCell.set_mass is still used downstream (cellpy-mcp's
-    # API-index tests use its docstring), so it stays registered; removal moved
-    # to 2.5.
-    _register("CellpyCell.set_mass", "CellpyCell.mass = value", removal="2.5", introduced="2.0")
+    # Removed in 2.4.0b2: CellpyCell.set_mass (first kept for cellpy-mcp's
+    # API-index test, which no longer needs it).
 
     # The cellpy.utils.ica and cellpy.utils.collectors re-export modules warn on
     # import and go in 2.5 (#1327).

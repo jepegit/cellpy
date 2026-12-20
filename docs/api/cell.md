@@ -129,10 +129,6 @@ What the capacities are normalised by. After changing one, call `refresh_after`.
     options:
       heading_level: 3
 
-::: cellpy.readers.cellreader.CellpyCell.set_mass
-    options:
-      heading_level: 3
-
 ## Step table and summary
 
 Build, rebuild and read the derived tables. See [Understand the step table](../guides/step_table.md) and [Summary columns](../reference/summary_columns.md).
