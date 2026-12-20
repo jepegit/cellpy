@@ -166,6 +166,34 @@ Known side effects, checked:
 - Dependabot keeps targeting `master` only. A dependency bump reaches `v2.3.x`
   only when a fix needs it, as a normal backport.
 
+## Who can publish to PyPI (hardening, 2026-12-20)
+
+`release.yml` accepts a final or `.postN` tag from a `v2.Y.x` branch only when
+that branch is listed in `.github/release-lines.txt` **as read from
+`origin/master`** and GitHub reports it as protected. A branch that someone with
+write access pushes and tags is refused until a reviewed change on `master`
+adds it to the list. Tags must also be well-formed (`vX.Y.Z`,
+`vX.Y.Z{a,b,rc}N`, `vX.Y.Z.postN`). Adding a line: create and protect
+`v2.Y.x`, then add it to `.github/release-lines.txt` in a PR to `master`.
+
+These checks are a guard against mistakes, not the security boundary. On a
+`release` event GitHub runs `release.yml` **from the tagged commit**, so anyone
+who can push a branch and publish a release can also ship a commit whose
+`release.yml` skips validation. The real gate is in the repository settings,
+outside the code:
+
+1. **`pypi` environment** (Settings > Environments > pypi):
+   - Required reviewers: the maintainer(s). Every publish then waits for a
+     click in the Actions UI.
+   - Deployment branches and tags: "Selected branches and tags", add the tag
+     pattern `v*`.
+2. **Tag ruleset** (Settings > Rules > Rulesets, target tags `v*`): restrict
+   creations, updates and deletions, with only the maintainer role in the
+   bypass list, so write collaborators cannot create release tags.
+3. **PyPI trusted publisher** (pypi.org > cellpy > Publishing): the GitHub
+   publisher names workflow `release.yml` **and** environment `pypi`, so no
+   other workflow or environment can mint a PyPI token.
+
 ## Decisions (accepted 2026-12-18)
 
 1. **Support window for 2.3 after 2.4.0.** One roll-up `v2.3.N` right
