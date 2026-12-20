@@ -651,13 +651,15 @@ class PlotlyBackend:
         ) or force_nonbar:
             logger.info("using px.line for non-formation cycles")
             show_formation_legend = True
+            # sample_colorscale divides by (samplepoints - 1): ask for at
+            # least two colours so a single non-formation cycle works too.
             cmap = px.colors.sample_colorscale(
                 colorscale=colormap,
-                samplepoints=n_rest_cycles,
+                samplepoints=max(n_rest_cycles, 2),
                 low=0.0,
                 high=0.8,
                 colortype="rgb",
-            )
+            )[: max(n_rest_cycles, 1)]
             fig = px.line(
                 rest_cycles,
                 x="capacity",

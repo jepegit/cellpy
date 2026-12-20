@@ -147,6 +147,12 @@ def prepare(
         inter_cycle_shift=config.inter_cycle_shift,
     )
     df = _load_curve_frame(ctx, cycles, **get_cap_kwargs)
+    if df.empty or not {_CCOLS.cycle_num, "direction"}.issubset(df.columns):
+        raise ValueError(
+            f"cycles_plot: no voltage-capacity curves for cycles {cycles!r} in "
+            f"{c.cell_name!r} (cycles in the cell: {list(c.get_cycle_numbers())[:20]}). "
+            "Check the cycle numbers, or whether the cell has charge/discharge steps."
+        )
     df = df.sort_values(by=[_CCOLS.cycle_num, "direction"])
 
     selector = df[_CCOLS.cycle_num] <= config.formation_cycles

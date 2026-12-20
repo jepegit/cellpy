@@ -27,6 +27,10 @@ from cellpy.readers import externals
 
 logger = logging.getLogger(__name__)
 
+# Excel holds 1 048 576 rows per sheet; one of them is the header row.
+EXCEL_MAX_DATA_ROWS = 1_048_575
+
+
 # get_cap emits native CurveCols names (#540): potential/cycle_num, not
 # voltage/cycle.
 _CCOLS = CurveCols()
@@ -255,15 +259,15 @@ def to_excel(
             #  so this should be fixed (probably the .set_index("data_point") should be checked)
             logger.debug("exporting raw data")
             raw = cell.data.raw
-            max_len = 1_048_576
-            if len(raw) < max_len:
+            max_len = EXCEL_MAX_DATA_ROWS
+            if len(raw) <= max_len:
                 raw.to_excel(writer, sheet_name="raw", **to_excel_method_kwargs)
             else:
                 logger.warning(
                     "Raw data is too large to fit in one sheet. "
-                    "Splitting raw data into chunks. This is not tested yet"
+                    "Splitting raw data into sheets raw_00, raw_01, ..."
                 )
-                n_chunks = len(raw) // max_len + 1
+                n_chunks = -(-len(raw) // max_len)
                 for i in range(n_chunks):
                     raw.iloc[i * max_len : (i + 1) * max_len].to_excel(
                         writer, sheet_name=f"raw_{i:02}", **to_excel_method_kwargs

@@ -530,7 +530,7 @@ def simple_db_engine(
     except IndexError as e:
         logger.debug(f"Could not make labels: {e}")
     else:
-        pages.set_index(hdr_journal["filename"], inplace=True)
+        pages = pages.set_index(hdr_journal["filename"])
 
     _check_pages_frame(pages)
     return pages

@@ -193,12 +193,12 @@ def batch_summary_plot(
                 experiment.journal.pages, experiment, **kwargs
             )
         except KeyError as e:
-            logger.info("could not process the summaries (%s)", e)
+            logger.warning("Batch.plot: could not process the summaries (%s)", e)
             return None
         try:
             canvas = plot_cycle_life_summary_plotly(frame, **kwargs)
         except Exception as e:
-            logger.info("could not generate summary plots (%s)", e)
+            logger.warning("Batch.plot: could not generate summary plots (%s)", e)
             return None
         if show is None:
             show = True
@@ -433,6 +433,12 @@ def generate_summary_frame_for_plotting(pages, experiment, **kwargs) -> pd.DataF
     pages = pages.copy()
     pages.index.name = "cell"
     pages = pages.reset_index()
+    # A journal made from a plain frame may have no group / sub_group
+    # columns; the plotly renderer needs both for colour and symbol.
+    if hdr_journal.group not in pages.columns:
+        pages[hdr_journal.group] = 1
+    if hdr_journal.sub_group not in pages.columns:
+        pages[hdr_journal.sub_group] = pages.groupby(hdr_journal.group).cumcount() + 1
 
     if trim_pages:
         try:
