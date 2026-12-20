@@ -1115,6 +1115,10 @@ class CellpyCell:
     @cycle_mode.setter
     def cycle_mode(self, cycle_mode):
         # TODO: v2.0 edit this from scalar to list
+        from cellpy.config.profiles import normalize_cycle_mode
+
+        # one spelling per mode: "fullcell", "full", "normal", ... -> "full_cell" (#1248)
+        cycle_mode = normalize_cycle_mode(cycle_mode)
         _module_logger.debug(f"-> cycle_mode: {cycle_mode}")
         try:
             data = self.data
@@ -6749,6 +6753,9 @@ def get(
     if nom_cap_specifics is None:
         nom_cap_specifics = summary_kwargs.pop("nom_cap_specifics", None)
 
+    # lowest layer: the defaults profile of this instrument (#1248)
+    _apply_defaults_profile(cellpy_instance)
+
     if source_record is not None:
         # below explicit keywords (applied next), above the raw file
         cellpy_instance._apply_meta_record(source_record, files=source_files)
@@ -6765,6 +6772,8 @@ def get(
         estimate_area=estimate_area,
         units=units,
     )
+
+    _warn_placeholder_metadata(cellpy_instance, mass=mass, nominal_capacity=nominal_capacity, area=area)
 
     if auto_summary:
         _module_logger.info("Creating step table")
@@ -6873,6 +6882,69 @@ def _resolve_from_source(
     if isinstance(filename, list) and len(filename) == 1:
         filename = filename[0]
     return filename, cellpy_found or None, instrument, record, ()
+
+
+class PlaceholderMetadataWarning(UserWarning):
+    """A raw load has no mass / nominal capacity / area and uses the config's placeholder (#1248)."""
+
+
+def _apply_defaults_profile(cellpy_instance):
+    """Set ``cycle_mode`` and ``nom_cap_specifics`` from the defaults profile (#1248).
+
+    Called right after a raw load, before metadata sources and explicit
+    keywords, so both of those win. See `cellpy.config.profiles`.
+    """
+    from cellpy.config import profiles
+
+    instrument = getattr(cellpy_instance, "tester", None)
+    try:
+        cellpy_instance.cycle_mode = profiles.default_cycle_mode(instrument)
+        cellpy_instance.nom_cap_specifics = profiles.default_nom_cap_specifics(instrument)
+    except NoDataFound:  # nothing was loaded
+        return
+    _module_logger.debug(
+        f"defaults profile {profiles.profile_name_for(instrument)!r} for {instrument!r}: "
+        f"cycle_mode={cellpy_instance.cycle_mode!r}, nom_cap_specifics={cellpy_instance.nom_cap_specifics!r}"
+    )
+
+
+def _warn_placeholder_metadata(cellpy_instance, mass=None, nominal_capacity=None, area=None):
+    """Warn when the summary of a raw load would rest on placeholder metadata (#1248).
+
+    Without a mass, nominal capacity or area, the cell holds the placeholders
+    from ``config.defaults`` (1.0). The specific capacity columns and C-rates
+    computed from them look like real numbers, so say so once. Only the
+    metadata the cell's ``nom_cap_specifics`` needs is checked.
+    """
+    from cellpy import config
+
+    materials = config.defaults.materials
+    try:
+        data = cellpy_instance.data
+    except NoDataFound:
+        return
+    missing = []
+    if nominal_capacity is None and data.nom_cap == materials.default_nom_cap:
+        missing.append("nominal_capacity")
+    specifics = cellpy_instance.nom_cap_specifics
+    if specifics == "gravimetric" and mass is None and data.mass == materials.default_mass:
+        missing.append("mass")
+    if (
+        specifics == "areal"
+        and area is None
+        and data.active_electrode_area == config.defaults.cell_info.active_electrode_area
+    ):
+        missing.append("area")
+    if not missing:
+        return
+    affected = "C-rates" if specifics == "absolute" else f"C-rates and {specifics} capacities"
+    warnings.warn(
+        f"No {' / '.join(missing)} given for this cell; its {affected} use the placeholder value 1.0 "
+        f"from config.defaults. Pass {', '.join(f'{m}=' for m in missing)} to cellpy.get "
+        "(or set them in the journal) for meaningful numbers.",
+        PlaceholderMetadataWarning,
+        stacklevel=3,
+    )
 
 
 def _update_meta(

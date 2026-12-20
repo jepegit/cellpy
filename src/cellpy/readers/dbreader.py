@@ -513,7 +513,7 @@ class Reader(core.BaseSimpleDbReader):
             return insp
         except KeyError:
             logger.warning(
-                "Could not read the cycle mode (using value from prms instead)"
+                "Could not read the cycle mode (using config.reader.cycle_mode, or the defaults profile when unset)"
             )
             logger.debug(f"cycle mode: {config.reader.cycle_mode}")
             return config.reader.cycle_mode

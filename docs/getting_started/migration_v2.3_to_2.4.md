@@ -78,6 +78,49 @@ step and summary frames are the same, except for the points below.
   the optional `SupportsChunkedRead` protocol, not only by name for `pec_csv`.
   Today that is still only `pec_csv`.
 
+## Defaults profiles (2.4.0b2)
+
+cellpy's defaults used to assume a silicon anode half-cell: anode cycle mode,
+gravimetric nominal capacity in mAh/g, and a 0–1 V window. From 2.4.0b2 a
+**defaults profile** says what is usually known about a cell (#1248):
+
+| profile | used by default for | `cycle_mode` | `nom_cap_specifics` |
+| --- | --- | --- | --- |
+| `material` | Arbin, Bio-Logic, custom and other loaders | `anode` | `gravimetric` (mAh/g) |
+| `electrode` | (choose it yourself) | `full_cell` | `areal` (mAh/cm²) |
+| `cell` | PEC, Neware and Maccor | `full_cell` | `absolute` (mAh) |
+
+**What changes for you:** a raw PEC, Neware or Maccor file loaded without
+`cycle_mode=` / `nom_cap_specifics=` is now treated as a full cell with an
+absolute nominal capacity. Coulombic efficiency and the charge/discharge
+reading of each cycle follow the full-cell convention, and C-rates come from
+`nominal_capacity` in mAh. Pass `nominal_capacity="2.5 Ah"` (or a number in mAh).
+
+To keep the 2.3 behaviour:
+
+```python
+from cellpy import config
+config.defaults.profile = "material"          # for every instrument
+# or, per call:
+c = cellpy.get(f, instrument="pec_csv", cycle_mode="anode", nom_cap_specifics="gravimetric")
+```
+
+`config.reader.cycle_mode` and `config.defaults.materials.default_nom_cap_specifics`
+still win when you set them (both default to `None` now, which means "from
+the profile"). A `cellpy.toml` written by an older `cellpy setup` holds the old
+values (`anode`, `gravimetric`), so delete those two lines from it to use the
+profiles. `.cellpy` files keep what they were saved with.
+
+Also new in b2:
+
+- A raw load with no nominal capacity (and, for gravimetric/areal, no mass or
+  area) warns `PlaceholderMetadataWarning`: the C-rates and specific
+  capacities would otherwise come from the placeholder 1.0 without notice.
+- `cycle_mode` is stored with one spelling per mode: `fullcell`, `full`,
+  `normal`, `standard` become `full_cell`; `inverted` becomes `anode`.
+- `default_material` is `"unknown"` (was `"silicon"`); the voltage limits
+  `voltage_lim_low` / `voltage_lim_high` are unset (were 0.0 / 1.0 V).
+
 ## New in 2.4
 
 - **Multi-cell PEC exports.** A PEC csv export that holds several cells side by
