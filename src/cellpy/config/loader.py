@@ -275,7 +275,13 @@ _LEGACY_CONFIG_WARNED: set[Path] = set()
 
 def _warn_legacy_config_once(path: Path) -> None:
     """Log one warning per process that a legacy ``.cellpy_prms_*.conf`` is in use."""
+    from cellpy.config.legacy import is_bundled_default
+
     if path in _LEGACY_CONFIG_WARNED:
+        return
+    if is_bundled_default(path):
+        # The package's own defaults, read when the user has no config file:
+        # there is nothing for the user to migrate.
         return
     _LEGACY_CONFIG_WARNED.add(path)
     logger.warning(

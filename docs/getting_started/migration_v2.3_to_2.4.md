@@ -28,6 +28,7 @@ uv pip install --prerelease=allow cellpy
 | `CellpyCell.get_summary()` | `c.data.summary` |
 | `CellpyCell.set_nom_cap(value)` | `c.nom_cap = value` |
 | `CellpyCell.set_tot_mass(value)` | `c.tot_mass = value` |
+| `CellpyCell.set_mass(value)` (removed in 2.4.0b2) | `c.mass = value` |
 | `make_summary(selector=, selector_type=, exclude_types=, exclude_steps=)` | drop the arguments (they had no effect) |
 | `HeadersSummary.areal_charge_capacity` / `areal_discharge_capacity` | the `"charge_capacity_areal"` / `"discharge_capacity_areal"` summary columns |
 | `cellpy.utils.helpers.concatenate_summaries` | `cellpy.collect.collect_summaries` |
@@ -36,10 +37,9 @@ uv pip install --prerelease=allow cellpy
 | `MultiCycleOcvFit.data` / `set_data` | `MultiCycleOcvFit.cell` / `set_cell` |
 | `collected_plot(backend="matplotlib")` (an old alias for seaborn) | `backend="seaborn"` or `backend="plotly"`; `"matplotlib"` now raises `ValueError` |
 
-Two names that were due to go are **kept until 2.5** because other cellpy
-packages still use them: `CellpyCell.set_mass` (use `c.mass = value`) and
-`cellpy.collect.IcaOptions` (use `cellpy.ica.IcaOptions` with `cycles=` /
-`transforms=`). Both still warn.
+One name that was due to go is **kept until 2.5** because a released cellpy
+package (cellpy-simple-gui 0.2.1) still uses it: `cellpy.collect.IcaOptions`
+(use `cellpy.ica.IcaOptions` with `cycles=` / `transforms=`). It still warns.
 
 A legacy `.cellpy_prms_*.conf` configuration file is still read, but now logs a
 one-line warning that suggests `cellpy setup migrate`.

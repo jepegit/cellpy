@@ -580,7 +580,7 @@ def test_extract_fids_from_cellpy_file(parameters, tmp_path):
 @pytest.mark.slowtest
 def test_load_step_specs(cellpy_data_instance, parameters):
     cellpy_data_instance.from_raw(parameters.res_file_path)
-    cellpy_data_instance.set_mass(1.0)
+    cellpy_data_instance.mass = 1.0
     file_name = parameters.step_table_file_path
     assert os.path.isfile(file_name)
     cellpy_data_instance.load_step_specifications(file_name)

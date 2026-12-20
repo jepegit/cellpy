@@ -32,6 +32,7 @@ class BatmoBdfLoader(ConfigTxtLoader):
     def __init__(self, *, keep_passthrough: bool = False, instrument_config: dict | None = None) -> None:
         super().__init__(keep_passthrough=keep_passthrough, instrument_config=instrument_config)
         self._parsed_raw = None
+        self._per_step_capacity = True
 
     def parse(self, source, **kwargs):
         """Vendor stage: the BDF file decoded into a cellpy-named frame (polars)."""
@@ -41,6 +42,7 @@ class BatmoBdfLoader(ConfigTxtLoader):
         from cellpy.readers.instruments import _post_processors as post_processors
 
         vendor, params, _ = self._read(source, kwargs)
+        vendor, self._per_step_capacity = _from_bdf_spec(vendor)
         self._config_params = params
         data = Data()
         data.raw = vendor
@@ -85,7 +87,7 @@ class BatmoBdfLoader(ConfigTxtLoader):
         granularity = {
             column: ResetGranularity.PER_STEP
             for column in ("cumulative_charge_capacity", "cumulative_discharge_capacity")
-            if column in column_map.values()
+            if self._per_step_capacity and column in column_map.values()
         }
         # Protocol / step-type columns are decode inputs, not measurements;
         # anything else left under a vendor name is dropped too.
@@ -170,6 +172,40 @@ class BatmoBdfLoader(ConfigTxtLoader):
         )
 
         return data
+
+
+#: BDF spec headers (as written by ``CellpyCell.to_bdf``, preferred or
+#: machine style) -> the BatMo header this loader's configuration reads.
+_BDF_SPEC_TO_BATMO = {
+    ("Current / A", "current_ampere"): "Current / A",
+    ("Voltage / V", "voltage_volt"): "Voltage / V",
+    ("Step Index / 1", "step_index"): "Step Index / 1",
+    ("Cycle Count / 1", "cycle_count"): "Cycle Count / 1",
+    ("Charging Capacity / Ah", "charging_capacity_ah"): "Charge Capacity / Ah",
+    ("Discharging Capacity / Ah", "discharging_capacity_ah"): "Discharge Capacity / Ah",
+}
+
+
+def _from_bdf_spec(frame):
+    """Translate a BDF-spec csv (test time in seconds) to the BatMo layout.
+
+    BatMo files give ``Test Time / h`` and per-step capacities. Files that
+    follow the BDF spec, such as the ones ``CellpyCell.to_bdf`` writes, give
+    ``Test Time / s`` (or ``test_time_second``) and capacities that already
+    run over the cycle. Returns ``(frame, per_step_capacity)``.
+    """
+    if "Test Time / h" in frame.columns:
+        return frame, True
+    time_column = next((c for c in ("Test Time / s", "test_time_second") if c in frame.columns), None)
+    if time_column is None:
+        return frame, True
+    frame = frame.copy()
+    frame["Test Time / h"] = pd.to_numeric(frame.pop(time_column), errors="coerce") / 3600.0
+    for names, target in _BDF_SPEC_TO_BATMO.items():
+        found = next((name for name in names if name in frame.columns), None)
+        if found is not None and found != target:
+            frame = frame.rename(columns={found: target})
+    return frame, False
 
 
 LOADER = BatmoBdfLoader

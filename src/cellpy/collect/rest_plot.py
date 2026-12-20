@@ -36,7 +36,8 @@ def plot_first_rest(
         frame: tidy frame from `collect_first_rest` (pandas or polars).
         x: horizontal column. Default ``step_time``.
         y: vertical column. Default ``potential``.
-        backend: ``plotly`` or ``matplotlib``.
+        backend: ``plotly`` or ``matplotlib``. ``seaborn`` (the static
+            backend of the other collectors) draws the matplotlib figure.
         height: figure height (pixels on plotly).
         width: figure width (pixels on plotly).
 
@@ -56,11 +57,11 @@ def plot_first_rest(
         raise ValueError(f"first-rest frame has no column {missing[0]!r} (columns: {list(frame.columns)})")
 
     key = (backend or "plotly").strip().lower()
-    if key == "matplotlib":
+    if key in ("matplotlib", "seaborn"):
         return _plot_matplotlib(frame, x=x, y=y)
     if key == "plotly":
         return _plot_plotly(frame, x=x, y=y, height=height, width=width)
-    raise ValueError(f"unknown first-rest backend {backend!r} (known: plotly, matplotlib)")
+    raise ValueError(f"unknown first-rest backend {backend!r} (known: plotly, matplotlib, seaborn)")
 
 
 def _as_pandas(frame: Any) -> Any:

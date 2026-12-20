@@ -39,6 +39,21 @@ def get_user_dir() -> Path:
     return user_dir
 
 
+def bundled_default_file() -> Path:
+    """The legacy default ``.conf`` shipped inside the cellpy package."""
+    return Path(__file__).resolve().parents[1] / "parameters" / DEFAULT_FILENAME
+
+
+def is_bundled_default(path: str | Path | None) -> bool:
+    """True when ``path`` is the package's own default ``.conf``, not a user file."""
+    if path is None:
+        return False
+    try:
+        return Path(path).resolve() == bundled_default_file()
+    except OSError:
+        return False
+
+
 def find_legacy_yaml_file(
     file_name: str | Path | None = None,
     search_order: Sequence[str] | None = None,

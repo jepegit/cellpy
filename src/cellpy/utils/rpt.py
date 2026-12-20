@@ -659,10 +659,24 @@ class _BlockMatch(NamedTuple):
     recipe: ReferencePerformanceTest
 
 
-def _summary_headers():
+def _summary_headers(frame: Any = None):
+    """Summary header names, matched to ``frame`` when one is given.
+
+    The RPT code was written against the legacy summary names
+    (``cycle_index``, ``temperature_mean``). A native cellpy summary names
+    them ``cycle_num`` and ``temperature_cell_mean``. With a ``frame`` that
+    has ``cycle_num`` and no ``cycle_index``, the native names are returned.
+    """
+    import dataclasses
+
     from cellpy.parameters.internal_settings import get_headers_summary
 
-    return get_headers_summary()
+    headers = get_headers_summary()
+    columns = set(getattr(frame, "columns", ()))
+    if headers.cycle_index in columns or "cycle_num" not in columns:
+        return headers
+    temperature = headers.temperature_mean if headers.temperature_mean in columns else "temperature_cell_mean"
+    return dataclasses.replace(headers, cycle_index="cycle_num", temperature_mean=temperature)
 
 
 def _cell_label(cell: Any) -> str:
@@ -791,14 +805,18 @@ def _setpoint_cycles(
     frame = summary if summary is not None else pd.DataFrame()
     spec = {"value": value, "delta": delta, "closed": "both"}
     if column not in getattr(frame, "columns", []):
-        filter_summary(frame, temperature=spec, temperature_columns=column)
+        raise KeyError(
+            f"RPT setpoint column {column!r} is not in the summary of {label}. "
+            "For a cell without temperature data, use a recipe with "
+            "temperature=None (or find_slow_cycles(..., temperature=None))."
+        )
     series = frame[column]
     if len(series) == 0 or bool(series.isna().all()):
         if warn:
             _warn(f"RPT column {column!r} on {label} is empty; that setpoint matches no cycle.")
         return set()
     filtered = filter_summary(frame, temperature=spec, temperature_columns=column)
-    cycle_column = _summary_headers().cycle_index
+    cycle_column = _summary_headers(frame).cycle_index
     if cycle_column not in filtered.columns:
         raise KeyError(
             f"filter_summary: missing column(s) [{cycle_column!r}] "
@@ -837,7 +855,7 @@ def _match_frame(steps: Any, summary: Any, spec: _MatchSpec, label: str, *, warn
     if rates is not None:
         restrict(rates)
     if spec.temperature is not None:
-        column = _summary_headers().temperature_mean
+        column = _summary_headers(summary).temperature_mean
         restrict(
             _setpoint_cycles(
                 summary,
@@ -851,7 +869,7 @@ def _match_frame(steps: Any, summary: Any, spec: _MatchSpec, label: str, *, warn
     for band in spec.bands:
         restrict(_setpoint_cycles(summary, band.column, band.value, band.delta, label, warn=warn))
     if selected is None:
-        cycle_column = _summary_headers().cycle_index
+        cycle_column = _summary_headers(summary).cycle_index
         selected = _id_set(summary, cycle_column) or _id_set(steps, "cycle_num")
     return selected
 
@@ -1112,8 +1130,8 @@ def _bucket_rows(
 ) -> tuple[list[int], list[int]]:
     """Row positions for one test. Kept pairs are recorded so they are not copied."""
 
-    summary_cycle = _summary_headers().cycle_index
-    summary_test = _summary_headers().test_id
+    summary_cycle = _summary_headers(summary).cycle_index
+    summary_test = _summary_headers(summary).test_id
     if bucket["steps"]:
         step_positions = _positions_for_ids(
             steps,
@@ -1179,7 +1197,7 @@ def _iter_tests(steps: Any, summary: Any):
     ``test_id``.
     """
 
-    headers = _summary_headers()
+    headers = _summary_headers(summary)
     summary_column = headers.test_id
     has_summary = _has_real_ids(summary, summary_column)
     has_steps = _has_real_ids(steps, "test_id")
@@ -1347,7 +1365,7 @@ def _blocks_for(cell: Any, recipe: ReferencePerformanceTest) -> list[_BlockMatch
     # so this pass only looks for a missing column or a dead rate table.
     _warn_missing_rates(steps, specs, label)
     columns_checked: set[str] = set()
-    temperature_column = _summary_headers().temperature_mean
+    temperature_column = _summary_headers(summary).temperature_mean
     for _role, spec in specs:
         if spec.temperature is not None and temperature_column not in columns_checked:
             _setpoint_cycles(
@@ -1470,7 +1488,7 @@ def _rows_for_member(frame: pd.DataFrame, cycle: int, test_id: int | None) -> pd
     block builder: the block may still carry the step-table id.
     """
 
-    headers = _summary_headers()
+    headers = _summary_headers(frame)
     cycles = frame[headers.cycle_index].map(_whole_number)
     mask = cycles == cycle
     test_column = headers.test_id
@@ -1505,13 +1523,9 @@ def _cycle_summary(cell: Any, *, cycles: Any = None, rpt: Any = None) -> pd.Data
             return summary.copy()
         from cellpy.filters.cycles import filter_cycles
 
-        # Native summaries name the cycle column ``cycle_num``; legacy ones
-        # ``cycle_index``. Use the one this summary has.
-        legacy_column = _summary_headers().cycle_index
-        column = legacy_column if legacy_column in summary.columns else "cycle_num"
-        return filter_cycles(summary, cycles=cycles, column=column)
+        return filter_cycles(summary, cycles=cycles, column=_summary_headers(summary).cycle_index)
     matches = _matched_blocks(cell, rpt)
-    headers = _summary_headers()
+    headers = _summary_headers(summary)
     if not matches:
         return _empty_labelled(summary)
     if headers.cycle_index not in summary.columns:
@@ -1557,7 +1571,7 @@ def _value_columns(recipes: Sequence[ReferencePerformanceTest]) -> list[str]:
 
 
 def _summary_source(summary: pd.DataFrame, cycle: int, test_id: int | None) -> pd.Series | None:
-    headers = _summary_headers()
+    headers = _summary_headers(summary)
     if summary.empty or headers.cycle_index not in summary.columns:
         return None
     picked = _rows_for_member(summary, cycle, test_id)
@@ -1583,7 +1597,7 @@ def rpt_values(
     _steps, summary = _cell_frames(cell)
     if summary is None:
         summary = pd.DataFrame()
-    headers = _summary_headers()
+    headers = _summary_headers(summary)
     include_test_id = headers.test_id in summary.columns
     columns = ["rpt_name", "rpt_version", "rpt_block"]
     if include_test_id:
@@ -1637,7 +1651,7 @@ def _summary_lines(summary: pd.DataFrame):
     not match a missing id, so that group is selected with ``isna``.
     """
 
-    headers = _summary_headers()
+    headers = _summary_headers(summary)
     test_column = headers.test_id
     if not _has_real_ids(summary, test_column):
         yield summary
@@ -1679,8 +1693,8 @@ def plot_rpt(cell: Any, rpt: Any, *, y: str | None = None, ax: Any = None) -> An
     is missing. This does not draw raw voltage curves.
     """
 
-    headers = _summary_headers()
     summary = _summary_frame(cell)
+    headers = _summary_headers(summary)
     y_column = headers.discharge_capacity if y is None else y
     cycle_column = headers.cycle_index
     if cycle_column not in summary.columns:

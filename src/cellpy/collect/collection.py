@@ -239,8 +239,14 @@ class Collection:
 
 
 def load_collection(path: Path | str) -> Collection:
-    """Load a saved collection (parquet/csv frame + ``meta.json`` if present)."""
+    """Load a saved collection (parquet/csv frame + ``meta.json`` if present).
+
+    ``path`` is the saved frame file, or the directory `Collection.save`
+    wrote into when it holds one collection (parquet is read before csv).
+    """
     path = Path(path)
+    if path.is_dir():
+        path = _single_saved_frame(path)
     if path.suffix == ".parquet":
         data = pl.read_parquet(path)
     elif path.suffix == ".csv":
@@ -255,3 +261,17 @@ def load_collection(path: Path | str) -> Collection:
     else:
         meta = CollectionMeta(kind="unknown")
     return Collection(data=data, kind=meta.kind, name=path.stem, meta=meta)
+
+
+def _single_saved_frame(directory: Path) -> Path:
+    """The one collection frame in ``directory`` (parquet first, then csv)."""
+    for suffix in (".parquet", ".csv"):
+        found = sorted(directory.glob(f"*{suffix}"))
+        if len(found) == 1:
+            return found[0]
+        if len(found) > 1:
+            names = ", ".join(f.name for f in found)
+            raise ValueError(
+                f"{directory} holds several collections ({names}); pass the file to load"
+            )
+    raise ValueError(f"no saved collection (.parquet or .csv) in {directory}")

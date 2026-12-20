@@ -1382,8 +1382,21 @@ def _configloc():
             ui.detail("project config", str(active.project_path), note="takes precedence")
         return None
 
+    from cellpy.config.legacy import is_bundled_default
+
+    if active.kind == "legacy" and is_bundled_default(active.path):
+        _, config_file_name = prmreader.get_user_dir_and_dst()
+        ui.fail(
+            "config",
+            f"{config_file_name} does not exist (using cellpy's built-in defaults)",
+            hint="cellpy setup",
+        )
+        if active.project_path is not None:
+            ui.detail("project config", str(active.project_path), note="takes precedence")
+        return None
+
     ui.payload(f"config   {active.path}")
-    if active.shadowed_legacy is not None:
+    if active.shadowed_legacy is not None and not is_bundled_default(active.shadowed_legacy):
         ui.detail(
             "legacy",
             str(active.shadowed_legacy),
@@ -1894,11 +1907,14 @@ def setup_config(
         _debug(f"dst_file: {dst_file}")
         _debug(f"not_relative: {not_relative}")
 
-        if root_dir and not interactive:
+        # With --silent there is nobody to answer questions, so --root-dir
+        # is used directly instead of switching to interactive mode.
+        silent_root_dir = bool(root_dir) and not interactive and silent
+        if root_dir and not interactive and not silent:
             ui.warn(
                 "--root-dir",
                 "only has an effect in interactive mode",
-                hint="continuing in interactive mode",
+                hint="continuing in interactive mode (use --silent to skip the questions)",
             )
             interactive = True
 
@@ -1934,7 +1950,17 @@ def setup_config(
             _write_toml_config_file(dst_file, dry_run, test_user=test_user)
             _write_env_file(user_dir, env_file, dry_run)
         else:
-            if reset:
+            if silent_root_dir:
+                _update_paths(
+                    custom_dir=root_dir,
+                    relative_home=not not_relative,
+                    default_dir=folder_name,
+                    dry_run=dry_run,
+                    reset=True,
+                    interactive=False,
+                    silent=silent,
+                )
+            elif reset:
                 _update_paths(
                     user_dir,
                     False,
