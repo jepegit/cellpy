@@ -129,6 +129,13 @@ Ready to contribute? Here's how to set up ``cellpy`` for local development.
    If there are any libraries missing (it could happen) just pip install them into your virtual environment (or
    conda install them into your conda environment).
 
+   You do not need the system tools for instruments you do not work with. A test that
+   fails because an optional dependency is missing (for example mdbtools for Arbin
+   ``.res`` files on Linux/macOS) is reported as skipped, with the install hint as the
+   reason (``pytest -rs`` lists them). Mark a test ``@pytest.mark.needs_mdbtools`` when
+   the missing tool does not surface as an error. CI sets ``CELLPY_TEST_STRICT_DEPS=1``,
+   which turns these skips back into failures (``tests/_optional_deps.py``).
+
    CI also runs the linter and the type checker; run them before you push:
 
     ```shell
