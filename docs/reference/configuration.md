@@ -76,7 +76,7 @@ Settings for reading data.
 | `jupyter_executable` | `str` | `jupyter` |
 | `use_harmonized_raw` | `bool` | `True` |
 | `reapply_counter_resets` | `bool` | `True` |
-| `chunk_engine` | `str` | `polars` |
+| `chunk_engine` | `str` | `stream` |
 | `auto_chunk_mib` | `float | None` | `256.0` |
 | `auto_chunk_rows` | `int` | `200000` |
 | `build_read_workers` | `int` | `1` |

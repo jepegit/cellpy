@@ -148,9 +148,9 @@ Quick facts:
   chunks of `chunk_rows` rows are folded in. A chunk can end inside a cycle
   or step: steps come from per-step statistics merged chunk by chunk
   (`cellpycore.step_stats`), so peak memory follows `chunk_rows`, not the
-  longest cycle. `config.reader.chunk_engine =
-  "pandas"` switches back to the old pandas chunk parse (#1314);
-  `"stream"` (opt-in, #1321) reads the csv in blocks with no spool and
+  longest cycle. The default `config.reader.chunk_engine =
+  "stream"` (since 2.4.0b2, #1321; `"polars"` = spool engine, `"pandas"` =
+  old pandas chunk parse, #1314) reads the csv in blocks with no spool and
   folds polars chunks (same file, ~2x faster for one big export; falls
   back to `"polars"` when its column types guess fails; a `"stream"`
   campaign build reads files biggest first and merges them in batches;

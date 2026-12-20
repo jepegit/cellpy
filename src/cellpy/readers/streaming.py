@@ -383,7 +383,7 @@ def _lazy_adopt() -> bool:
     """Whether `_RawSpool.adopt` leaves the renumbering to `write_raw` (``chunk_engine = "stream"``)."""
     from cellpy import config
 
-    return getattr(config.reader, "chunk_engine", "polars") == "stream"
+    return getattr(config.reader, "chunk_engine", "stream") == "stream"
 
 
 def _polars_writes(schema) -> bool:
