@@ -87,10 +87,7 @@ in the log. Writing millions of rows to Excel is slow; for raw data, use CSV.
 ## CSV
 
 ```python
-from pathlib import Path
-
-Path("out_folder").mkdir(exist_ok=True)   # to_csv does not create the folder
-c.to_csv("out_folder")
+c.to_csv("out_folder")   # the folder is created if it does not exist
 ```
 
 Writes several files, named after the file the cell was loaded from:
@@ -103,7 +100,7 @@ Writes several files, named after the file the cell was loaded from:
 
 | Argument | Meaning |
 | --- | --- |
-| `datadir` | folder to write into (current folder if omitted) |
+| `datadir` | folder to write into, created if missing (current folder if omitted) |
 | `sep` | column separator (defaults to the configured `sep`) |
 | `raw` | write the raw and step files (default `True`) |
 | `summary` | write the summary file (default `True`) |

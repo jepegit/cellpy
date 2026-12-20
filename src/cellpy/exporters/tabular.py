@@ -332,8 +332,8 @@ def to_csv(
 
     Args:
         cell: the CellpyCell instance.
-        datadir: folder where to save the data (uses current folder if not
-            given).
+        datadir: folder where to save the data, created if it does not
+            exist (uses current folder if not given).
         sep: the separator to use in the csv file
             (defaults to CellpyCell.sep).
         cycles: (bool) export voltage-capacity curves if True.
@@ -381,6 +381,9 @@ def to_csv(
     firstname, extension = os.path.splitext(filename)
     firstname += no_merged_sets
     if datadir:
+        # The per-frame writers only warn on errors, so a missing folder
+        # used to give no files and no error: create it.
+        os.makedirs(datadir, exist_ok=True)
         firstname = os.path.join(datadir, os.path.basename(firstname))
 
     if raw:

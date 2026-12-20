@@ -440,6 +440,20 @@ def test_cli_setup_creates_dirs_and_files(isolated_user_dir):
     assert "CELLPY_PASSWORD" in env_path.read_text(encoding="utf-8")
 
 
+def test_cli_setup_silent_root_dir_needs_no_terminal(isolated_user_dir):
+    """--silent --root-dir used to switch to interactive mode and abort (#1397)."""
+    runner = CliRunner()
+    root = isolated_user_dir / "my_root"
+    result = runner.invoke(
+        cli.cli,
+        ["setup", "--test_user", "root_user", "--silent", "--root-dir", str(root)],
+    )
+    print(result.output)
+    assert result.exit_code == 0
+    assert "interactive" not in result.output
+    assert (root / "cellpy_data" / "raw").is_dir()
+
+
 @pytest.mark.essential
 def test_cli_setup_rerun_creates_missing_raw(isolated_user_dir):
     """A later ``cellpy setup`` used to skip mkdir when toml already existed (#1037)."""

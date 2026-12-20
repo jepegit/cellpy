@@ -275,9 +275,11 @@ def add_c_rate(cell, nom_cap=None, column_name=None):
         nom_cap = cell.data.nom_cap
 
     spec_conv_factor = cell.get_converter_to_specific()
-    cell.data.steps[column_name] = abs(
-        round(cell.data.steps.current_avr / (nom_cap / spec_conv_factor), 2)
-    )
+    steps = cell.data.steps
+    # Native step tables call the mean current ``current_mean``; legacy ones
+    # ``current_avr``.
+    current_column = "current_mean" if "current_mean" in steps.columns else "current_avr"
+    steps[column_name] = abs(round(steps[current_column] / (nom_cap / spec_conv_factor), 2))
 
     return cell
 
@@ -932,7 +934,17 @@ def concat_summaries(
     cell_names_nest = []
     group_nest = []
     if pages is None:
-        pages = b.pages
+        # Batch.pages is a polars frame; this function works on the pandas
+        # journal (indexed by cell name) that the legacy adapter exposes.
+        experiment = getattr(b, "experiment", None)
+        pages = experiment.journal.pages if experiment is not None else b.pages
+    if not isinstance(pages, pd.DataFrame) and hasattr(pages, "to_pandas"):
+        pages = pages.to_pandas()
+    pages = pages.copy()
+    if hdr_journal.group not in pages.columns:
+        pages[hdr_journal.group] = 1
+    if hdr_journal.sub_group not in pages.columns:
+        pages[hdr_journal.sub_group] = pages.groupby(hdr_journal.group).cumcount() + 1
 
     if experimental_feature_cell_selector is not None:
         pages = pages.loc[experimental_feature_cell_selector].copy()
@@ -1441,20 +1453,22 @@ def add_normalized_capacity(
     col_name_norm_charge = hdr_summary.normalized_charge_capacity
     col_name_norm_discharge = hdr_summary.normalized_discharge_capacity
 
-    try:
-        norm_val_charge = cell.data.summary.loc[norm_cycles, col_name_charge].mean()
-    except KeyError as e:
-        logger.error(
-            "Oh no! Are you sure these cycle indexes exist? "
-            "norm_cycles: %s; cycle indexes: %s",
-            norm_cycles,
-            list(cell.data.summary.index),
+    summary = cell.data.summary
+    # Native summaries carry the cycle number in ``cycle_num`` (the index is
+    # a plain row number); legacy summaries are indexed by cycle.
+    if "cycle_num" in summary.columns:
+        cycle_numbers = summary["cycle_num"]
+    else:
+        cycle_numbers = pd.Series(summary.index, index=summary.index)
+    rows = summary.loc[cycle_numbers.isin(list(norm_cycles)).to_numpy()]
+    if rows.empty:
+        raise KeyError(
+            f"add_normalized_capacity: none of the cycles {list(norm_cycles)} are in "
+            f"the summary (cycles: {list(cycle_numbers)[:20]}). Pass norm_cycles=."
         )
-        raise KeyError from e
+    norm_val_charge = rows[col_name_charge].mean()
     if individual_normalization:
-        norm_val_discharge = cell.data.summary.loc[
-            norm_cycles, col_name_discharge
-        ].mean()
+        norm_val_discharge = rows[col_name_discharge].mean()
     else:
         norm_val_discharge = norm_val_charge
 

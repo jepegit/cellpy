@@ -4598,7 +4598,11 @@ class CellpyCell:
 
     def get_ir(self):
         """Get the IR data (Deprecated)."""
-        raise DeprecatedFeature
+        raise DeprecatedFeature(
+            "CellpyCell.get_ir() was removed; the step table holds the IR "
+            "(c.data.steps, internal_resistance_* columns) and the summary "
+            "holds ir_charge / ir_discharge."
+        )
 
     def has_data_point_as_index(self):
         """Check if the raw data has data_point as index."""
@@ -6246,6 +6250,31 @@ def _store_requested_cell_name(cell, cell_name):
     return cell
 
 
+#: Suffix -> the loader that usually reads it, for the hint when no
+#: ``instrument=`` was given and the default loader failed.
+_SUFFIX_LOADER_HINTS = {
+    ".res": ("arbin_res",),
+    ".mpr": ("biologics_mpr",),
+    ".nda": ("neware_nda",),
+    ".ndax": ("neware_nda",),
+    ".h5": ("arbin_sql_h5",),
+    ".csv": ("pec_csv", "neware_txt", "batmo_bdf", "arbin_sql_csv", "custom"),
+    ".txt": ("maccor_txt", "neware_txt"),
+    ".xlsx": ("neware_xlsx", "arbin_sql_xlsx", "custom"),
+}
+
+
+def _no_instrument_hint(filename, tester) -> str:
+    """Text added to a loader error when ``cellpy.get`` got no instrument."""
+    first = filename[0] if isinstance(filename, (list, tuple)) and filename else filename
+    suffix = Path(str(first)).suffix.lower()
+    guesses = [name for name in _SUFFIX_LOADER_HINTS.get(suffix, ()) if name != tester]
+    text = f" -- no instrument= was given, so the default loader {tester!r} was used"
+    if guesses:
+        text += f"; for a {suffix} file try instrument=" + " or ".join(repr(g) for g in guesses)
+    return text + " (cellpy.print_instruments() lists them all)."
+
+
 def get(
     filename=None,
     instrument=None,
@@ -6674,9 +6703,14 @@ def get(
         is_a_file = False
 
     _module_logger.info(f"Loading raw-file: {filename}")
-    cellpy_instance.from_raw(
-        filename, is_a_file=is_a_file, refuse_copying=refuse_copying, **kwargs
-    )
+    try:
+        cellpy_instance.from_raw(
+            filename, is_a_file=is_a_file, refuse_copying=refuse_copying, **kwargs
+        )
+    except LoaderError as exc:
+        if instrument is not None or instrument_file is not None:
+            raise
+        raise LoaderError(f"{exc}{_no_instrument_hint(filename, cellpy_instance.tester)}") from exc
 
     if not cellpy_instance:
         _module_logger.warning("Could not load file %s: returning None", filename)
