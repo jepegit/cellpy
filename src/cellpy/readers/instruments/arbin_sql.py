@@ -12,8 +12,8 @@ import logging
 from pathlib import Path
 
 import pandas as pd
-import pyodbc
 
+from cellpy.exceptions import OptionalDependencyError
 from cellpy.readers.instruments import _settings
 from cellpy.readers.instruments.arbin_sql_config import arbin_sql_value
 
@@ -274,6 +274,13 @@ class ArbinSqlLoader:
             f"ArbinPro8MasterInfo.dbo.TestList_Table.Test_Name IN {name_str}"
         )
 
+        try:
+            import pyodbc
+        except ImportError as e:  # pyodbc, or the libodbc system library it needs
+            raise OptionalDependencyError(
+                "arbin_sql needs pyodbc and an ODBC driver manager "
+                "(Windows: built in; Linux: apt install unixodbc)"
+            ) from e
         conn = pyodbc.connect(con_str)
         sql_query = pd.read_sql_query(master_q, conn)
 

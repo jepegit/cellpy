@@ -1,0 +1,9 @@
+# Maintenance branches that may publish final/.postN releases to PyPI.
+#
+# release.yml reads this file from origin/master, never from the tagged
+# commit, so only a change merged to master can add a line. Each branch
+# listed here must also be protected (same required check as master).
+# Pre-releases (a/b/rc) always come from master and need no entry.
+# See .issueflows/04-designs-and-guides/release-lines-and-backports.md.
+v1.x
+v2.3.x

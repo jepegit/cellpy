@@ -16,7 +16,8 @@ same column selection, names, units and dtypes:
   cycle number, capacity scales, cell id, first date) come from one quick
   streaming pass over a handful of columns.
 
-Select it with ``config.reader.chunk_engine = "stream"``.
+It is the default ``config.reader.chunk_engine`` since 2.4.0b2 (#1321);
+``"polars"`` selects the spool engine again.
 """
 
 from __future__ import annotations

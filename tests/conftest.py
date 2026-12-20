@@ -9,6 +9,8 @@ from pydantic import BaseModel
 from cellpy.readers.data_structures import Data
 from cellpy.readers.cellreader import CellpyCell
 from . import fdv
+from ._optional_deps import pytest_collection_modifyitems, pytest_runtest_makereport  # noqa: F401
+
 
 # NOTE: all tests can now use the parameters fixture instead of importing fdv directly.
 # NOTE: if you decide to implement scoped fixtures in a module, you will have to either

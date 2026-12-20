@@ -225,7 +225,14 @@ uv pip install "cellpy[batch,legacy-files]"     # or: python -m pip install ...
 | `legacy-files` | `tables` (PyTables) | reading and writing the old `.h5` cellpy file format |
 | `notebook` | `ipykernel`, `ipython` | running the tutorial notebooks (a subset of `batch`) |
 | `fit` | `lmfit` | the fitting helpers |
+| `arbin` | `pyodbc`, `sqlalchemy`, `sqlalchemy-access` (Windows) | Arbin `.res` over ODBC (Windows) and Arbin SQL Server (`arbin_sql`) |
+| `cli` | `PyGithub`, `cookiecutter`, `jinja2_time` | `cellpy new` and pulling templates or examples from GitHub |
+| `remote` | `paramiko` | `scp://` / `sftp://` / `ssh://` raw file paths |
 | `all` | everything above | the lot |
+
+In 2.4 the `arbin`, `cli` and `remote` packages are still installed with plain
+`cellpy` too. From 2.5 they come only with their extra, so add
+`cellpy[arbin]` (etc.) to your requirements now if you use them.
 
 Extras combine: `uv pip install "cellpy[batch,plotting-mpl]"`.
 

@@ -155,8 +155,8 @@ class ReaderClass(CellPyConfig):
     use_harmonized_raw: bool = True
     # update() re-applies stored counter resets (#1297) to re-read rows.
     reapply_counter_resets: bool = True
-    # chunk_rows reads of pec_csv (#1314): "polars" spool or "pandas" chunks.
-    chunk_engine: str = "polars"
+    # chunk_rows reads of pec_csv (#1314): "stream" (default, #1321), "polars" spool or "pandas" chunks.
+    chunk_engine: str = "stream"
     # pec_csv files >= auto_chunk_mib MiB are read auto_chunk_rows rows at a time (#1314).
     auto_chunk_mib: Optional[float] = 256.0
     auto_chunk_rows: int = 200_000

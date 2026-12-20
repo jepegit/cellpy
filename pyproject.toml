@@ -29,12 +29,15 @@ dependencies = [
     "scipy",
     "numpy",
     "pandas>=3.0.3,<4",
-    "setuptools",
     "openpyxl",
     "PyGithub",
     "tqdm",
     "pint",
     "requests",
+    # pyodbc, sqlalchemy(-access), PyGithub, cookiecutter, jinja2_time and
+    # paramiko serve one instrument family or one CLI command. 2.4 lists them
+    # in the arbin / cli / remote extras too; 2.5 drops them from the core
+    # dependencies (#1248), so install cellpy[arbin] etc. if you need them.
     "pyodbc",
     "sqlalchemy>=2.0.0",
     "sqlalchemy-access; platform_system == 'Windows'",
@@ -64,12 +67,18 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Arbin .res over ODBC (Windows) and Arbin SQL Server (#1248)
+arbin = ["pyodbc", "sqlalchemy>=2.0.0", "sqlalchemy-access; platform_system == 'Windows'"]
+# `cellpy new` / pulling templates and examples from GitHub (#1248)
+cli = ["PyGithub", "cookiecutter", "jinja2_time"]
+# scp:// / sftp:// / ssh:// raw file paths (#1248)
+remote = ["paramiko>=5.0.0"]
 batch = ["ipython", "jupyter", "plotly", "seaborn", "kaleido>=0.1,<1.6", "cellpy-figure==0.1.0"]
 fit = ["lmfit"]
 legacy-files = ["tables"]
 notebook = ["ipykernel", "ipython"]
 plotting-mpl = ["matplotlib", "cellpy-figure==0.1.0"]
-all = ["ipython", "jupyter", "plotly", "seaborn", "kaleido>=0.1,<1.6", "lmfit", "tables", "ipykernel", "matplotlib", "cellpy-figure==0.1.0"]
+all = ["ipython", "jupyter", "plotly", "seaborn", "kaleido>=0.1,<1.6", "lmfit", "tables", "ipykernel", "matplotlib", "cellpy-figure==0.1.0", "pyodbc", "sqlalchemy>=2.0.0", "sqlalchemy-access; platform_system == 'Windows'", "PyGithub", "cookiecutter", "jinja2_time", "paramiko>=5.0.0"]
 
 [project.scripts]
 cellpy = "cellpy.cli:cli"
@@ -148,6 +157,7 @@ markers = [
     "essential: marks the core smoke tests of the read -> step-table -> summary pipeline and the cellpy/cellpy-core parity contract (run with '-m essential')",
     "benchmark: opt-in performance benchmarks (run benchmarks/ or pytest -m benchmark)",
     "onlylocal: needs local resources (Docker SFTP, live SSH, etc.); deselected by default addopts",
+    "needs_mdbtools: reads Arbin .res files; skipped when mdb-export is missing unless CELLPY_TEST_STRICT_DEPS=1 (tests/_optional_deps.py)",
 ]
 filterwarnings = [
     "ignore::DeprecationWarning:dateparser",

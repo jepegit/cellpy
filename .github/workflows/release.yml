@@ -23,15 +23,50 @@ jobs:
           # Release lines: .issueflows/04-designs-and-guides/release-lines-and-backports.md
           #   v1.*                      -> v1.x
           #   v2.Y.Z{a,b,rc}N (pre)     -> master only
-          #   v2.Y.Z / v2.Y.Z.postN     -> master, or the v2.Y.x maintenance branch
-          git fetch --quiet origin '+refs/heads/master:refs/remotes/origin/master' \
-            '+refs/heads/v1.x:refs/remotes/origin/v1.x' \
-            '+refs/heads/v2.*.x:refs/remotes/origin/v2.*.x'
+          #   v2.Y.Z / v2.Y.Z.postN     -> master, or v2.Y.x if that branch is
+          #                                listed in .github/release-lines.txt
+          #                                on master AND is protected
+          git fetch --quiet origin '+refs/heads/master:refs/remotes/origin/master'
+
+          # The allow-list is read from master, not from the tagged commit, so
+          # a branch pushed by anyone with write access is not a release line
+          # until a reviewed change on master says so.
+          mapfile -t allowed < <(git show origin/master:.github/release-lines.txt \
+            | sed -e 's/#.*//' -e 's/[[:space:]]//g' | grep -v '^$')
+          echo "Allowed maintenance lines (from master): ${allowed[*]:-none}"
+          for b in "${allowed[@]}"; do
+            git fetch --quiet origin "+refs/heads/$b:refs/remotes/origin/$b" 2>/dev/null \
+              || echo "::warning::listed line $b does not exist on origin"
+          done
+
+          is_allowed() {
+            local b
+            for b in "${allowed[@]}"; do [[ "$b" == "$1" ]] && return 0; done
+            return 1
+          }
 
           on_branch() {
             git rev-parse --verify --quiet "origin/$1" >/dev/null \
               && git merge-base --is-ancestor HEAD "origin/$1"
           }
+
+          # A maintenance line must be listed on master and protected: its
+          # commits then went through required checks, like master's.
+          on_maintenance_line() {
+            is_allowed "$1" && on_branch "$1" || return 1
+            local protected
+            protected="$(gh api "repos/$GITHUB_REPOSITORY/branches/$1" --jq .protected)"
+            if [[ "$protected" != "true" ]]; then
+              echo "::error::$1 is not a protected branch; protect it before releasing $TAG from it"
+              exit 1
+            fi
+          }
+
+          # Only well-formed version tags: vX.Y.Z, vX.Y.Z{a,b,rc}N, vX.Y.Z.postN.
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+((a|b|rc)[0-9]+|\.?post[0-9]+)?$ ]]; then
+            echo "::error::Tag $TAG is not a release version (vX.Y.Z, vX.Y.Z{a,b,rc}N or vX.Y.Z.postN)"
+            exit 1
+          fi
 
           is_pre=false
           if [[ "$TAG" =~ (a|b|rc)[0-9]+$ ]]; then
@@ -43,7 +78,7 @@ jobs:
           fi
 
           if [[ "$TAG" =~ ^v1\. ]]; then
-            on_branch v1.x || {
+            on_maintenance_line v1.x || {
               echo "::error::1.x release $TAG must point to a commit on v1.x"
               exit 1
             }
@@ -51,17 +86,10 @@ jobs:
             line="v2.${BASH_REMATCH[1]}.x"
             if on_branch master; then
               echo "TAG_ON_MASTER=true" >> "$GITHUB_ENV"
-            elif [[ "$is_pre" == false ]] && on_branch "$line"; then
-              # Only a protected maintenance branch may publish: its commits
-              # went through required checks, like master's.
-              protected="$(gh api "repos/$GITHUB_REPOSITORY/branches/$line" --jq .protected)"
-              if [[ "$protected" != "true" ]]; then
-                echo "::error::$line is not a protected branch; protect it before releasing $TAG from it"
-                exit 1
-              fi
+            elif [[ "$is_pre" == false ]] && on_maintenance_line "$line"; then
               echo "$TAG is a maintenance release from $line"
             else
-              echo "::error::$TAG must point to a commit on master (pre-releases: master only) or, for a final/post release, on $line"
+              echo "::error::$TAG must point to a commit on master (pre-releases: master only) or, for a final/post release, on $line listed in .github/release-lines.txt on master"
               exit 1
             fi
           else

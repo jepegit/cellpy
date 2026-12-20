@@ -108,6 +108,10 @@ def test_folds_set_the_kept_rows_aside(tmp_path, monkeypatch):
     fold does not cost more the further into the file it is."""
     from benchmarks.synthetic_pec import write_synthetic_pec
 
+    # the spool engine; the default "stream" engine folds polars chunks instead (#1321)
+    from cellpy import config
+
+    monkeypatch.setattr(config.reader, "chunk_engine", "polars", raising=False)
     [path] = write_synthetic_pec(tmp_path / "pec.csv", copies=4)
     held = []
     fold = streaming._RawSpool.fold

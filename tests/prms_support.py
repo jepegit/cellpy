@@ -93,7 +93,7 @@ EXPECTED_PRMS_INVENTORY: list[tuple[str, str, object]] = [
     ("Reader", "auto_dirs", True),
     ("Reader", "build_read_workers", 1),
     ("Reader", "capacity_interpolation_step", 2.0),
-    ("Reader", "chunk_engine", "polars"),
+    ("Reader", "chunk_engine", "stream"),
     ("Reader", "cycle_mode", "anode"),
     ("Reader", "date_time_format", "%Y-%m-%d %H:%M:%S:%f"),
     ("Reader", "diagnostics", False),

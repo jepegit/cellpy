@@ -10,6 +10,7 @@ import pytest
 
 from benchmarks.paths import COMMITTED_BASELINE, REPO_ROOT, RES_FILE, V8_FILE
 from cellpy import config
+from tests._optional_deps import pytest_runtest_makereport  # noqa: F401
 
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
