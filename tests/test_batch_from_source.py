@@ -197,6 +197,7 @@ def test_from_source_unknown_source_is_strict(clean_registry):
 
 
 @pytest.mark.essential
+@pytest.mark.needs_mdbtools
 def test_update_loads_pointed_files_and_stamps_links(labdb, no_filefinder):
     b = batch_api.from_source("labdb", "POINTED", policy=LoadPolicy(source=SourcePreference.NEWEST))
     result = b.update(progress=False, testing=True)

@@ -8,6 +8,9 @@ head cell plus a real chunk equals a full load (the #778 oracle).
 
 from __future__ import annotations
 
+import sys
+import types
+
 import pandas as pd
 import polars as pl
 import pytest
@@ -237,7 +240,8 @@ def test_arbin_sql_query_gets_a_datapoint_clause(monkeypatch):
             return pd.DataFrame({"Database_Name": ["ArbinPro8Data"], "Test_Name": ["t"]})
         return pd.DataFrame()
 
-    monkeypatch.setattr(arbin_sql.pyodbc, "connect", fake_connect)
+    # arbin_sql imports pyodbc when it connects (#1248); a stand-in module needs no libodbc
+    monkeypatch.setitem(sys.modules, "pyodbc", types.SimpleNamespace(connect=fake_connect))
     monkeypatch.setattr(arbin_sql.pd, "read_sql_query", fake_read_sql_query)
 
     arbin_sql.LOADER()._query_sql("t", since_data_point=123)

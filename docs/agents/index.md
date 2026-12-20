@@ -349,11 +349,12 @@ Useful methods on `CellpyCell` (non-exhaustive):
   deviations within floating-point rounding). polars parses the CSV
   once into a temporary parquet spool (a local file is read in place), and
   the chunks are folded from there; memory follows `chunk_rows`, however
-  long the cycles are. `config.reader.chunk_engine = "pandas"` uses the older
-  pandas chunk parse instead; `"stream"` (opt-in, #1321) reads the csv in
-  blocks without the spool and folds the chunks as polars frames (same
-  file, about 2x faster on one big export; a file it cannot type the same
-  way is rebuilt with `"polars"`; a campaign `build_cellpy_file` with it
+  long the cycles are. The default `config.reader.chunk_engine = "stream"`
+  (since 2.4.0b2, #1321) reads the csv in blocks without the spool and
+  folds the chunks as polars frames (same file, about 2x faster on one big
+  export; a file it cannot type the same way is rebuilt with `"polars"`,
+  the spool engine; `"pandas"` uses the older pandas chunk parse; a
+  campaign `build_cellpy_file` with it
   reads the files biggest first and merges them in batches, and
   `config.reader.build_read_workers = 2` reads two at a time, about 25%
   faster for more memory). The returned cell then holds the

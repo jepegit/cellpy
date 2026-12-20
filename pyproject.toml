@@ -148,6 +148,7 @@ markers = [
     "essential: marks the core smoke tests of the read -> step-table -> summary pipeline and the cellpy/cellpy-core parity contract (run with '-m essential')",
     "benchmark: opt-in performance benchmarks (run benchmarks/ or pytest -m benchmark)",
     "onlylocal: needs local resources (Docker SFTP, live SSH, etc.); deselected by default addopts",
+    "needs_mdbtools: reads Arbin .res files; skipped when mdb-export is missing unless CELLPY_TEST_STRICT_DEPS=1 (tests/_optional_deps.py)",
 ]
 filterwarnings = [
     "ignore::DeprecationWarning:dateparser",

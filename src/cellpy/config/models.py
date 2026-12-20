@@ -124,11 +124,12 @@ class ReaderConfig(BaseModel):
     # update() re-applies the cell's stored counter resets (#1297) to the
     # rows it re-reads. Off: those cuts are dropped, with a warning.
     reapply_counter_resets: bool = True
-    # chunk_rows reads of pec_csv (#1314): "polars" parses the csv once into a
-    # temporary parquet spool (fast); "stream" reads the csv in blocks without a
-    # spool and folds the chunks as polars frames (faster, opt-in, #1321);
+    # chunk_rows reads of pec_csv (#1314): "stream" (default since 2.4.0b2,
+    # #1321) reads the csv in blocks without a spool and folds the chunks as
+    # polars frames, falling back to "polars" for a file it cannot type the same
+    # way; "polars" parses the csv once into a temporary parquet spool;
     # "pandas" reads it chunk by chunk (old path).
-    chunk_engine: str = "polars"
+    chunk_engine: str = "stream"
     # pec_csv files at least this many MiB are read in chunks of auto_chunk_rows
     # rows when no chunk_rows is given (#1314); None: always read whole files.
     auto_chunk_mib: float | None = 256.0
