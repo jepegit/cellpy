@@ -160,12 +160,6 @@ fig = cycles_plot(
 This one is meant for a quick look rather than a publication figure — for full
 control, pull the numbers out (see below) and draw them yourself.
 
-!!! warning "Formation-only selections crash the matplotlib backend"
-    `cycles_plot(c, cycles=[1, 2, 3], backend="matplotlib")` raises
-    `ValueError: arange: cannot compute length` when every selected cycle is a
-    formation cycle (the first three, by default). The plotly backend is fine.
-    Tracked as [issue #1026](https://github.com/jepegit/cellpy/issues/1026).
-
 ## Raw traces — `raw_plot`
 
 ```python

@@ -1505,7 +1505,11 @@ def _cycle_summary(cell: Any, *, cycles: Any = None, rpt: Any = None) -> pd.Data
             return summary.copy()
         from cellpy.filters.cycles import filter_cycles
 
-        return filter_cycles(summary, cycles=cycles, column=_summary_headers().cycle_index)
+        # Native summaries name the cycle column ``cycle_num``; legacy ones
+        # ``cycle_index``. Use the one this summary has.
+        legacy_column = _summary_headers().cycle_index
+        column = legacy_column if legacy_column in summary.columns else "cycle_num"
+        return filter_cycles(summary, cycles=cycles, column=column)
     matches = _matched_blocks(cell, rpt)
     headers = _summary_headers()
     if not matches:

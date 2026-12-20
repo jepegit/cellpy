@@ -80,8 +80,9 @@ meta_common  meta_test_dependent  summary  steps  cycle_001  cycle_002  cycle_00
 !!! warning "`to_excel` takes a file name, not a folder"
     `c.to_excel("out_folder")` fails. It is `c.to_csv` that takes a directory.
 
-Excel tops out at 1 048 576 rows, so a large raw frame is skipped rather than
-truncated (with a warning in the log). For raw data, use CSV.
+Excel tops out at 1 048 576 rows per sheet, so with `raw=True` a large raw
+frame is split over several sheets (`raw_00`, `raw_01`, ...), with a warning
+in the log. Writing millions of rows to Excel is slow; for raw data, use CSV.
 
 ## CSV
 

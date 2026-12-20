@@ -325,8 +325,9 @@ class Reader(core.BaseSimpleDbReader):
         logger.debug(f"Skipping the following rows: {rows_to_skip}")
         work_book = externals.pandas.ExcelFile(self.db_file, engine="openpyxl")
         try:
-            sheet = work_book.parse(
-                table_name,
+            sheet = externals.pandas.read_excel(
+                work_book,
+                sheet_name=table_name,
                 header=header_row,
                 skiprows=rows_to_skip,
                 nrows=nrows,
@@ -336,8 +337,12 @@ class Reader(core.BaseSimpleDbReader):
                 "Could not parse all the columns (ValueError) using given dtypes. Trying without dtypes."
             )
             logger.debug(str(e))
-            sheet = work_book.parse(
-                table_name, header=header_row, skiprows=rows_to_skip, nrows=nrows
+            sheet = externals.pandas.read_excel(
+                work_book,
+                sheet_name=table_name,
+                header=header_row,
+                skiprows=rows_to_skip,
+                nrows=nrows,
             )
         finally:
             work_book.close()
