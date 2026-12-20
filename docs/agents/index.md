@@ -521,7 +521,7 @@ Suggested layering:
     - **Keep the console quiet.** cellpy logs through the `cellpy` logger; raise
       its level in an app you want silent:
       `logging.getLogger("cellpy").setLevel(logging.ERROR)`. Suppress one-off
-      deprecation notices (e.g. `set_mass(...)` → `c.mass = ...`) with
+      deprecation notices (e.g. `cellpy.collect.IcaOptions` → `cellpy.ica.IcaOptions`) with
       `warnings.filterwarnings("ignore", category=DeprecationWarning, module="cellpy")`.
 
 Skeleton (UI-agnostic):

@@ -124,7 +124,7 @@ def dataset(cellpy_data_instance) -> CellpyCell:
         )
         a = cellreader.CellpyCell()
         a.from_raw(fdv.res_file_path)
-        a.set_mass(1.0)
+        a.mass = 1.0
         a.make_summary(find_ir=True, find_end_voltage=True)
         a.save(fdv.cellpy_file_path)
 
