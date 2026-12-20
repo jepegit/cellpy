@@ -130,7 +130,7 @@ class ReaderClass(CellPyConfig):
     force_step_table_creation: bool = True
     force_all: bool = False  # not used yet - should be used when saving
     sep: str = ";"
-    cycle_mode: str = "anode"
+    cycle_mode: Optional[str] = None  # None: from the defaults profile (#1248)
     sorted_data: bool = True  # finding step-types assumes sorted data
     select_minimal: bool = False
     limit_loaded_cycles: Optional[int] = (
@@ -277,8 +277,8 @@ class DbColsUnitClass(CellPyConfig):
 class CellInfoClass(CellPyDataConfig):
     """Values used for setting the parameters related to the cell and the cycling"""
 
-    voltage_lim_low: float = 0.0
-    voltage_lim_high: float = 1.0
+    voltage_lim_low: Optional[float] = None
+    voltage_lim_high: Optional[float] = None
     active_electrode_area: float = 1.0
     active_electrode_thickness: float = 1.0
     active_electrode_loading: float = 1.0
@@ -301,10 +301,10 @@ class MaterialsClass(CellPyDataConfig):
     """Default material-specific values used in processing the data."""
 
     cell_class: str = "Li-Ion"
-    default_material: str = "silicon"
+    default_material: str = "unknown"
     default_mass: float = 1.0
     default_nom_cap: float = 1.0
-    default_nom_cap_specifics: str = "gravimetric"
+    default_nom_cap_specifics: Optional[str] = None  # None: from the defaults profile (#1248)
 
 
 

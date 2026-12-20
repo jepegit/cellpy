@@ -201,6 +201,17 @@ cellpy.get(path, ...)  →  CellpyCell
                             └─ .schema        # stable names → actual columns
 ```
 
+Defaults profiles (2.4.0b2, #1248): a raw load with no `cycle_mode=` /
+`nom_cap_specifics=` takes them from a profile. PEC, Neware and Maccor use
+`cell` (`full_cell`, absolute nominal capacity in mAh); other loaders use
+`material` (`anode`, gravimetric mAh/g); `electrode` (`full_cell`, areal) is
+opt-in. `config.defaults.profile = "material"` gives every instrument the 2.3
+behaviour; `config.reader.cycle_mode` / `config.defaults.materials.default_nom_cap_specifics`
+win when set. No nominal capacity (or mass/area when the specifics need it)
+⇒ `cellpy.readers.cellreader.PlaceholderMetadataWarning`, since the
+placeholder 1.0 would drive the C-rates. Profile table:
+`cellpy.config.profiles`.
+
 Useful methods on `CellpyCell` (non-exhaustive):
 
 - `get_cycle_numbers()` — list of cycle indices

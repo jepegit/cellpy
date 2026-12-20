@@ -49,12 +49,12 @@ def test_units_defaults_match_cellpycore():
 
 @pytest.mark.essential
 def test_config_override_fixture(isolated_config):
-    assert isolated_config.reader.cycle_mode == "anode"
+    assert isolated_config.reader.cycle_mode is None  # from the defaults profile (#1248)
     with override(reader={"cycle_mode": "cathode"}):
         from cellpy.config import reader
 
         assert reader.cycle_mode == "cathode"
-    assert isolated_config.reader.cycle_mode == "anode"
+    assert isolated_config.reader.cycle_mode is None
 
 
 def test_config_override_nested_stack():

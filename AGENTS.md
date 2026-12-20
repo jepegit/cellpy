@@ -100,6 +100,12 @@ Quick facts:
   Bio-Logic `.mpr` (`instrument="biologics_mpr"`) reads data-module versions
   0, 2 and 3. Version 3 is the version-2 record layout plus one byte before
   the data array. The longer EC-Lab 11.50 module header is still unread.
+- Defaults profiles (#1248): without `cycle_mode=` / `nom_cap_specifics=`, a
+  raw PEC/Neware/Maccor load is `full_cell` + absolute (mAh) nominal capacity
+  (profile `cell`); other loaders `anode` + gravimetric (`material`).
+  `config.defaults.profile = "material"` restores 2.3 for all. Missing
+  nominal capacity (or mass/area the specifics need) ⇒
+  `PlaceholderMetadataWarning`. Table: `cellpy.config.profiles`.
 - Find by project + number range: `from cellpy import filefinder` then
   `filefinder.find_by_project("SAL", 10, 15, kind="cellpy")` (or `kind="raw"`).
   Uses `cellpydatadir` / `rawdatadir`; empty list if none match.

@@ -15,7 +15,7 @@
     "experiment_type": "cycling",
     "file_errors": null,
     "mass": 1.0,
-    "material": "silicon",
+    "material": "unknown",
     "nom_cap": 1.0,
     "nom_cap_specifics": "gravimetric",
     "raw_id": null,
@@ -36,8 +36,8 @@
     "cycle_mode": "anode",
     "test_ID": 0,
     "test_type": null,
-    "voltage_lim_high": 1.0,
-    "voltage_lim_low": 0.0
+    "voltage_lim_high": null,
+    "voltage_lim_low": null
   },
   "raw_limits": {
     "current_hard": 1e-13,

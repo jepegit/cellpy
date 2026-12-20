@@ -98,7 +98,9 @@ class ReaderConfig(BaseModel):
     force_step_table_creation: bool = True
     force_all: bool = False
     sep: str = ";"
-    cycle_mode: str = "anode"
+    # None: from the defaults profile (``config.defaults.profile``, or the
+    # instrument's own; see cellpy.config.profiles). A value here wins (#1248).
+    cycle_mode: str | None = None
     sorted_data: bool = True
     select_minimal: bool = False
     limit_loaded_cycles: LimitLoadedCycles = None
@@ -279,8 +281,9 @@ class InstrumentsConfig(BaseModel):
 class CellInfoDefaults(BaseModel):
     """Default cell parameters (values in cellpy units by convention)."""
 
-    voltage_lim_low: float = 0.0
-    voltage_lim_high: float = 1.0
+    # None: not known. Was 0.0 / 1.0 V (a silicon half-cell window) before 2.4 (#1248).
+    voltage_lim_low: float | None = None
+    voltage_lim_high: float | None = None
     active_electrode_area: float = 1.0
     active_electrode_thickness: float = 1.0
     active_electrode_loading: float = 1.0
@@ -301,14 +304,25 @@ class MaterialsDefaults(BaseModel):
     """Default material-specific values (cellpy units by convention)."""
 
     cell_class: str = "Li-Ion"
-    default_material: str = "silicon"
+    default_material: str = "unknown"
+    # Placeholders used when a cell has no mass / nominal capacity; cellpy.get
+    # warns (PlaceholderMetadataWarning) when the summary relies on them (#1248).
     default_mass: float = 1.0
     default_nom_cap: float = 1.0
-    default_nom_cap_specifics: str = "gravimetric"
+    # None: from the defaults profile (see cellpy.config.profiles). A value
+    # here wins for every instrument (#1248).
+    default_nom_cap_specifics: str | None = None
 
 
 class ScienceDefaults(BaseModel):
     """Merged CellInfo + Materials defaults for metadata construction."""
+
+    # What is usually known about a cell, and so how cellpy normalises it:
+    # "material" (active mass, gravimetric, anode half-cell), "electrode"
+    # (area, areal, full cell) or "cell" (nominal capacity, absolute, full
+    # cell). None: by instrument (PEC, Neware and Maccor are "cell", the rest
+    # "material"); see cellpy.config.profiles (#1248).
+    profile: str | None = None
 
     cell_info: CellInfoDefaults = Field(default_factory=CellInfoDefaults)
     materials: MaterialsDefaults = Field(default_factory=MaterialsDefaults)

@@ -61,7 +61,7 @@ Settings for reading data.
 | `force_step_table_creation` | `bool` | `True` |
 | `force_all` | `bool` | `False` |
 | `sep` | `str` | `;` |
-| `cycle_mode` | `str` | `anode` |
+| `cycle_mode` | `str | None` | — |
 | `sorted_data` | `bool` | `True` |
 | `select_minimal` | `bool` | `False` |
 | `limit_loaded_cycles` | `int | tuple[int, int] | list[int] | None` | — |
@@ -181,6 +181,7 @@ Merged CellInfo + Materials defaults for metadata construction.
 
 | Setting | Type | Default |
 | --- | --- | --- |
+| `profile` | `str | None` | — |
 | `cell_info` | `CellInfoDefaults` | — |
 | `materials` | `MaterialsDefaults` | — |
 

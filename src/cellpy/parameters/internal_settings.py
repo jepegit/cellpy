@@ -1,5 +1,6 @@
 """Internal settings and definitions and functions for getting them."""
 import cellpy.config as config
+import cellpy.config.profiles as _profiles
 
 import logging
 from collections import UserDict
@@ -177,7 +178,7 @@ class CellpyMetaCommon(CellpyMeta):
         default_factory=lambda: config.defaults.materials.default_nom_cap
     )  # nominal capacity   # used as property
     nom_cap_specifics: Optional[prms.CellPyDataConfig] = field(
-        default_factory=lambda: config.defaults.materials.default_nom_cap_specifics
+        default_factory=lambda: _profiles.default_nom_cap_specifics()
     )  # nominal capacity type  # used as property
 
     active_electrode_area: Optional[prms.CellPyDataConfig] = field(
@@ -241,7 +242,7 @@ class CellpyMetaIndividualTest(CellpyMeta):
         default_factory=lambda: config.defaults.cell_info.voltage_lim_high
     )
     cycle_mode: Optional[prms.CellPyDataConfig] = field(
-        default_factory=lambda: config.reader.cycle_mode
+        default_factory=lambda: _profiles.default_cycle_mode()
     )
     test_ID: Optional[prms.CellPyDataConfig] = (
         None  # id for the test - currently just a number; could become a list or more in the future
