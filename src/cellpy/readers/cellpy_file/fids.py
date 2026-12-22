@@ -98,9 +98,13 @@ def convert2fid_list(tbl):
 
 def read_fid_table(path) -> tuple[list["FileID"], list[int]] | None:
     """Read the fid table from a cellpy-file without a full load."""
-    from cellpy.readers.cellpy_file.read import resolve_hdf5_path
+    from cellpy.readers.cellpy_file.read import local_hdf5_path
 
-    resolved = resolve_hdf5_path(path)
+    with local_hdf5_path(path) as resolved:
+        return _read_local_fid_table(resolved)
+
+
+def _read_local_fid_table(resolved) -> tuple[list["FileID"], list[int]] | None:
     try:
         version = cellpy_file_meta.get_cellpy_file_version(resolved)
         fmt = get_format(version)

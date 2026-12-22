@@ -108,8 +108,12 @@ Use `cellpy.utils.helpers.check_connection()` (or
 
 - `exists` / `is_file` / `is_dir` query the remote filesystem (they no longer
   assume “always true”).
-- `OtherPath.copy()` downloads to `tempfile.gettempdir()` (or a directory you
-  pass) and returns a local `pathlib.Path`.
+- `OtherPath.copy()` downloads to a new temporary folder (or a directory you
+  pass) and returns a local `pathlib.Path`. Two files with the same name never
+  share a copy, so loads can run in parallel. You remove the folder yourself;
+  `with path.as_local() as local:` does it for you.
+- `cellpy.get` and the other loads remove their temporary copy when they are
+  done.
 - `OtherPath` is **not** a subclass of `pathlib.Path`. Prefer
   `isinstance(x, OtherPath)` or `os.fspath(x)` for local paths.
 - Remote `OtherPath.rglob` (and deep `listdir`) **follows directory symlinks**
