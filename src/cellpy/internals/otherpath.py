@@ -11,6 +11,7 @@ caller wrote is left unchanged.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 import fnmatch
@@ -23,7 +24,7 @@ import posixpath
 import shlex
 import shutil
 import tempfile
-from typing import Any, Dict, Generator, List, Optional, Sequence, Set, Tuple, Union
+from typing import Any, Dict, Generator, Iterator, List, Optional, Sequence, Set, Tuple, Union
 
 from upath import UPath
 
@@ -619,11 +620,21 @@ class OtherPath:
     def copy(
         self, destination: Optional[pathlib.Path] = None, testing: bool = False
     ) -> pathlib.Path:
-        """Copy this file to a local destination directory; return the local path."""
+        """Copy this file to a local directory; return the local path.
+
+        Without a ``destination`` the copy gets a new temporary folder of its
+        own, so files that share a name never share a copy (#1412). The caller
+        removes that folder; use `as_local` to have it done for you.
+        """
         if destination is None:
-            destination = pathlib.Path(tempfile.gettempdir())
-        else:
-            destination = pathlib.Path(destination)
+            folder = pathlib.Path(tempfile.mkdtemp(prefix="cellpy_copy_"))
+            try:
+                return self.copy(folder, testing=testing)
+            except BaseException:
+                shutil.rmtree(folder, ignore_errors=True)
+                raise
+
+        destination = pathlib.Path(destination)
         path_of_copied_file = destination / self.name
 
         if not self.is_external:
@@ -642,6 +653,22 @@ class OtherPath:
                 f"Could not find file {self.raw_path} on {self.location}"
             ) from exc
         return path_of_copied_file
+
+    @contextmanager
+    def as_local(self) -> Iterator[pathlib.Path]:
+        """A local path to read this file from, for the length of a ``with`` block.
+
+        A local file is read where it lies. A remote one is copied to a
+        temporary folder, which is removed at the end of the block.
+        """
+        if not self.is_external:
+            yield pathlib.Path(self)
+            return
+        local = self.copy()
+        try:
+            yield local
+        finally:
+            shutil.rmtree(local.parent, ignore_errors=True)
 
     def _get_with_progress(self, upath, dest: pathlib.Path) -> None:
         """``fs.get`` plus optional byte ticks on the progress bus."""

@@ -10,6 +10,7 @@ import logging
 import pathlib
 import shutil
 import tempfile
+import weakref
 from abc import ABC
 from typing import List, Union
 
@@ -253,6 +254,7 @@ class AtomicLoad:
 
     _name = None
     _temp_file_path = None
+    _discard_temp_copy = None
     _fid = None
     _is_db: bool = False
     _copy_also_local: bool = True
@@ -322,7 +324,11 @@ class AtomicLoad:
             raise ValueError("could not generate fid")
 
     def copy_to_temporary(self):
-        """Copy file to a temporary file"""
+        """Copy file to a temporary file, in a folder of its own.
+
+        The copy is removed by `remove_temporary_copy`, at the latest when the
+        loader object goes away.
+        """
 
         logger.debug(f"external file received? {self.name.is_external=}")
         if self.name is None:
@@ -340,7 +346,18 @@ class AtomicLoad:
         from cellpy.internals.progress import emit
 
         emit("copy")
+        self.remove_temporary_copy()
         self._temp_file_path = self.name.copy()
+        self._discard_temp_copy = weakref.finalize(
+            self, shutil.rmtree, self._temp_file_path.parent, ignore_errors=True
+        )
+
+    def remove_temporary_copy(self):
+        """Remove the copy `copy_to_temporary` made, if there is one."""
+        if self._discard_temp_copy is not None:
+            self._discard_temp_copy()
+            self._discard_temp_copy = None
+            self._temp_file_path = None
 
     def loader_executor(self, *args, **kwargs):
         """Load the file"""
@@ -349,8 +366,10 @@ class AtomicLoad:
         self.name = name
         if not self.is_db:
             self.copy_to_temporary()
-        cellpy_data = self.loader(*args, **kwargs)
-        return cellpy_data
+        try:
+            return self.loader(*args, **kwargs)
+        finally:
+            self.remove_temporary_copy()
 
     def loader(self, *args, **kwargs):
         """The method that does the actual loading.
