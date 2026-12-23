@@ -1,5 +1,25 @@
 # History
 
+## [2.3.1] - 2026-12-23
+
+<!-- changelog-ids: b25ff03673db d1bdc27f87b8 -->
+
+Depends on `cellpycore==0.2.9`.
+
+### Fixes and behaviour changes
+
+- Parallel loads of raw files that share a name no longer get each other's
+  data or only part of their own. Every temporary copy now has its own folder,
+  which is removed after the load. In 2.3.0 and earlier such a load could
+  return the wrong rows without an error, for local and remote files. If you
+  have loaded same-named files in parallel, check the number of raw rows.
+  (#1412)
+- `OtherPath.copy()` without a destination returns a path in a new temporary
+  folder instead of in the shared one. Code that calls it directly has to
+  remove that folder. `with path.as_local() as local:` does it for you. (#1412)
+- `cellpy.get` on a single remote (`ssh://`) raw file no longer raises
+  `TypeError` when it names the cell. (#1412)
+
 ## [2.3.0] - 2026-12-18
 
 <!-- changelog-ids: 7c41a9e2d5b3 3e8b51d07a94 abb959c8ca91 4f8a2c61d9e0 a83d5e07c1b9 7c41e9a2d05b 3e9b52f0a6d1 b8d21f64c0e7 b18aa15a6c75 7c6a354f6616 8f0f6ee4a417 7170e3b57a1f 2a1a763dc5ba f4e569967357 67bdc559ccba a75f5cc9c876 16aeea51b03a 122e3536efe3 574067352678 14267e291a6a 006613452c3c cd3be795c6be 9ede1d65e411 99039bbda1a0 9602c0ac5f07 628f01d1f7b2 ff5e5865dec7 3c4b78e8acd2 eae8c36500cf 86ade992479d 1c5b51fe92a1 c3d4e4bb4e3b b21187e17054 c8b8e12b4c6c 83c584fd5dfb -->
