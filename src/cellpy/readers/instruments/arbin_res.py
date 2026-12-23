@@ -312,6 +312,7 @@ class ResReader:
             raise ValueError("no file name given to the reader")
         if getattr(self.name, "is_external", False):
             self._temp_file_path = pathlib.Path(self.name.copy())
+            self._temp_dir = self._temp_file_path.parent
         else:
             source = pathlib.Path(self.name)
             self._temp_dir = pathlib.Path(tempfile.mkdtemp(prefix="cellpy_res_"))

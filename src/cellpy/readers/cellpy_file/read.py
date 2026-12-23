@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import warnings
+from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import TYPE_CHECKING, Union
 
@@ -39,14 +40,14 @@ if TYPE_CHECKING:
 _module_logger = logging.getLogger(__name__)
 
 
-def resolve_hdf5_path(path) -> str | Path:
-    """Return a local path suitable for ``pd.HDFStore``, copying external files once."""
+def local_hdf5_path(path) -> AbstractContextManager[Path]:
+    """A local path suitable for ``pd.HDFStore`` (use it in a ``with`` statement).
+
+    A remote file is copied once, and the copy is removed afterwards.
+    """
     import cellpy.internals.connections as internals
 
-    other = path if isinstance(path, internals.OtherPath) else internals.OtherPath(path)
-    if other.is_external:
-        other = other.copy()
-    return other
+    return internals.OtherPath(path).as_local()
 
 
 def _resolve_table_dir(table_name: str, fmt: CellpyFileFormat) -> str:
@@ -64,7 +65,11 @@ def _resolve_table_dir(table_name: str, fmt: CellpyFileFormat) -> str:
 
 def read_table(path, table_name: str, *, max_cycle: int | None = None):
     """Read a single table from a cellpy-file (batch link mode and similar)."""
-    resolved = resolve_hdf5_path(path)
+    with local_hdf5_path(path) as resolved:
+        return _read_local_table(resolved, table_name, max_cycle=max_cycle)
+
+
+def _read_local_table(resolved: Path, table_name: str, *, max_cycle: int | None = None):
     version = cellpy_file_meta.get_cellpy_file_version(resolved)
     fmt = get_format(version)
     parent_level = fmt.root

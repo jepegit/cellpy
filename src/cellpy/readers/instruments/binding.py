@@ -20,7 +20,8 @@ from __future__ import annotations
 
 import logging
 import pathlib
-from typing import Any
+from contextlib import contextmanager, nullcontext
+from typing import Any, Iterator
 
 from cellpy.readers.instruments.contract import LoaderResult
 
@@ -59,15 +60,18 @@ def _units_as_dict(units: Any) -> dict[str, str]:
     return {key: value for key, value in vars(units).items() if value is not None}
 
 
-def _local_path(source: Any) -> pathlib.Path:
-    """A local path for ``source``; a remote ``OtherPath`` is copied to a temp dir.
+@contextmanager
+def _local_path(source: Any) -> Iterator[pathlib.Path]:
+    """A local path for ``source``; a remote ``OtherPath`` is copied for the load.
 
     A local file is read where it lies (the contract only sees local paths,
     architecture plan §5.1.8).
     """
     if getattr(source, "is_external", False):
-        return pathlib.Path(source.copy())
-    return pathlib.Path(source)
+        with source.as_local() as local:
+            yield local
+    else:
+        yield pathlib.Path(source)
 
 
 def build_data(source: Any, result: LoaderResult, *, is_db: bool = False, label: Any = None) -> Any:
@@ -216,26 +220,26 @@ class ContractLoaderBinding:
                 "%s: pre_processor_hook is not supported by ported loaders; ignored",
                 self.loader_cls.name,
             )
-        local = source if self.is_db else _local_path(source)
-        results = self.loader.load(local, instrument_config=self.instrument_config, **kwargs)
-        if results:
-            self._raw_units = _units_as_dict(results[0].raw_units) or self._raw_units
-        labeller = getattr(self.loader, "source_label", None)
-        shells = [
-            build_data(
-                source,
-                result,
-                is_db=self.is_db,
-                label=labeller(source, result) if labeller is not None else None,
-            )
-            for result in results
-        ]
-        # Bridge until P4b: a loader can put what the contract does not
-        # carry (vendor custom info, ...) on its shells.
-        finisher = getattr(self.loader, "finish_legacy_data", None)
-        if finisher is not None:
-            for index, data in enumerate(shells):
-                finisher(data, index)
+        with nullcontext(source) if self.is_db else _local_path(source) as local:
+            results = self.loader.load(local, instrument_config=self.instrument_config, **kwargs)
+            if results:
+                self._raw_units = _units_as_dict(results[0].raw_units) or self._raw_units
+            labeller = getattr(self.loader, "source_label", None)
+            shells = [
+                build_data(
+                    source,
+                    result,
+                    is_db=self.is_db,
+                    label=labeller(source, result) if labeller is not None else None,
+                )
+                for result in results
+            ]
+            # Bridge until P4b: a loader can put what the contract does not
+            # carry (vendor custom info, ...) on its shells.
+            finisher = getattr(self.loader, "finish_legacy_data", None)
+            if finisher is not None:
+                for index, data in enumerate(shells):
+                    finisher(data, index)
         return results, shells
 
     def loader_executor(self, source: Any, *args: Any, **kwargs: Any) -> Any:

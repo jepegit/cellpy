@@ -672,7 +672,7 @@ class CellpyCell:
         if self.cell_name and not override:
             return
         if isinstance(filename, (list, tuple)):
-            names = [Path(n).with_suffix("").name for n in filename]
+            names = [internals.OtherPath(n).stem for n in filename]
             names = [
                 n.replace(" ", "_").replace("-", "_").replace(".", "_") for n in names
             ]
@@ -682,7 +682,7 @@ class CellpyCell:
             else:
                 self.cell_name = "-".join(names)
         else:
-            self.cell_name = Path(filename).with_suffix("").name
+            self.cell_name = internals.OtherPath(filename).stem
 
     @property
     def mass(self):
@@ -2366,7 +2366,12 @@ class CellpyCell:
         if marker is None:
             raise ValueError("no raw rows to derive a load marker from")
         source = fid.full_name if not getattr(fid, "is_db", False) else fid.name
-        chunk = loader.load_since(source, marker)
+        try:
+            chunk = loader.load_since(source, marker)
+        finally:
+            # Loaders built on AtomicLoad may have made a temporary copy.
+            if hasattr(loader, "remove_temporary_copy"):
+                loader.remove_temporary_copy()
         self._load_marker = chunk.marker
         self.source_complete = bool(getattr(chunk, "complete", False))
         if chunk.new_raw is None or chunk.new_raw.height == 0:
