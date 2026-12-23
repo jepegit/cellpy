@@ -446,6 +446,14 @@ class DataLoader(BaseLoader):
         self._reuse_temp_of = None
         super().copy_to_temporary()
 
+    def remove_temporary_copy(self):
+        """Keep the copy when the file is read in chunks: rows are still to be read.
+
+        It is then removed when the loader object goes away.
+        """
+        if self._chunked is None:
+            super().remove_temporary_copy()
+
     @staticmethod
     def _normalize_header_token(token):
         return "".join(ch for ch in token.lower() if ch.isalnum())
