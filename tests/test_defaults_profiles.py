@@ -3,6 +3,7 @@
 import warnings
 
 import pytest
+from pint import DimensionalityError
 
 import cellpy
 from cellpy import config
@@ -112,3 +113,63 @@ def test_keywords_win_over_the_profile(pec_file, monkeypatch):
 def test_cycle_mode_setter_stores_one_spelling(pec_file):
     c = cellpy.get(pec_file, instrument="pec_csv", nominal_capacity="2.5 Ah", cycle_mode="fullcell")
     assert c.cycle_mode == "full_cell"
+
+
+@pytest.mark.parametrize(
+    "nominal_capacity, basis",
+    [
+        ("350 mAh/g", "gravimetric"),
+        ("0.35 Ah/g", "gravimetric"),
+        ("2 mAh/cm**2", "areal"),
+        ("2.5 Ah", "absolute"),
+    ],
+)
+@pytest.mark.parametrize("profile", ["cell", "material", "electrode"])
+def test_the_unit_of_nominal_capacity_sets_the_basis(pec_file, monkeypatch, profile, nominal_capacity, basis):
+    """``"350 mAh/g"`` on a PEC file raised DimensionalityError in 2.4.0b2."""
+    monkeypatch.setattr(config.defaults, "profile", profile)
+    given = dict(instrument="pec_csv", mass=2.0, area=1.5, nominal_capacity=nominal_capacity)
+    c = cellpy.get(pec_file, **given)
+    explicit = cellpy.get(pec_file, nom_cap_specifics=basis, **given)
+    assert c.nom_cap_specifics == basis
+    assert c.data.summary["charge_c_rate"].tolist() == pytest.approx(
+        explicit.data.summary["charge_c_rate"].tolist(), nan_ok=True
+    )
+
+
+def test_the_unit_sets_the_basis_in_a_chunked_read(pec_file, monkeypatch):
+    monkeypatch.setattr(config.defaults, "profile", None)
+    given = dict(instrument="pec_csv", mass=2.0, nominal_capacity="350 mAh/g")
+    chunked = cellpy.get(pec_file, chunk_rows=5000, **given)
+    whole = cellpy.get(pec_file, **given)
+    assert chunked.nom_cap_specifics == "gravimetric"
+    assert chunked.data.summary["charge_c_rate"].tolist() == pytest.approx(
+        whole.data.summary["charge_c_rate"].tolist(), nan_ok=True
+    )
+
+
+def test_the_units_keyword_sets_the_basis_of_a_plain_number(pec_file, monkeypatch):
+    monkeypatch.setattr(config.defaults, "profile", None)
+    c = cellpy.get(
+        pec_file, instrument="pec_csv", mass=2.0, nominal_capacity=350.0, units={"nominal_capacity": "mAh/g"}
+    )
+    assert c.nom_cap_specifics == "gravimetric"
+
+
+def test_setting_nom_cap_with_a_unit_sets_the_basis(pec_file, monkeypatch):
+    monkeypatch.setattr(config.defaults, "profile", None)
+    c = cellpy.get(pec_file, instrument="pec_csv", mass=2.0, nominal_capacity="2.5 Ah")
+    c.nom_cap = "350 mAh/g"
+    assert c.nom_cap_specifics == "gravimetric"
+    c.make_summary()
+    c.nom_cap = 340.0  # a plain number keeps the basis
+    assert c.nom_cap_specifics == "gravimetric"
+
+
+def test_nom_cap_specifics_is_not_overridden_by_the_unit(pec_file, monkeypatch):
+    """Two explicit arguments that disagree are an error, not a silent choice."""
+    monkeypatch.setattr(config.defaults, "profile", None)
+    with pytest.raises(DimensionalityError):
+        cellpy.get(
+            pec_file, instrument="pec_csv", mass=2.0, nominal_capacity="350 mAh/g", nom_cap_specifics="absolute"
+        )

@@ -96,6 +96,17 @@ absolute nominal capacity. Coulombic efficiency and the charge/discharge
 reading of each cycle follow the full-cell convention, and C-rates come from
 `nominal_capacity` in mAh. Pass `nominal_capacity="2.5 Ah"` (or a number in mAh).
 
+**Give the nominal capacity a unit.** The unit then sets `nom_cap_specifics`
+(from 2.4.0rc1), whatever the profile says: `"372 mAh/g"` is gravimetric,
+`"2 mAh/cm**2"` areal and `"2.5 Ah"` absolute. A plain number takes its unit from
+the profile, so a half-cell script that passed mAh/g without saying so now gets
+wrong C-rates for these instruments, and no error:
+
+```python
+cellpy.get(f, instrument="neware_txt", mass=0.47, nominal_capacity=372.0)         # 2.3: 372 mAh/g; 2.4: 372 mAh
+cellpy.get(f, instrument="neware_txt", mass=0.47, nominal_capacity="372 mAh/g")   # the same on both
+```
+
 To keep the 2.3 behaviour:
 
 ```python
