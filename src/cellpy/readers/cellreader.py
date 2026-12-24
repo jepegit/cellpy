@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Union, List, Optional, Iterable, Any
 
 import numpy as np
+from pint import UndefinedUnitError
 
 from . import externals as externals
 from cellpy.readers import data_structures as ds
@@ -737,6 +738,10 @@ class CellpyCell:
 
     @nom_cap.setter
     def nom_cap(self, c):
+        # "350 mAh/g" says that the capacity is gravimetric; a number says nothing
+        specifics = _nom_cap_specifics_from_unit(c)
+        if specifics is not None:
+            self.nom_cap_specifics = specifics
         self.data.nom_cap = self._dump_cellpy_unit(c, "nominal_capacity")
 
     @property
@@ -747,12 +752,15 @@ class CellpyCell:
         ``refresh_after(("nominal_capacity",))`` so equivalent-cycle / EFC
         columns update. C-rates are not derived from nom_cap — see
         ``SUMMARY_META_DEPENDENCIES``.
+
+        Setting it with a unit (``"350 mAh/g"``, ``"2.5 Ah"``) also sets
+        ``nom_cap_specifics`` to match the unit; a plain number keeps it.
         """
         return self.data.nom_cap
 
     @nominal_capacity.setter
     def nominal_capacity(self, c):
-        self.data.nom_cap = self._dump_cellpy_unit(c, "nominal_capacity")
+        self.nom_cap = c
 
     # TODO: move this outside of the class
     def _dump_cellpy_unit(self, value, parameter):
@@ -6364,8 +6372,10 @@ def get(
         nominal_capacity (float or str): nominal capacity in cellpy_units (default mAh/g;
             used for finding C-rates). Pass a string with unit (e.g. "155 mAh/g") to
             override cellpy_units. The expected unit depends on nom_cap_specifics
-            (gravimetric/areal/volumetric/absolute).
-        nom_cap_specifics (str): either "gravimetric" (per mass), or "areal" (per area).
+            (gravimetric/areal/volumetric/absolute); without nom_cap_specifics, the unit
+            in the string decides it.
+        nom_cap_specifics (str): "gravimetric" (per mass), "areal" (per area) or "absolute".
+            Defaults to the unit of nominal_capacity, then to the defaults profile.
             ("volumetric" is not fully implemented yet - let us know if you need it).
         loading (float or str): loading in units [mass] / [area] (cellpy_units).
         area (float or str): active electrode area in cellpy_units (default cm**2;
@@ -6919,6 +6929,32 @@ def _warn_placeholder_metadata(cellpy_instance, mass=None, nominal_capacity=None
     )
 
 
+#: A unit with the dimensions of each ``nom_cap_specifics``.
+_NOM_CAP_SPECIFICS_UNITS = {
+    "gravimetric": "mAh/g",
+    "areal": "mAh/cm**2",
+    "volumetric": "mAh/cm**3",
+    "absolute": "mAh",
+}
+
+
+def _nom_cap_specifics_from_unit(nominal_capacity):
+    """The ``nom_cap_specifics`` that the unit of ``nominal_capacity`` implies.
+
+    ``None`` when it has no unit (a plain number) or not one of a capacity.
+    """
+    if nominal_capacity is None or isinstance(nominal_capacity, numbers.Number):
+        return None
+    try:
+        dimensionality = ds.Q(nominal_capacity).dimensionality
+    except (ValueError, UndefinedUnitError):
+        return None
+    for specifics, unit in _NOM_CAP_SPECIFICS_UNITS.items():
+        if dimensionality == ds.Q(1.0, unit).dimensionality:
+            return specifics
+    return None
+
+
 def _update_meta(
     cellpy_instance,
     cycle_mode=None,
@@ -6950,6 +6986,11 @@ def _update_meta(
     if nom_cap_specifics is not None:
         _module_logger.info(f"Setting nom_cap_specifics as given {nom_cap_specifics=}")
         cellpy_instance.nom_cap_specifics = nom_cap_specifics
+    elif nominal_capacity is not None and units is not None:
+        # units={"nominal_capacity": "mAh/g"} with a plain number
+        specifics = _nom_cap_specifics_from_unit(units.get("nominal_capacity"))
+        if specifics is not None:
+            cellpy_instance.nom_cap_specifics = specifics
 
     if units is not None:
         _module_logger.debug(f"Updating units: {units}")
@@ -6961,13 +7002,11 @@ def _update_meta(
 
     if nominal_capacity is not None:
         _module_logger.info(f"Setting nominal capacity: {nominal_capacity}")
-        if nom_cap_specifics is not None and not isinstance(
-            nominal_capacity, numbers.Number
-        ):
-            _module_logger.info(
-                "Providing nominal capacity as string might override the given nom_cap_specifics"
-            )
-        cellpy_instance.nom_cap = nominal_capacity
+        if nom_cap_specifics is None:
+            cellpy_instance.nom_cap = nominal_capacity
+        else:
+            # an explicit nom_cap_specifics is kept, whatever the unit says
+            cellpy_instance.data.nom_cap = cellpy_instance._dump_cellpy_unit(nominal_capacity, "nominal_capacity")
 
     if area is not None:
         _module_logger.debug(f"got area: {area}")
