@@ -12,12 +12,15 @@ instrument loader. What still warns, and when it goes, is listed in
 [`DEPRECATIONS.md`](../reference/deprecations.md).
 
 Pre-releases (`2.4.0b1`, …) are not picked up by a plain `pip install cellpy`.
-To test one:
+To test one, name the version:
 
 ```shell
-pip install --pre cellpy            # or: pip install cellpy==2.4.0b1
-uv pip install --prerelease=allow cellpy
+pip install cellpy==2.4.0rc1        # or: uv pip install cellpy==2.4.0rc1
 ```
+
+`pip install --pre cellpy` and `uv pip install --prerelease=allow cellpy` also
+work, but they pull pre-releases of the packages cellpy depends on (scipy,
+PyGithub, …) too.
 
 ## Removed names
 
@@ -68,6 +71,8 @@ step and summary frames are the same, except for the points below.
   statistics table to the cell.
 - **`arbin_sql_xlsx`** fills internal resistance both forward and backward
   again.
+- **Several Arbin `.res` files in one `cellpy.get`** now keep the
+  `epoch_time_utc` and `mask` raw columns, as a single file already did.
 - **`append_raw`** gives the same raw columns as a multi-file `cellpy.get`
   (the union of the files' columns), also when appending to a single-file cell.
 - **`native_schema=False` is deprecated.** `CellpyCell(native_schema=False)`
@@ -120,7 +125,10 @@ c = cellpy.get(f, instrument="pec_csv", cycle_mode="anode", nom_cap_specifics="g
 still win when you set them (both default to `None` now, which means "from
 the profile"). A `cellpy.toml` written by an older `cellpy setup` holds the old
 values (`anode`, `gravimetric`), so delete those two lines from it to use the
-profiles. `.cellpy` files keep what they were saved with.
+profiles. Neither running `cellpy setup` again nor `cellpy setup migrate` (from
+a legacy `.conf`) removes them. Until they are gone, the same script can give
+different C-rates and coulombic efficiencies on that computer than on one with a
+new configuration file. `.cellpy` files keep what they were saved with.
 
 Also new in b2:
 

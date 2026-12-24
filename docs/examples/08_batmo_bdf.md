@@ -7,7 +7,7 @@
     - load a BatMo BDF CSV file with the `batmo_bdf` loader
     - inspect it, plot voltage–capacity curves and export it
 
-    **Data:** `batmo_bdf.csv` from the cellpy test data (`cellpy pull --tests`).
+    **Data:** `batmo_bdf.csv`, in the examples' `data/` folder.
 
     [:material-github: Open the notebook on GitHub](https://github.com/jepegit/cellpy/blob/master/examples/08_batmo_bdf.ipynb){ .md-button } — or get every notebook and its data with `cellpy pull --examples`.
 

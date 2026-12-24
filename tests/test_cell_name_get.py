@@ -122,3 +122,13 @@ def test_build_cellpy_file_stores_cell_name(tmp_path):
     opened = cellpy.get(path, testing=True)
     assert opened.cell_name == "SAL_010"
     assert opened.data.cell_name == "SAL_010"
+
+
+def test_cell_name_of_several_files_follows_the_file_order():
+    """The name was joined from a set, so it changed from run to run."""
+    cell = CellpyCell.vacant()
+    files = [f"20210210_FC_0{i}.res" for i in (3, 1, 4, 2, 1)]
+
+    cell._invent_a_cell_name(files, override=True)
+
+    assert cell.cell_name == "20210210_FC_03-20210210_FC_01-20210210_FC_04-20210210_FC_02"

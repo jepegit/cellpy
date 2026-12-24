@@ -316,3 +316,23 @@ def test_list_instruments_is_quiet(caplog):
         if r.levelno >= logging.WARNING and "Could not create loader" in r.getMessage()
     ]
     assert not probe_noise, [r.getMessage() for r in probe_noise]
+
+
+@pytest.mark.parametrize(
+    "instrument, model",
+    [("maccor_txt", "THREE"), ("neware_txt", "ONE"), ("batmo_bdf", "BDF")],
+)
+def test_instrument_configurations_shows_the_model_settings(instrument, model):
+    """The ported loaders still show their configuration, as in 2.3 (tutorial 06)."""
+    info = core.instrument_configurations(instrument)[instrument]
+
+    assert model in info["__all__"]
+    assert info[model]["config_params"].formatters
+    assert info["default"]["config_params"] is not None
+
+
+def test_instrument_configurations_describes_the_loader():
+    info = core.instrument_configurations("pec_csv")["pec_csv"]["default"]
+
+    assert info["config_params"] is None  # not configuration-driven
+    assert "PEC" in info["doc"]
