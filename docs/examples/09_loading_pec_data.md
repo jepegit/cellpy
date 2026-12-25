@@ -178,7 +178,7 @@ standard deviations can differ in the last digits), but peak memory follows
 4.1 GiB export with `passthrough_columns=[]` builds in about a minute at
 200 000 rows with under 1 GiB peak RSS; a whole-file load of a 1.4 GiB
 export needs about 11 GiB. Smaller chunks use a little less memory but
-take longer. Since 2.4.0b2 the default engine (`config.reader.chunk_engine
+take longer. Since 2.4 the default engine (`config.reader.chunk_engine
 = "stream"`) skips the temporary parquet copy: it reads the csv in blocks
 and keeps the chunks as polars frames, which builds the same file about
 twice as fast for one big export. `config.reader.chunk_engine = "polars"`

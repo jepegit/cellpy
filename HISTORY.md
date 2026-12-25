@@ -1,5 +1,135 @@
 # History
 
+## [2.4.0] - 2027-01-01
+
+<!-- changelog-ids: 4b36590e2aa1 c1c927e6930a 2286f21c3f3e 9c41d7e2a6b8 318e49786b0c a937857d44ed 54f8e0aafe16 f5561c1b74f5 7c41e9a0d2b5 3e8a51c07f2d eaec14bbb4ba 5b0e2c9a71d4 9d2f6b3e18a7 4a7e0c2b91f6 2c6f8e1a5b09 6f1d9a2c4e38 8e3b5d07c1a4 0b7c2e9d4f15 1d5a8f3c7e20 5e9c1b7a3d26 7a2d4f8e0c51 5c1e8a2f7b90 8d3b6f0a1e47 8a27c4e91f53 267ad1e54070 fcbfb0eb1e6f e2e36d48cf7f 8c3f6a1e2b97 a7e3c19d5b28 0c67d9e49752 2d94b7e0c615 4612c413f06a 01e3ff41bd1d 5c1e7a90d2b4 8f3b62d7e915 -->
+
+Depends on `cellpycore==0.2.9`. Includes the fixes in 2.3.1.
+
+How to move over: the migration page "From cellpy 2.3"
+(`docs/getting_started/migration_v2.3_to_2.4.md`).
+
+### Changes that can alter your numbers
+
+- **Defaults profiles.** A raw PEC, Neware or Maccor file loaded without
+  `cycle_mode=` / `nom_cap_specifics=` is now read as a full cell with an
+  absolute nominal capacity (mAh), not as an anode half-cell in mAh/g. This
+  changes coulombic efficiencies, the charge/discharge reading of each cycle
+  and C-rates. Other loaders keep the 2.3 defaults.
+  `config.defaults.profile = "material"` restores the 2.3 defaults for every
+  instrument. Values pinned in an existing `cellpy.toml` still win. (#1248)
+- The unit of `nominal_capacity` sets `nom_cap_specifics` when that is not
+  given: `"372 mAh/g"` is gravimetric, `"2 mAh/cm**2"` areal, `"2.5 Ah"`
+  absolute. A plain number takes its unit from the profile, so it is mAh for
+  PEC, Neware and Maccor. (#1248, #1417)
+- A raw load with no nominal capacity (or no mass or area when it is needed)
+  warns `PlaceholderMetadataWarning`. (#1248)
+- `cycle_mode` is stored with one spelling per mode (`full_cell`, `anode`,
+  `cathode`), `default_material` is `"unknown"` (was `"silicon"`), and the
+  default voltage limits are unset (were 0.0 / 1.0 V). (#1248)
+- Arbin SQL timestamps (`arbin_sql`, `arbin_sql_h5`) are naive UTC on every
+  computer. `arbin_sql_h5` continues data points across a resumed test, and
+  `arbin_sql_xlsx` fills internal resistance both forward and backward
+  again. (#1367)
+
+### Loaders
+
+- Every built-in instrument loader reads through the loader contract
+  (`cellpy.readers.instruments.contract`), checked against golden outputs from
+  2.3. (#1366, #1367, #1368)
+- A file that a loader cannot read raises `LoaderError`, which is not an
+  `OSError`. There is no silent fallback to the cellpy 1 reader. (#1366, #1368)
+- PEC csv exports with several cells side by side load with
+  `cellpy.get(..., instrument="pec_csv", cell=...)` or `load_pec_csv_cells`;
+  `list_pec_csv_cells` shows what is in the file. (#827)
+- `append_raw` gives the same raw columns as a multi-file `cellpy.get`, also
+  onto a single-file cell. (#1371)
+- `arbin_sql` no longer attaches the SQL statistics table, and no longer needs
+  pyodbc/libodbc at import time. (#1367, #1248)
+- `registry.find_loader(instrument=...)` knows the built-in loaders, which
+  report the file's start time, channel and test id. (#1366)
+- Chunked reads (`chunk_rows=`) work with any loader that implements the
+  optional `SupportsChunkedRead` protocol. (#1365)
+
+### Performance
+
+- Chunked PEC csv reads and `build_cellpy_file` use the `"stream"` engine by
+  default. A campaign build of 90 files took 46 s instead of 103 s with the
+  same result. `config.reader.chunk_engine = "polars"` selects the old engine.
+  (#1321)
+
+### Fixes
+
+- `cellpy.utils.rpt`, `add_c_rate`, `add_normalized_capacity` and
+  `get_cycle_summary(cycles=...)` work on native cells. (#1397)
+- `cycles_plot` draws a single non-formation cycle with plotly, and raises a
+  clear `ValueError` when the chosen cycles have no curves. `Batch.plot` works
+  for journals without a `sub_group` column. (#1397)
+- `to_excel(raw=True)` splits raw frames that are too long for one sheet,
+  `to_csv` creates its folder, and a cellpy BDF export loads back with
+  `batmo_bdf`. (#1397)
+- A truncated `.cellpy` file raises `CorruptCellpyFile`. `cellpy.get` without
+  `instrument=` suggests a loader. `cellpy setup --silent --root-dir` needs no
+  terminal. (#1397)
+- The cell name of a load from several raw files follows the file order
+  instead of changing from run to run. (#1418)
+
+### Packaging
+
+- New extras `cellpy[arbin]`, `cellpy[cli]` and `cellpy[remote]`. Their
+  packages still come with plain `cellpy` in 2.4 and only with the extra from
+  2.5. `setuptools` is no longer a dependency. (#1248)
+
+### Removed
+
+- The names deprecated for 2.4: the `cellpy.utils.batch` module (use
+  `cellpy.batch`), `CellpyCell.loadcell` / `get_summary` / `set_nom_cap` /
+  `set_tot_mass` / `set_mass`, `make_summary(selector=, selector_type=,
+  exclude_types=, exclude_steps=)`, `HeadersSummary.areal_*`,
+  `helpers.concatenate_summaries` / `load_and_save_resfile`,
+  `MultiCycleOcvFit.data` / `set_data`, and
+  `collected_plot(backend="matplotlib")`. (#1372)
+
+### Deprecations
+
+- The cellpy 1 loader classes (`AtomicLoad`, `BaseLoader`, `AutoLoader`,
+  `TxtLoader`) and the `processors` modules go in 2.6. Write loaders against
+  the `InstrumentLoader` protocol. (#1369)
+- `CellpyCell(native_schema=False)` warns; the legacy schema is reached
+  through `cellpy.legacy`. (#1371)
+- `cellpy.collect.IcaOptions` goes in 2.5; use `cellpy.ica.IcaOptions`.
+  (#1373)
+- Reading a legacy `.cellpy_prms_*.conf` logs a warning that suggests
+  `cellpy setup migrate`. (#1372)
+
+### Developers and docs
+
+- The loader plugin guide is rewritten for the loader contract. (#1370)
+- Tests that need mdbtools or ODBC skip with an install hint when those are
+  missing. (#1248)
+- The release workflow publishes maintenance releases only from protected
+  branches listed on master. (#1404)
+
+## [2.3.1] - 2026-12-23
+
+<!-- changelog-ids: b25ff03673db d1bdc27f87b8 -->
+
+Depends on `cellpycore==0.2.9`.
+
+### Fixes and behaviour changes
+
+- Parallel loads of raw files that share a name no longer get each other's
+  data or only part of their own. Every temporary copy now has its own folder,
+  which is removed after the load. In 2.3.0 and earlier such a load could
+  return the wrong rows without an error, for local and remote files. If you
+  have loaded same-named files in parallel, check the number of raw rows.
+  (#1412)
+- `OtherPath.copy()` without a destination returns a path in a new temporary
+  folder instead of in the shared one. Code that calls it directly has to
+  remove that folder. `with path.as_local() as local:` does it for you. (#1412)
+- `cellpy.get` on a single remote (`ssh://`) raw file no longer raises
+  `TypeError` when it names the cell. (#1412)
+
 ## [2.3.0] - 2026-12-18
 
 <!-- changelog-ids: 7c41a9e2d5b3 3e8b51d07a94 abb959c8ca91 4f8a2c61d9e0 a83d5e07c1b9 7c41e9a2d05b 3e9b52f0a6d1 b8d21f64c0e7 b18aa15a6c75 7c6a354f6616 8f0f6ee4a417 7170e3b57a1f 2a1a763dc5ba f4e569967357 67bdc559ccba a75f5cc9c876 16aeea51b03a 122e3536efe3 574067352678 14267e291a6a 006613452c3c cd3be795c6be 9ede1d65e411 99039bbda1a0 9602c0ac5f07 628f01d1f7b2 ff5e5865dec7 3c4b78e8acd2 eae8c36500cf 86ade992479d 1c5b51fe92a1 c3d4e4bb4e3b b21187e17054 c8b8e12b4c6c 83c584fd5dfb -->
