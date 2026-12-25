@@ -124,12 +124,15 @@ Use `cellpy.utils.helpers.check_connection()` (or
   follow behaviour.
 - **`Batch.auto_use_file_list` / `find_in_raw_file_directory`:** dumping an
   entire shared `rawdatadir` (all projects) over SFTP can still be expensive
-  even though cellpy follows symlinks. Prefer pointing `rawdatadir` at the
-  project folder, or set `auto_use_file_list: false`. Remote dumps use a
+  even though cellpy follows symlinks. Give the batch a `project`, or point
+  `rawdatadir` at the project folder, or set `auto_use_file_list: false`.
+  Remote dumps use a
   file-only listing (`files_only`) and, when the SSH session allows it, a
   single remote `find -L … -type f` for speed, with a walk fallback. A warning
-  is logged if the dump returns thousands of paths. Smarter project-scoped
-  search is tracked separately (issue #691). The default is
+  is logged if the dump returns thousands of paths. The recommended layout is
+  one shared `rawdatadir` with a folder per project, named exactly as the batch
+  `project`: the dump then only covers that folder. If the folder does not
+  exist, the error suggests folders with a similar name. The default is
   `auto_use_file_list: false`; when enabled, batch dumps the directory **once**
   (project-scoped when the batch has a `project`) and matches every cell
   against that list instead of searching per cell — wiring it into the v3

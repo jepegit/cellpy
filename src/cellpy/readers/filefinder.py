@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 
+import difflib
 import fnmatch
 import glob
 import logging
@@ -116,6 +117,47 @@ def find_by_project(
     return hits
 
 
+def _folder_name_key(name: str) -> str:
+    """``name`` without what people mix up in folder names: case and separators."""
+    return re.sub(r"[\s_.-]+", "", name).casefold()
+
+
+def similar_folders(folder: Union[OtherPath, pathlib.Path, str], n: int = 3) -> List[str]:
+    """Names of up to *n* folders next to *folder* with a similar name (#691).
+
+    Names that differ only in case or separators (space, ``_``, ``-``, ``.``)
+    come first, then near misses such as typos. The parent folder is listed
+    one level deep, also when it is remote. If it cannot be listed the answer
+    is ``[]``: this is for hints in messages about a missing folder, and must
+    not hide them.
+    """
+    folder = OtherPath(folder)
+    wanted = _folder_name_key(folder.name)
+    similar = []
+    try:
+        siblings = {}
+        for path in folder.parent.listdir():
+            siblings.setdefault(_folder_name_key(path.name), []).append(path)
+        # An exact match of the keys has the highest similarity, so it is first.
+        for key in difflib.get_close_matches(wanted, siblings, n=len(siblings) or 1):
+            for path in sorted(siblings[key], key=lambda p: p.name):
+                if path.is_dir():
+                    similar.append(path.name)
+                    if len(similar) == n:
+                        return similar
+    except Exception as exc:  # noqa: BLE001 - any file system or connection error
+        logger.debug(f"could not look for folders similar to {folder.raw_path}: {exc}")
+    return similar
+
+
+def did_you_mean(folder: Union[OtherPath, pathlib.Path, str]) -> str:
+    """A sentence (with a leading space) that suggests `similar_folders`, or ``""``."""
+    names = [repr(name) for name in similar_folders(folder)]
+    if not names:
+        return ""
+    return f" Did you mean {' or '.join(names)}? The project name must match the folder name exactly."
+
+
 def find_in_raw_file_directory(
     raw_file_dir: Union[OtherPath, pathlib.Path, str, None] = None,
     project_dir: Union[OtherPath, pathlib.Path, str, None] = None,
@@ -137,6 +179,11 @@ def find_in_raw_file_directory(
 
     Returns:
         list of str: list of file paths.
+
+    Raises:
+        SearchError: the search failed, or ``project_dir`` does not exist, and
+            ``allow_error_level`` is 1. Otherwise a missing ``project_dir`` is
+            logged as critical, with the names of similar folders.
 
     Examples:
         >>> # find all files in your raw-file directory:
@@ -203,6 +250,13 @@ def find_in_raw_file_directory(
                 logger.critical("Skipping this folder")
                 continue
             matches = []
+
+        # Checked only when nothing was found, to save remote calls.
+        if project_dir is not None and not matches and not d.is_dir():
+            msg = f"The project folder {d.raw_path} does not exist.{did_you_mean(d)}"
+            logger.critical(msg)
+            if allow_error_level == 1:
+                raise cellpy.exceptions.SearchError(msg)
 
         for match in matches:
             if match.is_external:
@@ -463,7 +517,8 @@ def search_for_files(
             if d.is_external:
                 logger.debug("external file")
             if not d.is_dir():
-                warnings.warn("your raw file directory cannot be accessed!")
+                hint = did_you_mean(d) if project_dir is not None else ""
+                warnings.warn(f"your raw file directory cannot be accessed!{hint}")
                 # raise cellpy.exceptions.IOError("your raw file directory cannot be accessed!")
                 _run_files = []
             else:
