@@ -173,5 +173,13 @@ def test_remote_cellpy_file_is_read_from_a_temporary_copy(tmp_path, temp_dir, fa
         source = tmp_path / "cell.cellpy"
         cellpy.get(str(PEC_CSV), instrument="pec_csv").save(source)
     expected = len(cellpy.get(str(source)).data.raw)
-    assert len(cellpy.get(_as_remote(source)).data.raw) == expected
+    loaded = cellpy.get(_as_remote(source))
+    assert len(loaded.data.raw) == expected
+    assert loaded.data.loaded_from == _as_remote(source)
     assert not list(temp_dir.iterdir())
+
+
+def test_remote_cellpy_file_without_raw_is_refused(fake_remote):
+    """A later save would look for the raw frame in the removed copy."""
+    with pytest.raises(ValueError, match="needs a local file"):
+        cellpy.get(_as_remote("/data/cell.cellpy"), load_raw=False)

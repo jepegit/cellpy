@@ -50,6 +50,12 @@ def local_hdf5_path(path) -> AbstractContextManager[Path]:
     return internals.OtherPath(path).as_local()
 
 
+def _is_remote(path) -> bool:
+    import cellpy.internals.connections as internals
+
+    return internals.OtherPath(path).is_external
+
+
 def _resolve_table_dir(table_name: str, fmt: CellpyFileFormat) -> str:
     """Map a v8-style table dir (e.g. ``prms._cellpyfile_step``) to ``fmt``'s layout."""
     mapping = {
@@ -397,16 +403,23 @@ def load(
     naming ``cellpy convert`` on 1.x. Pass ``accept_old=True`` to load
     legacy vintages (escape hatch used by ``cli_api.convert``).
     ``load_raw=False`` (v9 only) skips the raw frame; see ``v9.load``.
-    A remote file is read from a temporary local copy.
+    A remote file is read from a temporary local copy, so it cannot be combined
+    with ``load_raw=False``: a later save needs the raw frame of that file.
     """
+    remote = _is_remote(filename)
+    if remote and not load_raw:
+        raise ValueError(f"load_raw=False needs a local file; copy {filename} first")
     with local_hdf5_path(filename) as local_file:
-        return _load_local(
+        result = _load_local(
             local_file,
             accept_old=accept_old,
             selector=selector,
             parent_level=parent_level,
             load_raw=load_raw,
         )
+    if remote:
+        result.data.loaded_from = str(filename)
+    return result
 
 
 def _load_local(
@@ -507,6 +520,9 @@ def read_frames(
             raise ValueError(
                 f"read_frames needs a v9 .cellpy zip; {filename} is not a zip cellpy file"
             )
-        return cellpy_file_v9.read_frames(
+        result = cellpy_file_v9.read_frames(
             local_file, frames=frames, columns=columns, cycles=cycles
         )
+    if _is_remote(filename):
+        result.data.loaded_from = str(filename)
+    return result

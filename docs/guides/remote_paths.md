@@ -100,7 +100,7 @@ Use `cellpy.utils.helpers.check_connection()` (or
 ## Cellpy files
 
 - **Read** from a remote `.cellpy` / `.h5` path is supported: the file is copied
-  locally before HDF5/v9 open.
+  locally before HDF5/v9 open. `load_raw=False` needs a local file.
 - **Save** to a remote path is **not** supported and raises `ValueError`. Save
   locally, then upload with your own tools if needed.
 
