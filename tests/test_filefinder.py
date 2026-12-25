@@ -385,3 +385,120 @@ def test_find_in_raw_file_directory_large_n_warns(tmp_path, caplog, monkeypatch)
         file_list = filefinder.find_in_raw_file_directory(raw_file_dir=raw)
     assert len(file_list) == 3
     assert any("huge shared" in r.message or "project-scoped" in r.message for r in caplog.records)
+
+
+# --- "did you mean" for a wrong project folder name (#691) ---------------
+
+
+@pytest.fixture
+def projects_root(tmp_path):
+    """A shared raw-data folder with one folder per project, and a file."""
+    root = tmp_path / "projects"
+    for name in ("LongLife", "long-life", "SiliconAnode", "zinc"):
+        (root / name).mkdir(parents=True)
+    (root / "SiliconAnode" / "cell_01.res").touch()
+    (root / "longlife.txt").touch()
+    return root
+
+
+@pytest.mark.essential
+@pytest.mark.parametrize(
+    "name, expected",
+    [
+        ("Longlife", ["LongLife", "long-life"]),  # case
+        ("long_life", ["LongLife", "long-life"]),  # separator
+        ("Long Life", ["LongLife", "long-life"]),
+        ("SilconAnode", ["SiliconAnode"]),  # typo
+        ("graphite", []),
+    ],
+)
+def test_similar_folders(projects_root, name, expected):
+    assert sorted(filefinder.similar_folders(projects_root / name)) == expected
+
+
+@pytest.mark.essential
+def test_similar_folders_puts_spelling_variants_before_near_misses(tmp_path):
+    for name in ("LongLife2", "long_life"):
+        (tmp_path / name).mkdir()
+    assert filefinder.similar_folders(tmp_path / "LongLife") == ["long_life", "LongLife2"]
+
+
+@pytest.mark.essential
+def test_similar_folders_without_a_parent_folder(tmp_path):
+    assert filefinder.similar_folders(tmp_path / "missing" / "LongLife") == []
+
+
+@pytest.mark.essential
+def test_similar_folders_when_the_parent_cannot_be_listed(projects_root, monkeypatch):
+    """The hint must not hide the error it is added to."""
+    from cellpy.internals.connections import OtherPath
+
+    def _refuse(self, *args, **kwargs):
+        raise PermissionError("no access")
+
+    monkeypatch.setattr(OtherPath, "listdir", _refuse)
+    assert filefinder.similar_folders(projects_root / "Longlife") == []
+
+
+@pytest.mark.essential
+def test_similar_folders_remote(monkeypatch):
+    from cellpy.internals.connections import OtherPath
+    from tests.test_otherpath_symlink_rglob import _FakeFS, _FakeUPath
+
+    shared_fs = _FakeFS()
+
+    class _BoundFakeUPath(_FakeUPath):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, fs=shared_fs, **kwargs)
+
+        def glob(self, pattern):
+            assert pattern == "*", "only the parent folder itself is listed"
+            return [_BoundFakeUPath(f"sftp://user@host{entry['name']}") for entry in self.fs.ls(self.path)]
+
+        def is_dir(self):
+            return self.fs.isdir(self.path)
+
+    monkeypatch.setattr("cellpy.internals.otherpath.UPath", _BoundFakeUPath)
+    monkeypatch.setattr(
+        "cellpy.internals.otherpath._credentials_from_env",
+        lambda *, testing=False, identity_files=None: {},
+    )
+    folder = OtherPath("sftp://user@host/home/user/projects") / "Longlife"
+    assert filefinder.similar_folders(folder) == ["LongLife"]
+
+
+@pytest.mark.essential
+def test_find_in_raw_file_directory_suggests_project_folders(projects_root, caplog):
+    with caplog.at_level("CRITICAL"):
+        found = filefinder.find_in_raw_file_directory(raw_file_dir=projects_root, project_dir="silicon_anode")
+    assert found == []
+    assert "Did you mean 'SiliconAnode'?" in caplog.text
+
+
+@pytest.mark.essential
+def test_find_in_raw_file_directory_missing_project_can_raise(projects_root):
+    from cellpy.exceptions import SearchError
+
+    with pytest.raises(SearchError, match="Did you mean 'SiliconAnode'"):
+        filefinder.find_in_raw_file_directory(
+            raw_file_dir=projects_root, project_dir="silicon_anode", allow_error_level=1
+        )
+
+
+@pytest.mark.essential
+def test_find_in_raw_file_directory_empty_project_gets_no_hint(projects_root, caplog):
+    with caplog.at_level("CRITICAL"):
+        assert filefinder.find_in_raw_file_directory(raw_file_dir=projects_root, project_dir="LongLife") == []
+    assert "Did you mean" not in caplog.text
+
+
+@pytest.mark.essential
+def test_search_for_files_suggests_project_folders(projects_root, tmp_path):
+    with pytest.warns(UserWarning, match="cannot be accessed.*Did you mean 'SiliconAnode'"):
+        filefinder.search_for_files(
+            "cell",
+            raw_extension="res",
+            raw_file_dir=projects_root,
+            project_dir="silicon_anode",
+            cellpy_file_dir=tmp_path,
+        )
