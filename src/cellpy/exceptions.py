@@ -78,6 +78,18 @@ class LoaderError(CellpyError):
     pass
 
 
+class EmptyRawFile(NoDataFound, LoaderError, OSError):
+    """Raised when a raw file was read but holds no data rows.
+
+    Typically a test that was set up but never ran, so its export is only a
+    header. A missing or unreadable file raises another exception. The bases
+    are the types cellpy raised for this case before (``OSError`` up to 2.3,
+    `LoaderError` in 2.4), so code that catches those keeps working.
+    """
+
+    pass
+
+
 class MixedCycleModesError(CellpyError):
     """Raised when engine compute is requested on a multi-test object whose
     tests carry different ``cycle_mode`` values (per-test engine polarity is
@@ -136,6 +148,7 @@ __all__ = [
     "ConfigurationError",
     "UnitsError",
     "LoaderError",
+    "EmptyRawFile",
     "MixedCycleModesError",
     "DeprecatedFeature",
     "ExportFailed",

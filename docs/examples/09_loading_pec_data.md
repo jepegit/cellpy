@@ -153,6 +153,20 @@ c = cellpy.get("my_cell.cellpy", load_raw=False)  # steps / summary only
 Pass `mode="campaign"` if every file is a separate test (each gets its own
 `test_id`).
 
+An export of a test that was set up but never ran holds only a header. It stops
+the build with `cellpy.exceptions.EmptyRawFile`. Pass `skip_empty=True` to leave
+such files out instead. cellpy warns with their names, and adds them to the list
+you give as `skipped`:
+
+```python
+skipped = []
+build_cellpy_file(files, "my_cell.cellpy", instrument="pec_csv", mass=1.0, skip_empty=True, skipped=skipped)
+```
+
+`append_to_cellpy_file` takes the same two arguments. A skipped file is not
+recorded in the `.cellpy` file, so it is appended by a later call once it has
+rows. Files that are missing or cannot be read still raise.
+
 Commercial PEC exports often carry ~70 columns (temperatures, peak power,
 test-regime variables, ...), and a single export can be over a GiB. If you only
 need the electrochemical data, pass `passthrough_columns=[]` so the other

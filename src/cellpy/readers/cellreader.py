@@ -39,6 +39,7 @@ import cellpy.internals.connections as internals
 
 from cellpy.exceptions import (
     DeprecatedFeature,
+    EmptyRawFile,
     LoaderError,
     MixedCycleModesError,
     NoDataFound,
@@ -1566,11 +1567,11 @@ class CellpyCell:
             )  # list of tests
 
             if new_data is None:
-                raise IOError(
+                raise EmptyRawFile(
                     f"Could not read {file_name}. Loader returned None. Aborting."
                 )
             if not new_data.has_data:
-                raise IOError(f"Could not read any data from {file_name}. Aborting.")
+                raise EmptyRawFile(f"Could not read any data from {file_name}. Aborting.")
 
             if post_processor_hook is not None:
                 # REMARK! this needs to be changed if we stop returning the datasets in a list
@@ -1809,7 +1810,7 @@ class CellpyCell:
             if issubclass(item.category, ResetGranularityWarning):
                 warnings.warn(item.message, stacklevel=3)
         if not tests:
-            raise IOError(f"Could not read any data from {file_name}. Aborting.")
+            raise EmptyRawFile(f"Could not read any data from {file_name}. Aborting.")
         # Several tests of one file are joined as one cell; several *cells*
         # (a multi-cell export, #827) must not be.
         cell_names = [getattr(result.test_meta, "cell_name", None) for result, _ in tests]
@@ -2689,7 +2690,7 @@ class CellpyCell:
                 self.loader_class._harmonized_prefetch_ok = False
             new_data = self.loader(file_name, **parse_kwargs)
             if new_data is None or not new_data.has_data:
-                raise IOError(f"Could not read any data from {file_name}. Aborting.")
+                raise EmptyRawFile(f"Could not read any data from {file_name}. Aborting.")
             tests = [(None, new_data)]
         else:
             tests = self._read_raw_tests(file_name, **parse_kwargs)
@@ -6668,6 +6669,8 @@ def get(
                 cycle_opening=cycle_opening,
                 **kwargs,
             )
+        except EmptyRawFile:
+            raise  # no rows to find by reading the file whole either
         except (LoaderError, ValueError) as exc:
             if not auto_chunked:
                 raise
@@ -6725,7 +6728,8 @@ def get(
     except LoaderError as exc:
         if instrument is not None or instrument_file is not None:
             raise
-        raise LoaderError(f"{exc}{_no_instrument_hint(filename, cellpy_instance.tester)}") from exc
+        error_type = EmptyRawFile if isinstance(exc, EmptyRawFile) else LoaderError
+        raise error_type(f"{exc}{_no_instrument_hint(filename, cellpy_instance.tester)}") from exc
 
     if not cellpy_instance:
         _module_logger.warning("Could not load file %s: returning None", filename)

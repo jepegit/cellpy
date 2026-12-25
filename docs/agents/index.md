@@ -331,6 +331,13 @@ Useful methods on `CellpyCell` (non-exhaustive):
   `overwrite=True` to rebuild. `append_to_cellpy_file("cell.cellpy", files)`
   adds only files not recorded in it (returns their names, `[]` = nothing
   written) and copies the stored raw row group by row group.
+- Raw file with a header but no data rows (a test that never ran):
+  `cellpy.exceptions.EmptyRawFile` (also a `LoaderError`, `NoDataFound` and
+  `OSError`; catch it before those to tell it from a missing or unreadable
+  file). To leave such files out of a streamed build or append:
+  `build_cellpy_file(files, out, skip_empty=True, skipped=names)`, where
+  `names` is a list the skipped files are added to; one `UserWarning` names
+  them. All files empty ⇒ the build raises; an append returns `[]`.
 - One big PEC export (wide commercial CSV, ~70 columns): pass
   `passthrough_columns=[]` to `cellpy.get` / `build_cellpy_file` with
   `instrument="pec_csv"` to keep only the core columns (V, I, capacities,

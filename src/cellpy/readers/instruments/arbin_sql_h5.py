@@ -190,7 +190,7 @@ class ArbinSqlH5Loader:
         import polars as pl
         from cellpycore.metadata.models import CellMeta, TestMeta
 
-        from cellpy.exceptions import LoaderError
+        from cellpy.exceptions import EmptyRawFile, LoaderError
         from cellpy.readers.instruments.contract import LoaderResult
         from cellpy.readers.instruments.harmonize import harmonize
 
@@ -198,7 +198,7 @@ class ArbinSqlH5Loader:
             frames = read_h5(source)
             data_df = join_resumed_segments(frames["data_df"])
             if data_df.empty:
-                raise LoaderError(f"{self.name}: no data rows in {source}")
+                raise EmptyRawFile(f"{self.name}: no data rows in {source}")
             declarations = _declarations()
             raw = harmonize(pl.from_pandas(data_df), declarations, strict=False)
             if not self.keep_passthrough:
