@@ -2,6 +2,8 @@ import pathlib
 
 import pytest
 
+import cellpy.config
+
 from cellpy import config, filefinder, log
 
 log.setup_logging(default_level="DEBUG", testing=True)
@@ -346,6 +348,8 @@ def test_find_in_raw_file_directory_remote_no_isfile_stat(
         def __init__(self, *args, **kwargs):
             super().__init__(*args, fs=shared_fs, **kwargs)
 
+    # Load the configuration first, or its paths keep the fake class after the test.
+    cellpy.config.get_config()
     monkeypatch.setattr("cellpy.internals.otherpath.UPath", _BoundFakeUPath)
     # filefinder does not pass testing=True; skip real key-file existence check.
     monkeypatch.setattr(

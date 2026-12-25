@@ -390,3 +390,21 @@ def test_run_unknown_executor(parameters):
     j = _one_cell_journal("c45", parameters.cellpy_file_path)
     with pytest.raises(ValueError, match="unknown executor"):
         run(j, executor="magic")
+
+
+def test_processes_work_after_polars_was_used_here(parameters, tmp_path):
+    """Forked workers hung when this process had used polars before."""
+    import cellpy.config as config
+
+    pl.DataFrame({"a": [1, 2]}).select(pl.col("a") + 1)
+    pages = pl.DataFrame(
+        {FILENAME: ["c45"], "instrument": ["pec_csv"], "raw_file_names": [[parameters.pec_file_path]]}
+    )
+    journal = Journal(name="t", project="p", pages=pages)
+    with config.override(paths={"cellpydatadir": str(tmp_path)}):
+        result = run(
+            journal, LoadPolicy(source=SourcePreference.RAW_ONLY), executor="processes"
+        )
+    assert result["c45"].ok
+    # The worker saves here only when it has the configuration of this process.
+    assert (tmp_path / "c45.cellpy").is_file()

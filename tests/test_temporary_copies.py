@@ -163,3 +163,23 @@ def test_loader_that_only_copies_removes_the_copy_when_it_goes(same_name, temp_d
     del loader
     gc.collect()
     assert not list(temp_dir.iterdir())
+
+
+@pytest.mark.parametrize("suffix", [".cellpy", ".h5"])
+def test_remote_cellpy_file_is_read_from_a_temporary_copy(tmp_path, temp_dir, fake_remote, suffix):
+    if suffix == ".h5":
+        source = pathlib.Path(fdv.raw_data_dir) / "20231115_rate_cc.h5"
+    else:
+        source = tmp_path / "cell.cellpy"
+        cellpy.get(str(PEC_CSV), instrument="pec_csv").save(source)
+    expected = len(cellpy.get(str(source)).data.raw)
+    loaded = cellpy.get(_as_remote(source))
+    assert len(loaded.data.raw) == expected
+    assert loaded.data.loaded_from == _as_remote(source)
+    assert not list(temp_dir.iterdir())
+
+
+def test_remote_cellpy_file_without_raw_is_refused(fake_remote):
+    """A later save would look for the raw frame in the removed copy."""
+    with pytest.raises(ValueError, match="needs a local file"):
+        cellpy.get(_as_remote("/data/cell.cellpy"), load_raw=False)
