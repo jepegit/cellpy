@@ -1083,7 +1083,10 @@ def instrument_configurations(search_text: str = "") -> Dict[str, Any]:
             else:
                 _model_info["config_params"] = None
 
-            _model_info["doc"] = inspect.getdoc(model_instance)
+            # A ported loader is wrapped in a binding; describe the loader.
+            _model_info["doc"] = inspect.getdoc(
+                getattr(model_instance, "loader_cls", model_instance)
+            )
 
             _info[model] = _model_info
         instruments[loader] = _info

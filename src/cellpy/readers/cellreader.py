@@ -677,7 +677,7 @@ class CellpyCell:
             names = [
                 n.replace(" ", "_").replace("-", "_").replace(".", "_") for n in names
             ]
-            names = list(set(names))
+            names = list(dict.fromkeys(names))  # unique, in file order
             if len(names) == 1:
                 self.cell_name = names[0]
             else:

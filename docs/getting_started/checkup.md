@@ -74,8 +74,11 @@ conda update -c conda-forge cellpy
 ## Pre-releases
 
 ```console
-python -m pip install --pre cellpy
+python -m pip install cellpy==2.4.0rc1
 ```
+
+Name the version you want to test. `--pre` works too, but it also installs
+pre-releases of the packages cellpy depends on.
 
 ## Still not working?
 

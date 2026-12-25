@@ -192,6 +192,12 @@ class ContractLoaderBinding:
         suffixes = getattr(self.loader_cls, "supported_suffixes", ()) or ()
         return suffixes[0].lstrip(".") if suffixes else None
 
+    @property
+    def config_params(self) -> Any:
+        """The ``ModelParameters`` of a configuration-driven loader, else ``None``."""
+        configuration = getattr(self.loader, "configuration", None)
+        return configuration() if callable(configuration) else None
+
     def get_params(self, parameter: str) -> Any:
         """Legacy ``InstrumentFactory.query`` lookup (``instrument_name``, ``raw_ext``, ...)."""
         return getattr(self, parameter)
