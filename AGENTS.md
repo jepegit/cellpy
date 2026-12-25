@@ -145,6 +145,10 @@ Quick facts:
   copies the stored raw row group by row group. Open big files with
   `cellpy.get(path, load_raw=False)` (steps/summary/meta; raw has 0 rows;
   `save` copies the raw member).
+- Header-only raw file ⇒ `cellpy.exceptions.EmptyRawFile` (also `LoaderError`,
+  `NoDataFound`, `OSError`). `build_cellpy_file` / `append_to_cellpy_file`
+  take `skip_empty=True` (leave them out, warn) and `skipped=[]` (filled with
+  the files left out).
 - One huge PEC CSV: `passthrough_columns=[]` (with `instrument="pec_csv"`)
   keeps only core raw columns; steps/summary unchanged, peak ≈ 2–2.5× file
   (default ≈ 7.5×). A list keeps named extras. Same value for appends.

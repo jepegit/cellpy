@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar
 
-from cellpy.exceptions import LoaderError
+from cellpy.exceptions import EmptyRawFile, LoaderError
 from cellpy.readers.instruments.contract import LoaderResult
 
 _INSTRUMENTS_PACKAGE = "cellpy.readers.instruments"
@@ -207,7 +207,7 @@ def read_legacy(
             **kwargs,
         )
         if shell is None or not shell.has_data:
-            raise OSError(f"Could not read any data from {source}. Aborting.")
+            raise EmptyRawFile(f"Could not read any data from {source}. Aborting.")
         test_meta = draft_test_meta(shell)
     except LoaderError:
         raise
