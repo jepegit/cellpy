@@ -114,6 +114,8 @@ Use `cellpy.utils.helpers.check_connection()` (or
   `with path.as_local() as local:` does it for you.
 - `cellpy.get` and the other loads remove their temporary copy when they are
   done.
+- If the server has closed the connection (a restart, an idle timeout), the next
+  load connects again. A load that is running when the connection closes fails.
 - `OtherPath` is **not** a subclass of `pathlib.Path`. Prefer
   `isinstance(x, OtherPath)` or `os.fspath(x)` for local paths.
 - Remote `OtherPath.rglob` (and deep `listdir`) **follows directory symlinks**

@@ -1166,8 +1166,9 @@ def load(
           second ``batch.load`` after ``save_cellpy=True``). Measured ~2–3×
           on a warm 25-cell batch. Progress shows one child bar per
           in-flight cell.
-        * ``"processes"`` — rarely worth it; Windows process spawn usually
+        * ``"processes"`` — rarely worth it; starting the processes usually
           eats the gain, and workers return outcomes only (no live cells).
+          A script needs an ``if __name__ == "__main__":`` guard around it.
 
         ``config.batch.auto_use_file_list`` (default ``False``) is a config
         flag, not a ``load()`` kwarg. When True, file search dumps

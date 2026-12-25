@@ -397,7 +397,26 @@ def load(
     naming ``cellpy convert`` on 1.x. Pass ``accept_old=True`` to load
     legacy vintages (escape hatch used by ``cli_api.convert``).
     ``load_raw=False`` (v9 only) skips the raw frame; see ``v9.load``.
+    A remote file is read from a temporary local copy.
     """
+    with local_hdf5_path(filename) as local_file:
+        return _load_local(
+            local_file,
+            accept_old=accept_old,
+            selector=selector,
+            parent_level=parent_level,
+            load_raw=load_raw,
+        )
+
+
+def _load_local(
+    filename: Path,
+    *,
+    accept_old: bool,
+    selector,
+    parent_level: str | None,
+    load_raw: bool,
+) -> LoadResult:
     from cellpy import legacy
     from cellpy.readers.cellpy_file import v9 as cellpy_file_v9
 
@@ -477,15 +496,17 @@ def read_frames(
 
     See ``cellpy.readers.cellpy_file.v9.read_frames``. HDF5 files raise
     ``ValueError`` — use ``load`` for those.
+    A remote file is read from a temporary local copy.
     """
     from cellpy.readers.cellpy_file import v9 as cellpy_file_v9
 
-    if not os.path.isfile(filename):
-        raise IOError(f"File does not exist: {filename}")
-    if not cellpy_file_v9.is_zip_cellpy(filename):
-        raise ValueError(
-            f"read_frames needs a v9 .cellpy zip; {filename} is not a zip cellpy file"
+    with local_hdf5_path(filename) as local_file:
+        if not os.path.isfile(local_file):
+            raise IOError(f"File does not exist: {filename}")
+        if not cellpy_file_v9.is_zip_cellpy(local_file):
+            raise ValueError(
+                f"read_frames needs a v9 .cellpy zip; {filename} is not a zip cellpy file"
+            )
+        return cellpy_file_v9.read_frames(
+            local_file, frames=frames, columns=columns, cycles=cycles
         )
-    return cellpy_file_v9.read_frames(
-        filename, frames=frames, columns=columns, cycles=cycles
-    )

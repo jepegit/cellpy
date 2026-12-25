@@ -324,6 +324,15 @@ def _upath_url(uri_prefix: str, location: str, raw_path: str) -> str:
     return f"{scheme}://{location}{path}"
 
 
+def _connection_lost(upath: UPath) -> bool:
+    """True when the SSH connection behind ``upath`` is known to be closed."""
+    client = getattr(upath.fs, "client", None)
+    if not hasattr(client, "get_transport"):
+        return False
+    transport = client.get_transport()
+    return transport is None or not transport.is_active()
+
+
 class OtherPath:
     """Path-like wrapper around ``UPath`` preserving the cellpy remote API."""
 
@@ -533,7 +542,7 @@ class OtherPath:
         url = _upath_url(self._uri_prefix, resolved_location, self._raw_other_path)
         cache_key = (url, bool(testing))
         cached = getattr(self, "_credentialed_upath", None)
-        if cached is not None and self._credentialed_key == cache_key:
+        if cached is not None and self._credentialed_key == cache_key and not _connection_lost(cached):
             return cached
         scheme = _scheme_from_uri_prefix(self._uri_prefix)
         if f"{scheme}:" not in IMPLEMENTED_PROTOCOLS:
@@ -549,6 +558,12 @@ class OtherPath:
         }
         options = {**carried, **self._extra_storage_options, **creds}
         upath = UPath(url, **options)
+        if _connection_lost(upath):
+            # fsspec hands out the same filesystem for the same options, also
+            # after the server closed its connection. Drop it to connect again.
+            logger.info("The connection to %s was closed; connecting again.", self._location)
+            type(upath.fs).clear_instance_cache()
+            upath = UPath(url, **options)
         self._credentialed_upath = upath
         self._credentialed_key = cache_key
         return upath

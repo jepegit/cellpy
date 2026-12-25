@@ -163,3 +163,15 @@ def test_loader_that_only_copies_removes_the_copy_when_it_goes(same_name, temp_d
     del loader
     gc.collect()
     assert not list(temp_dir.iterdir())
+
+
+@pytest.mark.parametrize("suffix", [".cellpy", ".h5"])
+def test_remote_cellpy_file_is_read_from_a_temporary_copy(tmp_path, temp_dir, fake_remote, suffix):
+    if suffix == ".h5":
+        source = pathlib.Path(fdv.raw_data_dir) / "20231115_rate_cc.h5"
+    else:
+        source = tmp_path / "cell.cellpy"
+        cellpy.get(str(PEC_CSV), instrument="pec_csv").save(source)
+    expected = len(cellpy.get(str(source)).data.raw)
+    assert len(cellpy.get(_as_remote(source)).data.raw) == expected
+    assert not list(temp_dir.iterdir())
