@@ -41,10 +41,10 @@ def clients(monkeypatch):
 @pytest.mark.parametrize("same_path", [True, False])
 def test_connects_again_after_the_connection_was_closed(clients, same_path):
     first = OtherPath("ssh://user@host/data/a.csv")
-    first._upath_with_credentials().fs
+    first._connected_upath().fs
     second = first if same_path else OtherPath("ssh://user@host/data/b.csv")
 
-    assert second._upath_with_credentials().fs.client is clients[0]
+    assert second._connected_upath().fs.client is clients[0]
     clients[0].active = False
-    assert second._upath_with_credentials().fs.client is clients[1]
+    assert second._connected_upath().fs.client is clients[1]
     assert len(clients) == 2

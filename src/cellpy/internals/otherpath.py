@@ -542,7 +542,7 @@ class OtherPath:
         url = _upath_url(self._uri_prefix, resolved_location, self._raw_other_path)
         cache_key = (url, bool(testing))
         cached = getattr(self, "_credentialed_upath", None)
-        if cached is not None and self._credentialed_key == cache_key and not _connection_lost(cached):
+        if cached is not None and self._credentialed_key == cache_key:
             return cached
         scheme = _scheme_from_uri_prefix(self._uri_prefix)
         if f"{scheme}:" not in IMPLEMENTED_PROTOCOLS:
@@ -558,15 +558,23 @@ class OtherPath:
         }
         options = {**carried, **self._extra_storage_options, **creds}
         upath = UPath(url, **options)
-        if _connection_lost(upath):
-            # fsspec hands out the same filesystem for the same options, also
-            # after the server closed its connection. Drop it to connect again.
-            logger.info("The connection to %s was closed; connecting again.", self._location)
-            type(upath.fs).clear_instance_cache()
-            upath = UPath(url, **options)
         self._credentialed_upath = upath
         self._credentialed_key = cache_key
         return upath
+
+    def _connected_upath(self, *, testing: bool = False) -> UPath:
+        """`_upath_with_credentials` for talking to the server right away.
+
+        fsspec hands out the same filesystem for the same options, also after
+        the server closed its connection. Drop it then, to connect again.
+        """
+        upath = self._upath_with_credentials(testing=testing)
+        if not _connection_lost(upath):
+            return upath
+        logger.info("The connection to %s was closed; connecting again.", self._location)
+        type(upath.fs).clear_instance_cache()
+        self._credentialed_upath = None
+        return self._upath_with_credentials(testing=testing)
 
     def __getstate__(self) -> Dict[str, Any]:
         """Never carry a live filesystem/SSH client into a pickle or deepcopy."""
@@ -590,7 +598,7 @@ class OtherPath:
         testing = kwargs.pop("testing", False)
         if self.is_external:
             try:
-                return bool(self._upath_with_credentials(testing=testing).exists())
+                return bool(self._connected_upath(testing=testing).exists())
             except FileNotFoundError:
                 return False
         return bool(self._upath.exists())
@@ -599,7 +607,7 @@ class OtherPath:
         testing = kwargs.pop("testing", False)
         if self.is_external:
             try:
-                return bool(self._upath_with_credentials(testing=testing).is_file())
+                return bool(self._connected_upath(testing=testing).is_file())
             except FileNotFoundError:
                 return False
         return bool(self._upath.is_file())
@@ -608,7 +616,7 @@ class OtherPath:
         testing = kwargs.pop("testing", False)
         if self.is_external:
             try:
-                return bool(self._upath_with_credentials(testing=testing).is_dir())
+                return bool(self._connected_upath(testing=testing).is_dir())
             except FileNotFoundError:
                 return False
         return bool(self._upath.is_dir())
@@ -617,7 +625,7 @@ class OtherPath:
         testing = kwargs.pop("testing", False)
         if self.is_external:
             try:
-                upath = self._upath_with_credentials(testing=testing)
+                upath = self._connected_upath(testing=testing)
                 info = upath.fs.info(upath.path)
                 return ExternalStatResult(
                     st_size=int(info.get("size") or 0),
@@ -660,7 +668,7 @@ class OtherPath:
             emit("copy", n=1, total_n=1)
             return path_of_copied_file
 
-        upath = self._upath_with_credentials(testing=testing)
+        upath = self._connected_upath(testing=testing)
         try:
             self._get_with_progress(upath, path_of_copied_file)
         except FileNotFoundError as exc:
@@ -844,7 +852,7 @@ class OtherPath:
         and fall back to this walk, filtering with listing ``type``
         so callers do not need a per-path ``is_file()`` STAT.
         """
-        upath = self._upath_with_credentials(testing=testing)
+        upath = self._connected_upath(testing=testing)
         fs = upath.fs
         root = upath.path.rstrip("/") or "/"
 
@@ -949,7 +957,7 @@ class OtherPath:
     def glob(self, glob_str: str, *args: Any, **kwargs: Any) -> Generator["OtherPath", None, None]:
         testing = kwargs.pop("testing", False)
         if self.is_external:
-            upath = self._upath_with_credentials(testing=testing)
+            upath = self._connected_upath(testing=testing)
             for child in upath.glob(glob_str):
                 yield self._wrap_remote_child(child)
             return
@@ -974,7 +982,7 @@ class OtherPath:
         testing = kwargs.pop("testing", False)
         if self.is_external:
             if levels <= 1:
-                upath = self._upath_with_credentials(testing=testing)
+                upath = self._connected_upath(testing=testing)
                 for child in upath.glob("*"):
                     yield self._wrap_remote_child(child)
                 return
