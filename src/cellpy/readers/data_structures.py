@@ -522,6 +522,9 @@ class Data:
         self._internal_test_number = None
         self.raw_units = get_default_raw_units()
         self.raw_limits = get_default_raw_limits()
+        # True when raw_limits came from the instrument (or the user) and are
+        # not just the defaults above; persisted in v9 meta.json.
+        self.raw_limits_recorded: bool = False
 
         self.raw = externals.pandas.DataFrame()
         self.summary = externals.pandas.DataFrame()

@@ -50,10 +50,10 @@
     "voltage_lim_low": null
   },
   "raw_limits": {
-    "current_hard": 1e-13,
-    "current_soft": 1e-05,
+    "current_hard": 0.1,
+    "current_soft": 1.0,
     "ir_change": 1e-05,
-    "stable_charge_hard": 0.9,
+    "stable_charge_hard": 2.0,
     "stable_charge_soft": 5.0,
     "stable_current_hard": 2.0,
     "stable_current_soft": 4.0,

@@ -119,6 +119,7 @@ def read_frames(path, *, frames=("summary",), columns=None, cycles=None):
         from cellpy.readers.cellpy_file import translate as cellpy_file_translate
 
         cellpy_file_translate.to_native(cell.data)
+    cell._restore_raw_limits()
     if result.cellpy_units:
         cell.cellpy_units.update(result.cellpy_units)
     cell._invent_a_cell_name(path)

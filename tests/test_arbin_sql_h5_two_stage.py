@@ -204,7 +204,7 @@ def test_meta_comes_from_info_df():
     assert meta.test_ID == 1
     assert meta.channel_index == 2
     assert cell.data.meta_common.start_datetime is not None
-    assert cell.data.raw_limits["stable_charge_hard"] == 0.9
+    assert cell.data.raw_limits["stable_charge_hard"] == 0.001
 
 
 @pytest.mark.essential
