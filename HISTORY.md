@@ -1,5 +1,29 @@
 # History
 
+## [2.3.2] - 2026-12-26
+
+<!-- changelog-ids: 4b7e19c0a6d3 e25d8f7031bc 60d3cb9dbe27 -->
+
+Bug fixes only. Depends on `cellpycore==0.2.9`. Both fixes are also in 2.4.1.
+
+### Fixes
+
+- A reopened cell keeps the raw limits of its instrument. Before, a reopened
+  PEC or Bio-Logic cell used the Arbin limits, so `make_step_table()` or a
+  batch recalculation gave some steps the wrong type or none. `.cellpy` files
+  from a built-in instrument are repaired when they are opened; HDF5 files and
+  custom instrument files are not. Step tables that were remade and saved with
+  the wrong limits have to be remade once. (#1426)
+- `update()`, `append_raw()` and `append_to_cellpy_file` work on a cell that
+  has `add_step_ir()` columns, and recompute those columns. (#1424)
+- An `update()` that fails no longer makes the next `update()` skip raw rows
+  without an error. (#1424)
+
+### Behaviour changes
+
+- `c.set_instrument(...)` does not change the raw limits of a cell whose limits
+  are recorded. Assign `c.raw_limits` or use `override_raw_limits`. (#1426)
+
 ## [2.3.1] - 2026-12-23
 
 <!-- changelog-ids: b25ff03673db d1bdc27f87b8 -->
