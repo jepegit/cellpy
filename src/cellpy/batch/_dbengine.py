@@ -110,9 +110,9 @@ def create_factory():
 def _dump_raw_file_directory(project=None, raw_file_dir=None, project_dir=None):
     """One directory dump for ``auto_use_file_list`` (#900).
 
-    Scoped to ``project_dir`` (or the batch ``project``) by an exact join - no
-    fuzzy sibling matching (that is #691). A missing folder is an error, not an
-    empty journal.
+    Scoped to ``project_dir`` (or the batch ``project``) by an exact join. A
+    missing folder is an error, not an empty journal; the message suggests
+    folders with a similar name, but none is picked (#691).
     """
     from cellpy.internals.connections import OtherPath
 
@@ -128,9 +128,10 @@ def _dump_raw_file_directory(project=None, raw_file_dir=None, project_dir=None):
         if project_dir:
             root = root / project_dir
         if not root.is_dir():
+            hint = filefinder.did_you_mean(root) if project_dir else ""
             raise FileNotFoundError(
                 f"auto_use_file_list is on, but the raw-file directory "
-                f"{root.full_path} does not exist. Point rawdatadir (and the "
+                f"{root.full_path} does not exist.{hint} Point rawdatadir (and the "
                 "batch project) at an existing folder, or set "
                 "config.batch.auto_use_file_list = False."
             )

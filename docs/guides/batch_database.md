@@ -120,7 +120,9 @@ you used. Matching is **case-sensitive**.
 
 `project` is the campaign the batch belongs to; it decides where the journal
 file is written and, if you turn on `config.batch.auto_use_file_list`, it must
-match the folder name under `rawdatadir` exactly.
+match the folder name under `rawdatadir` exactly. If it does not, the error
+suggests folders with a similar name ("Did you mean 'LongLife'?"). cellpy never
+picks one of them for you.
 
 ## How cellpy finds the raw files
 

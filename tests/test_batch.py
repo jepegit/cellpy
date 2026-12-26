@@ -415,6 +415,19 @@ def test_find_files_auto_use_file_list_missing_project_raises(auto_list_tree, du
             )
 
 
+def test_find_files_auto_use_file_list_suggests_project_folders(auto_list_tree):
+    """A misspelled project says which folders are close, and uses none of them (#691)."""
+    raw_dir, cellpy_dir = auto_list_tree
+    with config.override(batch={"auto_use_file_list": True}):
+        with pytest.raises(FileNotFoundError, match="Did you mean 'OTHER'"):
+            _dbengine.find_files(
+                _info_dict("cell_a"),
+                project="Othr",
+                raw_file_dir=raw_dir,
+                cellpy_file_dir=cellpy_dir,
+            )
+
+
 def test_find_files_warns_when_no_raw_match(auto_list_tree):
     raw_dir, cellpy_dir = auto_list_tree
     with config.override(batch={"auto_use_file_list": False}):
