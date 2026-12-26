@@ -1,5 +1,39 @@
 # History
 
+## [2.4.1] - 2026-12-26
+
+<!-- changelog-ids: 0be19ecf5069 4b7e19c0a6d3 e25d8f7031bc 4b9e07d1c6a2 60d3cb9dbe27 -->
+
+Bug fixes only. Depends on `cellpycore==0.2.9`. The bugs are also in 2.4.0 and
+2.3.1.
+
+### Fixes
+
+- A reopened cell keeps the raw limits of its instrument. Before, a reopened
+  PEC or Bio-Logic cell used the Arbin limits, so `make_step_table()` or a
+  batch recalculation gave some steps the wrong type or none. `.cellpy` files
+  from a built-in instrument are repaired when they are opened; HDF5 files and
+  custom instrument files are not. Step tables that were remade and saved with
+  the wrong limits have to be remade once. (#1426)
+- `update()`, `append_raw()` and `append_to_cellpy_file` work on a cell that
+  has `add_step_ir()` columns, and recompute those columns. (#1424)
+- An `update()` that fails no longer makes the next `update()` skip raw rows
+  without an error. (#1424)
+- `find_rpt_blocks`, `find_slow_cycles` and the re-anchoring of state of charge
+  no longer take hours on cells with many tests. The results are the
+  same. (#1425)
+- `ssh://` loads connect again after the server closed the connection. (#1423)
+- `.cellpy` and `.h5` files on a server (`ssh://`) can be loaded. (#1423)
+- `batch.load(executor="processes")` no longer hangs on Linux when a cell was
+  loaded earlier in the same session. (#1423)
+
+### Behaviour changes
+
+- On Linux, a script that uses `executor="processes"` needs an
+  `if __name__ == "__main__":` guard, as on Windows and macOS. (#1423)
+- `c.set_instrument(...)` does not change the raw limits of a cell whose limits
+  are recorded. Assign `c.raw_limits` or use `override_raw_limits`. (#1426)
+
 ## [2.4.0] - 2026-12-26
 
 <!-- changelog-ids: 4b36590e2aa1 c1c927e6930a 2286f21c3f3e 9c41d7e2a6b8 318e49786b0c a937857d44ed 54f8e0aafe16 f5561c1b74f5 7c41e9a0d2b5 3e8a51c07f2d eaec14bbb4ba 5b0e2c9a71d4 9d2f6b3e18a7 4a7e0c2b91f6 2c6f8e1a5b09 6f1d9a2c4e38 8e3b5d07c1a4 0b7c2e9d4f15 1d5a8f3c7e20 5e9c1b7a3d26 7a2d4f8e0c51 5c1e8a2f7b90 8d3b6f0a1e47 8a27c4e91f53 267ad1e54070 fcbfb0eb1e6f e2e36d48cf7f 8c3f6a1e2b97 a7e3c19d5b28 0c67d9e49752 2d94b7e0c615 4612c413f06a 01e3ff41bd1d 5c1e7a90d2b4 8f3b62d7e915 -->
