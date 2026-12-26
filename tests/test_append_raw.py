@@ -117,6 +117,13 @@ def test_append_raw_into_cellpy_file(full_cell, loader_reads, tmp_path):
     assert [f.name for f in reloaded.data.raw_data_files] == [f.name for f in PEC_FILES]
 
 
+def test_append_raw_after_add_step_ir_matches_full_build():
+    full = cellpy.get(PEC_FILES, **KWARGS).add_step_ir()
+    cell = cellpy.get(PEC_FILES[:1], **KWARGS).add_step_ir()
+    assert cell.append_raw(PEC_FILES) == ["Test25205.csv", "Test25209.csv"]
+    _assert_frames_identical(cell, full)
+
+
 def test_append_raw_skips_recorded_files(loader_reads):
     cell = cellpy.get(PEC_FILES, **KWARGS)
     loader_reads.clear()

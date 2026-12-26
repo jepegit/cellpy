@@ -301,7 +301,8 @@ rest's first potential (`relaxation_potential_*`) and last potential
 (`open_circuit_potential_*`) from the last finite jump. A summary `test_id`
 is used only when it matches the step table's grouping key. A normal
 `make_summary()` does not add any of these. Rebuilding the step table drops
-them; call `add_step_ir()` again.
+them; call `add_step_ir()` again. `update()` and `append_raw()` keep them and
+recompute them with the new rows.
 
 ## Pulse resistance (DCIR) at fixed times
 
