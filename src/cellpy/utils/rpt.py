@@ -874,33 +874,72 @@ def _match_frame(steps: Any, summary: Any, spec: _MatchSpec, label: str, *, warn
     return selected
 
 
-def _row_keys(frame: Any, test_column: str, cycle_column: str) -> list[tuple[int | None, int | None]]:
-    """``(test_id, cycle)`` per row. A value that is not a whole number is ``None``."""
+class _RowKeys:
+    """``(test_id, cycle)`` per row of one frame, indexed once for lookups.
+
+    A big cell has more than a million step rows and is split into many
+    tests, so the lookups below must not read through ``rows`` again.
+    """
+
+    def __init__(self, rows: Sequence[tuple[int | None, int | None]] = ()) -> None:
+        self.rows = rows
+        self._owners: dict[int, set[int]] = {}
+        self._cycles: dict[int, set[int]] = {}
+        self._positions: dict[int, list[int]] = {}
+        for position, (test_id, cycle) in enumerate(rows):
+            if test_id is None:
+                continue
+            self._positions.setdefault(test_id, []).append(position)
+            if cycle is not None:
+                self._owners.setdefault(cycle, set()).add(test_id)
+                self._cycles.setdefault(test_id, set()).add(cycle)
+
+    def __bool__(self) -> bool:
+        return bool(self.rows)
+
+    @property
+    def test_ids(self) -> set[int]:
+        return set(self._positions)
+
+    @property
+    def owned_cycles(self) -> set[int]:
+        """Cycles that at least one real test id has a row for."""
+
+        return set(self._owners)
+
+    def owners(self, cycle: int) -> set[int]:
+        """Test ids with a row for ``cycle``."""
+
+        return self._owners.get(cycle, set())
+
+    def cycles_of(self, test_ids: set[int]) -> set[int]:
+        return set().union(*(self._cycles.get(test_id, ()) for test_id in test_ids))
+
+    def positions_of(self, test_ids: set[int]) -> list[int]:
+        """Row positions of ``test_ids``, in frame order."""
+
+        return sorted(position for test_id in test_ids for position in self._positions.get(test_id, ()))
+
+
+def _row_keys(frame: Any, test_column: str, cycle_column: str) -> _RowKeys:
+    """Keys per row. A value that is not a whole number is ``None``."""
 
     if frame is None or getattr(frame, "empty", True) or test_column not in frame.columns:
-        return []
-    cycles = frame[cycle_column] if cycle_column in frame.columns else None
-    keys: list[tuple[int | None, int | None]] = []
-    for index, test in enumerate(frame[test_column]):
-        cycle = _whole_number(cycles.iloc[index]) if cycles is not None else None
-        keys.append((_whole_number(test), cycle))
-    return keys
+        return _RowKeys()
+    tests = [_whole_number(value) for value in frame[test_column]]
+    if cycle_column in frame.columns:
+        cycles = [_whole_number(value) for value in frame[cycle_column]]
+    else:
+        cycles = [None] * len(tests)
+    return _RowKeys(list(zip(tests, cycles)))
 
 
-def _owners(keys: list[tuple[int | None, int | None]], cycle: int) -> set[int]:
-    return {test_id for test_id, found in keys if found == cycle and test_id is not None}
-
-
-def _cycles_of(keys: list[tuple[int | None, int | None]], test_ids: set[int]) -> set[int]:
-    return {cycle for test_id, cycle in keys if test_id in test_ids and cycle is not None}
-
-
-def _exclusive_cycles(keys: list[tuple[int | None, int | None]], test_ids: set[int]) -> set[int]:
+def _exclusive_cycles(keys: _RowKeys, test_ids: set[int]) -> set[int]:
     """Cycles whose test ids on this frame all sit inside ``test_ids``."""
 
     found = set()
-    for cycle in _cycles_of(keys, test_ids):
-        if _owners(keys, cycle) <= test_ids:
+    for cycle in keys.cycles_of(test_ids):
+        if keys.owners(cycle) <= test_ids:
             found.add(cycle)
     return found
 
@@ -927,17 +966,16 @@ def _uf_union(parent: dict[tuple[str, int], tuple[str, int]], left: tuple[str, i
 
 def _union_id_aliases(
     parent: dict[tuple[str, int], tuple[str, int]],
-    step_keys: list[tuple[int | None, int | None]],
-    summary_keys: list[tuple[int | None, int | None]],
+    step_keys: _RowKeys,
+    summary_keys: _RowKeys,
 ) -> None:
     """Link unequal ids when each cycle has one id per frame and the map is one-to-one."""
 
-    cycles = {cycle for _test_id, cycle in step_keys if cycle is not None}
-    cycles &= {cycle for _test_id, cycle in summary_keys if cycle is not None}
+    cycles = step_keys.owned_cycles & summary_keys.owned_cycles
     pairs: set[tuple[int, int]] = set()
     for cycle in cycles:
-        step_owners = _owners(step_keys, cycle)
-        summary_owners = _owners(summary_keys, cycle)
+        step_owners = step_keys.owners(cycle)
+        summary_owners = summary_keys.owners(cycle)
         if len(step_owners) == 1 and len(summary_owners) == 1:
             pairs.add((next(iter(step_owners)), next(iter(summary_owners))))
     step_to_summary: dict[int, set[int]] = {}
@@ -953,12 +991,12 @@ def _union_id_aliases(
 
 
 def _link_test_ids(
-    step_keys: list[tuple[int | None, int | None]],
-    summary_keys: list[tuple[int | None, int | None]],
+    step_keys: _RowKeys,
+    summary_keys: _RowKeys,
 ) -> dict[tuple[str, int], tuple[str, int]]:
     parent: dict[tuple[str, int], tuple[str, int]] = {}
-    step_ids = {test_id for test_id, _cycle in step_keys if test_id is not None}
-    summary_ids = {test_id for test_id, _cycle in summary_keys if test_id is not None}
+    step_ids = step_keys.test_ids
+    summary_ids = summary_keys.test_ids
     for test_id in step_ids:
         _uf_add(parent, ("steps", test_id))
     for test_id in summary_ids:
@@ -972,8 +1010,8 @@ def _link_test_ids(
 
 def _components(
     parent: dict[tuple[str, int], tuple[str, int]],
-    step_keys: list[tuple[int | None, int | None]],
-    summary_keys: list[tuple[int | None, int | None]],
+    step_keys: _RowKeys,
+    summary_keys: _RowKeys,
 ) -> list[dict[str, set[int]]]:
     grouped: dict[tuple[str, int], dict[str, set[int]]] = {}
     for key in parent:
@@ -983,7 +1021,7 @@ def _components(
         bucket[side].add(test_id)
 
     def sort_key(bucket: dict[str, set[int]]) -> tuple[int, int]:
-        cycles = _cycles_of(step_keys, bucket["steps"]) | _cycles_of(summary_keys, bucket["summary"])
+        cycles = step_keys.cycles_of(bucket["steps"]) | summary_keys.cycles_of(bucket["summary"])
         first = min(cycles) if cycles else 10**12
         ids = bucket["summary"] or bucket["steps"]
         return (first, min(ids) if ids else 0)
@@ -992,33 +1030,25 @@ def _components(
 
 
 def _positions_for_ids(
-    frame: Any,
-    test_column: str,
-    cycle_column: str,
+    keys: _RowKeys,
     test_ids: set[int],
-    other_keys: list[tuple[int | None, int | None]],
+    other_keys: _RowKeys,
     other_ids: set[int],
     claimed: set[tuple[int | None, int]],
 ) -> list[int]:
     """Rows of these test ids, leaving out pairs another test already kept."""
 
-    if frame is None or not test_ids or test_column not in getattr(frame, "columns", []):
-        return []
-    cycles = frame[cycle_column] if cycle_column in frame.columns else None
     positions: list[int] = []
-    for index, test in enumerate(frame[test_column]):
-        test_id = _whole_number(test)
-        if test_id not in test_ids:
-            continue
-        cycle = _whole_number(cycles.iloc[index]) if cycles is not None else None
+    for position in keys.positions_of(test_ids):
+        test_id, cycle = keys.rows[position]
         if cycle is not None and (test_id, cycle) in claimed:
             continue
         if cycle is None or not other_ids:
-            positions.append(index)
+            positions.append(position)
             continue
-        owners = _owners(other_keys, cycle)
+        owners = other_keys.owners(cycle)
         if not owners or owners & other_ids:
-            positions.append(index)
+            positions.append(position)
     return positions
 
 
@@ -1030,10 +1060,10 @@ def _has_real_ids(frame: Any, column: str) -> bool:
     return any(_whole_number(value) is not None for value in frame[column])
 
 
-def _owner_span(keys: list[tuple[int | None, int | None]], cycles: set[int]) -> set[int]:
+def _owner_span(keys: _RowKeys, cycles: set[int]) -> set[int]:
     found: set[int] = set()
     for cycle in cycles:
-        found |= _owners(keys, cycle)
+        found |= keys.owners(cycle)
     return found
 
 
@@ -1045,7 +1075,7 @@ def _positions_for_cycles(frame: Any, test_column: str, cycle_column: str, cycle
     allowed = set(cycles)
     if _has_real_ids(frame, test_column):
         keys = _row_keys(frame, test_column, cycle_column)
-        allowed = {cycle for cycle in cycles if len(_owners(keys, cycle)) == 1}
+        allowed = {cycle for cycle in cycles if len(keys.owners(cycle)) == 1}
     positions: list[int] = []
     for index, value in enumerate(frame[cycle_column]):
         if _whole_number(value) in allowed:
@@ -1063,14 +1093,13 @@ def _claim_pairs(
 
     if frame is None or not positions or cycle_column not in getattr(frame, "columns", []):
         return set()
-    has_test = test_column in frame.columns
+    cycles = frame[cycle_column].iloc[positions]
+    tests = frame[test_column].iloc[positions] if test_column in frame.columns else [None] * len(positions)
     found: set[tuple[int | None, int]] = set()
-    for index in positions:
-        cycle = _whole_number(frame[cycle_column].iloc[index])
-        if cycle is None:
-            continue
-        test_id = _whole_number(frame[test_column].iloc[index]) if has_test else None
-        found.add((test_id, cycle))
+    for test, value in zip(tests, cycles):
+        cycle = _whole_number(value)
+        if cycle is not None:
+            found.add((_whole_number(test), cycle))
     return found
 
 
@@ -1098,8 +1127,8 @@ def _kept_cycles(frame: Any, cycle_column: str, positions: list[int]) -> set[int
     if frame is None or not positions or cycle_column not in getattr(frame, "columns", []):
         return set()
     found = set()
-    for index in positions:
-        number = _whole_number(frame[cycle_column].iloc[index])
+    for value in frame[cycle_column].iloc[positions]:
+        number = _whole_number(value)
         if number is not None:
             found.add(number)
     return found
@@ -1122,8 +1151,8 @@ def _component_test_id(bucket: dict[str, set[int]]) -> int | None:
 def _bucket_rows(
     steps: Any,
     summary: Any,
-    step_keys: list[tuple[int | None, int | None]],
-    summary_keys: list[tuple[int | None, int | None]],
+    step_keys: _RowKeys,
+    summary_keys: _RowKeys,
     bucket: dict[str, set[int]],
     claimed_steps: set[tuple[int | None, int]],
     claimed_summary: set[tuple[int | None, int]],
@@ -1134,9 +1163,7 @@ def _bucket_rows(
     summary_test = _summary_headers(summary).test_id
     if bucket["steps"]:
         step_positions = _positions_for_ids(
-            steps,
-            "test_id",
-            "cycle_num",
+            step_keys,
             bucket["steps"],
             summary_keys,
             bucket["summary"],
@@ -1144,7 +1171,7 @@ def _bucket_rows(
         )
     else:
         fill = _exclusive_cycles(summary_keys, bucket["summary"])
-        owned = {cycle for cycle in fill if _owners(step_keys, cycle)}
+        owned = {cycle for cycle in fill if step_keys.owners(cycle)}
         # Several step tests share this summary id. They keep their own
         # cycles. Cycles with no step rows, or only a missing step id, stay
         # here so the checkup is not dropped.
@@ -1155,9 +1182,7 @@ def _bucket_rows(
     claimed_steps.update(_claim_pairs(steps, "test_id", "cycle_num", step_positions))
     if bucket["summary"]:
         summary_positions = _positions_for_ids(
-            summary,
-            summary_test,
-            summary_cycle,
+            summary_keys,
             bucket["summary"],
             step_keys,
             bucket["steps"],
@@ -1204,8 +1229,8 @@ def _iter_tests(steps: Any, summary: Any):
     if not has_summary and not has_steps:
         yield None, steps, summary
         return
-    step_keys = _row_keys(steps, "test_id", "cycle_num") if has_steps else []
-    summary_keys = _row_keys(summary, summary_column, headers.cycle_index) if has_summary else []
+    step_keys = _row_keys(steps, "test_id", "cycle_num") if has_steps else _RowKeys()
+    summary_keys = _row_keys(summary, summary_column, headers.cycle_index) if has_summary else _RowKeys()
     parent = _link_test_ids(step_keys, summary_keys)
     claimed_steps: set[tuple[int | None, int]] = set()
     claimed_summary: set[tuple[int | None, int]] = set()

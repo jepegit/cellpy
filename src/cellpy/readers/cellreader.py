@@ -51,7 +51,9 @@ from cellpy.parameters.internal_settings import (
     headers_normal,
     headers_step_table,
     headers_summary,
+    merge_raw_limits,
     merge_raw_units,
+    raw_limits_are_recorded,
     get_default_output_units,
     PICKLE_PROTOCOL,
     CellpyUnits,
@@ -175,6 +177,15 @@ def _shift_continuation_raw(
     raw[data_point_col] = raw[data_point_col] + (last_data_point or 0)
     raw[cycle_col] = raw[cycle_col] + (last_cycle or 0)
     raw[test_time_col] = raw[test_time_col] + diff_time
+
+
+def _drop_step_ir(steps):
+    """``steps`` without the opt-in `CellpyCell.add_step_ir` columns (None stays None)."""
+    from cellpy.utils.step_ir import STEP_IR_COLUMNS
+
+    if steps is None:
+        return None
+    return steps.drop(columns=list(STEP_IR_COLUMNS), errors="ignore")
 
 
 def _align_dtypes(chunk, existing):
@@ -814,6 +825,25 @@ class CellpyCell:
         return self.data.raw_units
 
     @property
+    def raw_limits(self):
+        """The resolution limits used for finding step types.
+
+        These are the limits recorded on the data (``data.raw_limits``). If
+        there is no data, or its limits were never recorded, they are the
+        limits of the instrument that is currently set.
+        """
+        data = self.core._data
+        if data and raw_limits_are_recorded(data):
+            return data.raw_limits
+        return self._instrument_raw_limits
+
+    @raw_limits.setter
+    def raw_limits(self, raw_limits):
+        self._instrument_raw_limits = raw_limits
+        if self.core._data:
+            self._record_raw_limits(self.core._data, raw_limits)
+
+    @property
     def data(self):
         """Returns the DataSet instance"""
 
@@ -883,6 +913,7 @@ class CellpyCell:
             new_cell.data.raw_data_files_length = cell.data.raw_data_files_length
             new_cell.data.raw_units = cell.data.raw_units
             new_cell.data.raw_limits = cell.data.raw_limits
+            new_cell.data.raw_limits_recorded = getattr(cell.data, "raw_limits_recorded", False)
 
             new_cell.data.loaded_from = cell.data.loaded_from
             new_cell.data._raw_id = cell.data.raw_id
@@ -961,6 +992,32 @@ class CellpyCell:
         return merge_raw_units(self.loader_class.get_raw_units())
 
     @staticmethod
+    def _record_raw_limits(data, raw_limits):
+        data.raw_limits = merge_raw_limits(raw_limits)
+        data.raw_limits_recorded = True
+
+    def _restore_raw_limits(self):
+        """Look up the limits of a cellpy-file that was saved without them.
+
+        Files from cellpy up to 2.4.0 hold the generic defaults instead of the
+        instrument's limits. The instrument is known from the provenance (v9
+        files), so its limits can be set again. The limits stay unrecorded if
+        the instrument is unknown (HDF5 files), or if its limits are in a
+        definition file that may have changed since.
+        """
+        data = self.data
+        if raw_limits_are_recorded(data):
+            return
+        source_type = (getattr(data, "_provenance", None) or {}).get("source_type")
+        if not source_type or source_type in ("custom", "local_instrument"):
+            return
+        try:
+            loader = self.instrument_factory.create(source_type)
+            self._record_raw_limits(data, loader.get_raw_limits())
+        except Exception as exc:  # e.g. a plugin or a driver that is not installed here
+            _module_logger.debug(f"no raw limits for instrument {source_type!r}: {exc}")
+
+    @staticmethod
     def _route_loader_meta_to_boxes(data):
         """Route loader-set orphan attributes into the meta boxes.
 
@@ -970,7 +1027,7 @@ class CellpyCell:
 
     def _set_instrument(self, instrument, **kwargs):
         self.loader_class = self.instrument_factory.create(instrument, **kwargs)
-        self.raw_limits = self.loader_class.get_raw_limits()
+        self._instrument_raw_limits = self.loader_class.get_raw_limits()
         # ----- create the loader ------------------------
         self.loader = self.loader_class.loader_executor
 
@@ -1616,6 +1673,7 @@ class CellpyCell:
             data = self._sort_data(data)
 
         data.raw_units = self._set_raw_units()
+        self._record_raw_limits(data, self._instrument_raw_limits)
 
         # issue #508 (V2-05/06): finalize per-test metadata on the loaded object.
         # - route loader-parsed orphan attributes into the meta boxes
@@ -1735,6 +1793,7 @@ class CellpyCell:
             raw = raw.sort_values(s.datapoint_num).reset_index(drop=True)
 
         data.raw_units = self._set_raw_units()
+        self._record_raw_limits(data, self._instrument_raw_limits)
         # Route loader-parsed attributes into the meta boxes and stamp the
         # compact test_id grouping key (0 for a single, unmerged test).
         self._route_loader_meta_to_boxes(data)
@@ -1994,6 +2053,7 @@ class CellpyCell:
                 )
 
                 cellpy_file_translate.to_native(self.data)
+            self._restore_raw_limits()
             self.limit_loaded_cycles = limits.limit_loaded_cycles
             self.limit_data_points = limits.limit_data_points
             # cellpy_units lives on the cell. v9 meta.json has the mapping;
@@ -2381,10 +2441,8 @@ class CellpyCell:
             # Loaders built on AtomicLoad may have made a temporary copy.
             if hasattr(loader, "remove_temporary_copy"):
                 loader.remove_temporary_copy()
-        self._load_marker = chunk.marker
-        self.source_complete = bool(getattr(chunk, "complete", False))
         if chunk.new_raw is None or chunk.new_raw.height == 0:
-            self._refresh_fid(fid)
+            self._accept_chunk(chunk, fid)
             return False
 
         test_id_column = self.schema.raw.test_id
@@ -2394,9 +2452,19 @@ class CellpyCell:
         find_ir = self._summary_has_ir()
         self._update_from_raw_rows(new_raw, find_ir=find_ir)
         self._restore_counter_resets(reread, reapply_counter_resets, find_ir=find_ir)
-        self._refresh_fid(fid)
+        self._accept_chunk(chunk, fid)
         _module_logger.info(f"update: appended {chunk.new_raw.height} raw rows (incremental)")
         return True
+
+    def _accept_chunk(self, chunk, fid):
+        """Record that the cell now holds every row up to ``chunk.marker``.
+
+        Call this only when the rows are in the cell: the next ``update()``
+        reads from the marker, so a marker set too early skips raw rows.
+        """
+        self._load_marker = chunk.marker
+        self.source_complete = bool(getattr(chunk, "complete", False))
+        self._refresh_fid(fid)
 
     def _update_from_raw_rows(self, new_raw, find_ir=True, **core_kwargs):
         """Append ``new_raw`` (native schema) through core ``update_core_data``.
@@ -2404,18 +2472,24 @@ class CellpyCell:
         Mirrors the cellpy-side orchestration in ``make_step_table`` /
         ``make_summary`` (by-value nominal capacity, current factor, raw
         limits) and re-applies the summary extras and the scaled (mass/area)
-        columns, so the result compares with a full ``cellpy.get``. Raises
-        ``ValueError`` when core rejects the chunk (full reload territory).
+        columns, so the result compares with a full ``cellpy.get``. The
+        `add_step_ir` columns are remade if the cell has them. Raises
+        ``ValueError`` when core rejects the chunk (full reload territory);
+        the cell is then unchanged.
         """
         from cellpy.readers.native_core import _add_summary_extras
 
         data = self.data
+        has_step_ir = self._has_step_ir()
+        # Core joins its own new step rows to these, so they need core's columns.
+        core_data = copy.copy(data)
+        core_data.steps = _drop_step_ir(data.steps)
         factor = core_units.calculate_current_conversion_factor(
             data.raw_units["current"], to_units=self.cellpy_units
         )
         nom_cap_abs = self._resolve_nom_cap_abs(data)
         out = self.core.update_core_data(
-            data,
+            core_data,
             new_raw,
             nom_cap_abs=nom_cap_abs,
             current_conversion_factor=factor,
@@ -2429,7 +2503,15 @@ class CellpyCell:
         data.steps = _frame_to_pandas(out.steps)
         data.summary = _add_summary_extras(_frame_to_pandas(out.summary), self.core.schema)
         self._refresh_scaled_summary_columns()
+        if has_step_ir:
+            self.add_step_ir()
         return self
+
+    def _has_step_ir(self) -> bool:
+        """True if the step table has the opt-in `add_step_ir` columns."""
+        from cellpy.utils.step_ir import STEP_IR_START
+
+        return STEP_IR_START in getattr(self.data.steps, "columns", ())
 
     def _summary_has_ir(self) -> bool:
         summary = getattr(self.data, "summary", None)
@@ -2498,12 +2580,13 @@ class CellpyCell:
                 stacklevel=4,
             )
             return
+        has_step_ir = self._has_step_ir()
         cuts = [CounterCut.from_record(record) for record in reread]
         data.raw, report = reset_counters_frame(data.raw, cuts)
         data.counter_resets += [cut.to_record() for cut in cuts]
         _module_logger.info(f"update: re-applied {len(cuts)} counter reset(s) to re-read cycles")
         self.make_step_table()
-        self.make_summary(find_ir=find_ir)
+        self.make_summary(find_ir=find_ir, calculate_ir=has_step_ir)
 
     def _update_full_reload(self, fids, reapply_counter_resets=True, **loader_kwargs) -> bool:
         sources = [f.name if getattr(f, "is_db", False) else f.full_name for f in fids]
@@ -2514,6 +2597,7 @@ class CellpyCell:
         dropped_counter_resets = list(getattr(old, "counter_resets", None) or [])
         keep_name = self._cell_name
         find_ir = self._summary_has_ir()
+        has_step_ir = self._has_step_ir()
         is_a_file = self.tester not in DB_READER_INSTRUMENTS
 
         self.from_raw(file_names=sources, is_a_file=is_a_file)
@@ -2524,7 +2608,7 @@ class CellpyCell:
         if keep_name is not None:
             self._cell_name = keep_name
         self.make_step_table()
-        self.make_summary(find_ir=find_ir)
+        self.make_summary(find_ir=find_ir, calculate_ir=has_step_ir)
         self._restore_counter_resets(dropped_counter_resets, reapply_counter_resets, find_ir=find_ir)
         self._load_marker = None
         _module_logger.info("update: full reload")
@@ -2602,8 +2686,9 @@ class CellpyCell:
             appended.append(file_name.name)
         if self.cycle_opening is not None:
             # The appended rows carry the tester's counter: renumber the whole raw.
+            has_step_ir = self._has_step_ir()
             self.make_step_table()
-            self.make_summary(find_ir=find_ir)
+            self.make_summary(find_ir=find_ir, calculate_ir=has_step_ir)
         return appended
 
     def _append_raw_file(self, file_name, find_ir=True, fold=None, **parse_kwargs) -> dict:
@@ -2793,11 +2878,12 @@ class CellpyCell:
         # ``earlier_steps`` None: the cell has no steps yet; make them as make_step_table does
         if earlier_steps is None or schema.step.c_rate in earlier_steps.columns:
             steps = steps.with_columns(summarizers._step_c_rate_expr(schema.step, self._resolve_nom_cap_abs(data)))
+        has_step_ir = self._has_step_ir()
         if earlier_steps is not None and len(earlier_steps):
-            steps = pl.concat([pl.from_pandas(earlier_steps), steps], how="vertical_relaxed")
+            steps = pl.concat([pl.from_pandas(_drop_step_ir(earlier_steps)), steps], how="vertical_relaxed")
         summary_columns = None if data.summary is None else list(data.summary.columns)
         data.steps = steps.to_pandas()
-        self.make_summary(find_ir=find_ir)
+        self.make_summary(find_ir=find_ir, calculate_ir=has_step_ir)
         if summary_columns is not None and set(data.summary.columns) == set(summary_columns):
             data.summary = data.summary[summary_columns]
 

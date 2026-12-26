@@ -145,3 +145,62 @@ def test_update_uses_full_reload_for_non_incremental_loader(live_file, full_cell
     assert c.update() is True
     assert calls == []
     assert_cell_frames_equal(c, full_cell)
+
+
+# ---------------------------------------------------------------------------
+# after add_step_ir(): the step table has columns that core does not make
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def full_cell_with_step_ir():
+    c = cellpy.get(NEWARE_UIO, testing=True, **NEWARE_KWARGS).add_step_ir()
+    assert c.data.summary["ir_start_discharge"].notna().any()
+    return c
+
+
+def test_update_after_add_step_ir_equals_full_load(live_file, full_cell_with_step_ir):
+    c = cellpy.get(live_file, testing=True, **NEWARE_KWARGS).add_step_ir()
+    _grow(live_file, MID_CYCLE_4)
+    assert c.update() is True
+    _grow(live_file)
+    assert c.update() is True
+    assert c._load_marker is not None  # went through the incremental path
+    assert_cell_frames_equal(c, full_cell_with_step_ir)
+
+
+def test_update_after_add_step_ir_and_cellpy_file_round_trip(live_file, tmp_path, full_cell_with_step_ir):
+    cellpy_file = tmp_path / "live.cellpy"
+    cellpy.get(live_file, testing=True, **NEWARE_KWARGS).add_step_ir().save(cellpy_file)
+    reloaded = cellpy.get(cellpy_file, testing=True)
+    _grow(live_file)
+    assert reloaded.update() is True
+    assert_cell_frames_equal(reloaded, full_cell_with_step_ir)
+
+
+def test_full_reload_update_keeps_step_ir(tmp_path, full_cell_with_step_ir):
+    live = truncate_text_file(NEWARE_UIO, tmp_path / "live.csv", SINGLE_CYCLE)
+    c = cellpy.get(live, testing=True, **NEWARE_KWARGS).add_step_ir()
+    _grow(live)
+    assert c.update() is True
+    assert c._load_marker is None  # went through the full reload
+    assert_cell_frames_equal(c, full_cell_with_step_ir)
+
+
+def test_update_that_fails_does_not_skip_rows_the_next_time(live_file, full_cell, monkeypatch):
+    """The marker moves only when the rows are in the cell."""
+    c = cellpy.get(live_file, testing=True, **NEWARE_KWARGS)
+    before = c.data.raw.copy()
+
+    def _fail(*args, **kwargs):
+        raise RuntimeError("core failed")
+
+    _grow(live_file)
+    with monkeypatch.context() as patch:
+        patch.setattr(c.core, "update_core_data", _fail)
+        with pytest.raises(RuntimeError, match="core failed"):
+            c.update()
+    assert c._load_marker is None
+    assert c.data.raw.equals(before)
+    assert c.update() is True
+    assert_cell_frames_equal(c, full_cell)

@@ -26,8 +26,9 @@ setup cannot give:
 
 | Branch | Role | Accepts | Tags |
 |--------|------|---------|------|
-| `master` | Next minor (2.4 during this cycle) | Everything | `v2.4.0aN`, `v2.4.0bN`, `v2.4.0rcN`, `v2.4.0` |
-| `v2.3.x` | 2.3 maintenance | Bug fixes, security, dependency pins a fix needs. No features, no refactors. | `v2.3.1`, `v2.3.2`, … |
+| `master` | Next minor (2.5 since 2.4.0 on 2026-12-26) | Everything | `v2.5.0aN`, `v2.5.0bN`, `v2.5.0rcN`, `v2.5.0` |
+| `v2.4.x` | 2.4 maintenance | Bug fixes, security, dependency pins a fix needs. No features, no refactors. | `v2.4.1`, `v2.4.2`, … |
+| `v2.3.x` | 2.3 maintenance: one roll-up release, critical fixes until 2027-03-26, then frozen | Critical fixes only | `v2.3.2`, … |
 | `v1.x` | 1.x maintenance until 2027-07-26 | unchanged | `v1.*` |
 
 - `v2.3.x` is created **at the `v2.3.0` tag** (`git branch v2.3.x v2.3.0`), right
