@@ -43,7 +43,7 @@
     "current_hard": 1e-13,
     "current_soft": 1e-05,
     "ir_change": 1e-05,
-    "stable_charge_hard": 0.9,
+    "stable_charge_hard": 0.001,
     "stable_charge_soft": 5.0,
     "stable_current_hard": 2.0,
     "stable_current_soft": 4.0,

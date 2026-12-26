@@ -50,7 +50,9 @@ from cellpy.parameters.internal_settings import (
     headers_normal,
     headers_step_table,
     headers_summary,
+    merge_raw_limits,
     merge_raw_units,
+    raw_limits_are_recorded,
     get_default_output_units,
     PICKLE_PROTOCOL,
     CellpyUnits,
@@ -813,6 +815,25 @@ class CellpyCell:
         return self.data.raw_units
 
     @property
+    def raw_limits(self):
+        """The resolution limits used for finding step types.
+
+        These are the limits recorded on the data (``data.raw_limits``). If
+        there is no data, or its limits were never recorded, they are the
+        limits of the instrument that is currently set.
+        """
+        data = self.core._data
+        if data and raw_limits_are_recorded(data):
+            return data.raw_limits
+        return self._instrument_raw_limits
+
+    @raw_limits.setter
+    def raw_limits(self, raw_limits):
+        self._instrument_raw_limits = raw_limits
+        if self.core._data:
+            self._record_raw_limits(self.core._data, raw_limits)
+
+    @property
     def data(self):
         """Returns the DataSet instance"""
 
@@ -882,6 +903,7 @@ class CellpyCell:
             new_cell.data.raw_data_files_length = cell.data.raw_data_files_length
             new_cell.data.raw_units = cell.data.raw_units
             new_cell.data.raw_limits = cell.data.raw_limits
+            new_cell.data.raw_limits_recorded = getattr(cell.data, "raw_limits_recorded", False)
 
             new_cell.data.loaded_from = cell.data.loaded_from
             new_cell.data._raw_id = cell.data.raw_id
@@ -960,6 +982,32 @@ class CellpyCell:
         return merge_raw_units(self.loader_class.get_raw_units())
 
     @staticmethod
+    def _record_raw_limits(data, raw_limits):
+        data.raw_limits = merge_raw_limits(raw_limits)
+        data.raw_limits_recorded = True
+
+    def _restore_raw_limits(self):
+        """Look up the limits of a cellpy-file that was saved without them.
+
+        Files from cellpy up to 2.4.0 hold the generic defaults instead of the
+        instrument's limits. The instrument is known from the provenance (v9
+        files), so its limits can be set again. The limits stay unrecorded if
+        the instrument is unknown (HDF5 files), or if its limits are in a
+        definition file that may have changed since.
+        """
+        data = self.data
+        if raw_limits_are_recorded(data):
+            return
+        source_type = (getattr(data, "_provenance", None) or {}).get("source_type")
+        if not source_type or source_type in ("custom", "local_instrument"):
+            return
+        try:
+            loader = self.instrument_factory.create(source_type)
+            self._record_raw_limits(data, loader.get_raw_limits())
+        except Exception as exc:  # e.g. a plugin or a driver that is not installed here
+            _module_logger.debug(f"no raw limits for instrument {source_type!r}: {exc}")
+
+    @staticmethod
     def _route_loader_meta_to_boxes(data):
         """Route loader-set orphan attributes into the meta boxes.
 
@@ -969,7 +1017,7 @@ class CellpyCell:
 
     def _set_instrument(self, instrument, **kwargs):
         self.loader_class = self.instrument_factory.create(instrument, **kwargs)
-        self.raw_limits = self.loader_class.get_raw_limits()
+        self._instrument_raw_limits = self.loader_class.get_raw_limits()
         # ----- create the loader ------------------------
         self.loader = self.loader_class.loader_executor
 
@@ -1615,6 +1663,7 @@ class CellpyCell:
             data = self._sort_data(data)
 
         data.raw_units = self._set_raw_units()
+        self._record_raw_limits(data, self._instrument_raw_limits)
 
         # issue #508 (V2-05/06): finalize per-test metadata on the loaded object.
         # - route loader-parsed orphan attributes into the meta boxes
@@ -1734,6 +1783,7 @@ class CellpyCell:
             raw = raw.sort_values(s.datapoint_num).reset_index(drop=True)
 
         data.raw_units = self._set_raw_units()
+        self._record_raw_limits(data, self._instrument_raw_limits)
         # Route loader-parsed attributes into the meta boxes and stamp the
         # compact test_id grouping key (0 for a single, unmerged test).
         self._route_loader_meta_to_boxes(data)
@@ -1993,6 +2043,7 @@ class CellpyCell:
                 )
 
                 cellpy_file_translate.to_native(self.data)
+            self._restore_raw_limits()
             self.limit_loaded_cycles = limits.limit_loaded_cycles
             self.limit_data_points = limits.limit_data_points
             # cellpy_units lives on the cell. v9 meta.json has the mapping;
