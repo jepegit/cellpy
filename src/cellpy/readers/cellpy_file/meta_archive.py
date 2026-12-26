@@ -88,6 +88,7 @@ def build_meta_document(
         "raw_units": dict(data.raw_units),
         "cellpy_units": dict(cellpy_units) if cellpy_units else {},
         "limits": dict(data.raw_limits),
+        "limits_recorded": bool(getattr(data, "raw_limits_recorded", False)),
         "active_test_id": int(data.active_test_id),
         "loaded_from": getattr(data, "loaded_from", None),
     }
@@ -173,6 +174,7 @@ def apply_meta_document(data: "Data", meta_doc: Mapping[str, Any]) -> None:
         if key in limits:
             limits[key] = value
     data.raw_limits = limits
+    data.raw_limits_recorded = bool(meta_doc.get("limits_recorded", False))
     if meta_doc.get("loaded_from") is not None:
         data.loaded_from = meta_doc["loaded_from"]
     data.meta_common.cellpy_file_version = version
