@@ -174,6 +174,14 @@ def test_append_raw_renumbers_the_new_rows(tmp_path):
     assert _directions(full)[0] == "DDD"
 
 
+def test_append_raw_keeps_step_ir(tmp_path):
+    parts = _split(tmp_path)
+    full = cellpy.get(parts, cycle_opening="charge", **KWARGS).add_step_ir()
+    c = cellpy.get(parts[:2], cycle_opening="charge", **KWARGS).add_step_ir()
+    c.append_raw(parts[2:])
+    _assert_frames_identical(c, full)
+
+
 def test_batch_load_forwards_cycle_opening(renumbered, tmp_path, monkeypatch):
     import polars as pl
 
