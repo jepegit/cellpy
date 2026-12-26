@@ -145,6 +145,20 @@ def test_build_skips_empty_files_with_every_chunk_engine(empty_pec, tmp_path, en
         _assert_same_cell(built, build_cellpy_file(PEC_FILES[:2], tmp_path / "expected.cellpy", **kwargs))
 
 
+@pytest.mark.parametrize("chunk_rows", [None, 500])
+def test_build_reports_repeated_empty_paths_in_input_order(empty_pec, tmp_path, chunk_rows, monkeypatch):
+    first, second, _ = empty_pec
+    files = [first, PEC_FILES[0], second, PEC_FILES[1], first]
+    # Make the chunked campaign read the last path before the middle one.
+    monkeypatch.setattr("cellpy.readers.streaming._read_memory", lambda path: 2 if path == first else 1)
+    skipped = []
+    kwargs = dict(mode="campaign", chunk_rows=chunk_rows, **PEC_KWARGS)
+    with config.override(reader={"chunk_engine": "stream", "build_read_workers": 2}):
+        with pytest.warns(UserWarning, match="Empty0.csv, Empty1.csv, Empty0.csv"):
+            build_cellpy_file(files, tmp_path / "built.cellpy", skip_empty=True, skipped=skipped, **kwargs)
+    assert skipped == [first, second, first]
+
+
 @pytest.mark.parametrize("position", [0, 1])
 def test_build_raises_on_an_empty_file_by_default(empty_pec, tmp_path, position):
     files = list(PEC_FILES[:1])

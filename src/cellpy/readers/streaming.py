@@ -865,11 +865,10 @@ def _skipping_empty(file_name, empty_files: list = None):
         empty_files.append(file_name)
 
 
-def _report_skipped(what: str, file_names: list, empty_files: list, skipped: list) -> None:
+def _report_skipped(what: str, empty_files: list, skipped: list) -> None:
     """Warn about the files left out and add them to the caller's ``skipped`` list, in file order."""
     if not empty_files:
         return
-    empty_files = sorted(empty_files, key=file_names.index)  # a campaign build reads the biggest first
     names = ", ".join(Path(str(f)).name for f in empty_files)
     warnings.warn(
         f"{what}: skipped {len(empty_files)} raw file(s) without data rows: {names}",
@@ -942,7 +941,7 @@ def _merge_all(cell, file_names, kwargs: dict, spool: _RawSpool, chunk_rows, emp
     - the cell's frames are joined once per `MERGE_BATCH` files read, not
       once per file.
 
-    Files without data rows are added to ``empty_files`` (see `_skipping_empty`).
+    Add files without data rows to ``empty_files`` in merge order, even for repeated paths.
     """
     from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
@@ -959,11 +958,12 @@ def _merge_all(cell, file_names, kwargs: dict, spool: _RawSpool, chunk_rows, emp
 
     def read(index):
         subspool = spool.subspool()
-        source = None
-        with _skipping_empty(file_names[index], empty_files):
+        try:
             source = _get(file_names[index], kwargs, subspool, False, chunk_rows)
-        if source is None:
-            return None
+        except EmptyRawFile:
+            if empty_files is None:
+                raise
+            return None  # record the skip in merge_ready, not in worker completion order
         _release_memory()
         _module_logger.info(f"build_cellpy_file: read {Path(str(file_names[index])).name}")
         return subspool, source
@@ -975,8 +975,14 @@ def _merge_all(cell, file_names, kwargs: dict, spool: _RawSpool, chunk_rows, emp
         while ready in done:
             ready += 1
         if ready - merged >= MERGE_BATCH or ready == len(file_names):
-            sources = [done.pop(i) for i in range(merged, ready)]
-            _merge_sources(cell, spool, [source for source in sources if source is not None])
+            sources = []
+            for i in range(merged, ready):
+                source = done.pop(i)
+                if source is None:
+                    empty_files.append(file_names[i])
+                else:
+                    sources.append(source)
+            _merge_sources(cell, spool, sources)
             merged = ready
 
     if workers == 1:
@@ -1142,7 +1148,7 @@ def build_cellpy_file(
                 _whole_file_fallback("build_cellpy_file", exc)
     if built is None:
         built = _build(files, path, mode, chunk_rows, get_kwargs, keep_cell, empty_files)
-    _report_skipped("build_cellpy_file", files, empty_files, skipped)
+    _report_skipped("build_cellpy_file", empty_files, skipped)
     return built
 
 
@@ -1279,7 +1285,7 @@ def append_to_cellpy_file(
                 cell = cellreader.get(path, load_raw=False)
     if appended is None:
         appended = _append(cell, path, new_files, mode, out, chunk_rows, kwargs, empty_files)
-    _report_skipped("append_to_cellpy_file", new_files, empty_files, skipped)
+    _report_skipped("append_to_cellpy_file", empty_files, skipped)
     return appended
 
 
