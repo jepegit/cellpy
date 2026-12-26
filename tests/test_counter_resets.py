@@ -257,6 +257,17 @@ def test_incremental_update_reapplies_cut_to_the_growing_cycle(growing_cut_cell)
     assert c.data.counter_resets == records
 
 
+def test_update_with_a_cut_keeps_step_ir(growing_cut_cell):
+    c, live = growing_cut_cell
+    c.add_step_ir()
+    _grow(live)
+    assert c.update() is True
+    reference = _full_neware(cut=True).add_step_ir()
+    for column in ("ir_start_discharge", "ir_end_discharge"):
+        assert reference.data.summary[column].notna().any()
+        np.testing.assert_allclose(c.data.summary[column].to_numpy(), reference.data.summary[column].to_numpy())
+
+
 def test_full_reload_update_reapplies_cut(growing_cut_cell, monkeypatch):
     c, live = growing_cut_cell
     monkeypatch.setattr(c, "_update_incremental", lambda *a, **k: (_ for _ in ()).throw(ValueError("no")))
