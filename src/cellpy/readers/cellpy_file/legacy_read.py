@@ -47,7 +47,7 @@ def extract_meta_from_old_cellpy_file_max_v7(
         h5_key = f"{prms._cellpyfile_raw_limit_pre_id}{key}"
         try:
             v = meta_dict.pop(h5_key)
-            data.raw_units[key] = v[0]
+            data.raw_limits[key] = v[0]
         except KeyError:
             logger.debug(f"missing key in meta_table: {h5_key}")
 
