@@ -36,7 +36,10 @@ Two rules catch most mistakes:
   `source_uri` set is a contract violation and the conformance kit rejects it.
 
 Failures are exceptions, never partial results: raise `LoaderError` (wrapping
-whatever the vendor parser threw) rather than returning an empty tuple.
+whatever the vendor parser threw) rather than returning an empty tuple. For a
+file that you can read but that has no data rows, raise `EmptyRawFile` (a
+`LoaderError`), so that `build_cellpy_file(..., skip_empty=True)` can skip it.
+`harmonized_result`, below, does this for you.
 
 ## The short way: declare the columns, let cellpy harmonize
 

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from cellpy.exceptions import LoaderError
+from cellpy.exceptions import EmptyRawFile, LoaderError
 from cellpy.readers.instruments.contract import LoaderResult
 
 
@@ -43,12 +43,13 @@ def harmonized_result(
             passes ``True`` so the legacy frame keeps them).
 
     Raises:
-        LoaderError: the frame is empty or ``harmonize`` fails.
+        EmptyRawFile: the frame has no rows.
+        LoaderError: ``harmonize`` fails.
     """
     from cellpy.readers.instruments.harmonize import harmonize
 
     if vendor.height == 0:
-        raise LoaderError(f"{name}: no data rows in {source}")
+        raise EmptyRawFile(f"{name}: no data rows in {source}")
     try:
         raw = harmonize(vendor, declarations, strict=False)
     except LoaderError:
