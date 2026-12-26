@@ -242,6 +242,15 @@ def test_chunked_append_to_cellpy_file_matches_whole_file_append(tmp_path, mode)
     _assert_same_cells(results[1], results[0])
 
 
+@pytest.mark.parametrize("chunk_rows", [None, 6])
+def test_append_to_cellpy_file_keeps_step_ir(tmp_path, chunk_rows):
+    path = build_cellpy_file(PEC_FILES[:1], tmp_path / "cell.cellpy", **PEC_KWARGS)
+    cellpy.get(path, testing=True).add_step_ir().save(path)
+    append_to_cellpy_file(path, PEC_FILES, chunk_rows=chunk_rows)
+    full = build_cellpy_file(PEC_FILES, tmp_path / "full.cellpy", **PEC_KWARGS)
+    _assert_same_cells(cellpy.get(path, testing=True), cellpy.get(full, testing=True).add_step_ir())
+
+
 def test_chunked_build_holds_about_one_chunk(tmp_path, many_cycles, monkeypatch, chunk_engine):
     """Rows are read ``chunk_rows`` at a time, and the cell holds one chunk
     and the last row of the step before it (the other kept rows are parked).
