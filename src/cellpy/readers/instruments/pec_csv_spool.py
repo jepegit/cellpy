@@ -31,7 +31,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from cellpy.exceptions import LoaderError
+from cellpy.exceptions import EmptyRawFile, LoaderError
 from cellpy.readers.instruments.pec_csv import ChunkedRead
 
 _module_logger = logging.getLogger(__name__)
@@ -497,7 +497,7 @@ class SpooledRead(ChunkedRead):
             raise
         if first is None:
             self.close()
-            raise LoaderError(f"{loader.name}: the data table has no rows")
+            raise EmptyRawFile(f"{loader.name}: the data table has no rows")
         self._last_cycle = first.get_column("cycle").max()
         return first
 

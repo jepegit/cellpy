@@ -33,11 +33,13 @@ import os
 import tempfile
 import warnings
 import zipfile
+from contextlib import contextmanager
 from pathlib import Path
 from typing import IO, Sequence, Union
 
 import numpy as np
 
+from cellpy.exceptions import EmptyRawFile, LoaderError
 from cellpy.readers import externals
 from cellpy.readers.cellpy_file import v9 as cellpy_file_v9
 from cellpy.readers.cellpy_file.format import V9_RAW_PARQUET
@@ -847,6 +849,37 @@ def _as_list(file_names) -> list:
     return list(file_names)
 
 
+@contextmanager
+def _skipping_empty(file_name, empty_files: list = None):
+    """Note ``file_name`` in ``empty_files`` if reading it raises `EmptyRawFile`.
+
+    ``empty_files=None`` means that empty files are not to be skipped: the
+    exception passes through.
+    """
+    try:
+        yield
+    except EmptyRawFile:
+        if empty_files is None:
+            raise
+        _module_logger.debug(f"{file_name} has no data rows; skipping it")
+        empty_files.append(file_name)
+
+
+def _report_skipped(what: str, file_names: list, empty_files: list, skipped: list) -> None:
+    """Warn about the files left out and add them to the caller's ``skipped`` list, in file order."""
+    if not empty_files:
+        return
+    empty_files = sorted(empty_files, key=file_names.index)  # a campaign build reads the biggest first
+    names = ", ".join(Path(str(f)).name for f in empty_files)
+    warnings.warn(
+        f"{what}: skipped {len(empty_files)} raw file(s) without data rows: {names}",
+        UserWarning,
+        stacklevel=3,
+    )
+    if skipped is not None:
+        skipped.extend(empty_files)
+
+
 def _check_mode(mode: str) -> None:
     if mode not in MODES:
         raise ValueError(f"unknown mode {mode!r}; use one of {MODES}")
@@ -894,7 +927,7 @@ def _fold(cell, file_name, mode: str, kwargs: dict, spool: _RawSpool, chunk_rows
 MERGE_BATCH = 16
 
 
-def _merge_all(cell, file_names, kwargs: dict, spool: _RawSpool, chunk_rows) -> None:
+def _merge_all(cell, file_names, kwargs: dict, spool: _RawSpool, chunk_rows, empty_files: list = None) -> None:
     """Read each file into its own spool and merge them into ``cell`` in order (campaign).
 
     Gives what one `_fold` per file gives, but faster (#1321):
@@ -908,6 +941,8 @@ def _merge_all(cell, file_names, kwargs: dict, spool: _RawSpool, chunk_rows) -> 
       5-10% more memory);
     - the cell's frames are joined once per `MERGE_BATCH` files read, not
       once per file.
+
+    Files without data rows are added to ``empty_files`` (see `_skipping_empty`).
     """
     from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
@@ -919,12 +954,16 @@ def _merge_all(cell, file_names, kwargs: dict, spool: _RawSpool, chunk_rows) -> 
     budget = max(sizes, default=0)
     workers = max(1, int(getattr(config.reader, "build_read_workers", 1) or 1))
     pending = sorted(range(len(file_names)), key=lambda i: -sizes[i])  # biggest first
-    done = {}
+    done = {}  # index -> (spool, cell), or None for a skipped file
     merged = 0
 
     def read(index):
         subspool = spool.subspool()
-        source = _get(file_names[index], kwargs, subspool, False, chunk_rows)
+        source = None
+        with _skipping_empty(file_names[index], empty_files):
+            source = _get(file_names[index], kwargs, subspool, False, chunk_rows)
+        if source is None:
+            return None
         _release_memory()
         _module_logger.info(f"build_cellpy_file: read {Path(str(file_names[index])).name}")
         return subspool, source
@@ -936,7 +975,8 @@ def _merge_all(cell, file_names, kwargs: dict, spool: _RawSpool, chunk_rows) -> 
         while ready in done:
             ready += 1
         if ready - merged >= MERGE_BATCH or ready == len(file_names):
-            _merge_sources(cell, spool, [done.pop(i) for i in range(merged, ready)])
+            sources = [done.pop(i) for i in range(merged, ready)]
+            _merge_sources(cell, spool, [source for source in sources if source is not None])
             merged = ready
 
     if workers == 1:
@@ -1001,6 +1041,8 @@ def build_cellpy_file(
     mode: str = "continuation",
     overwrite: bool = False,
     chunk_rows: int = None,
+    skip_empty: bool = False,
+    skipped: list = None,
     **get_kwargs,
 ) -> Path:
     """Build a v9 ``.cellpy`` from many raw files without holding the merged raw.
@@ -1039,6 +1081,12 @@ def build_cellpy_file(
             follows ``chunk_rows`` however long the cycles are. Smaller is
             leaner and slower; a few hundred thousand rows suits a 1 GiB
             export.
+        skip_empty: leave out raw files that have no data rows (a header
+            only, from a test that never ran), with one warning that names
+            them. By default such a file raises `EmptyRawFile`. Files that
+            are missing or cannot be read always raise.
+        skipped: a list that the files left out by ``skip_empty`` are added
+            to, as given in ``file_names``.
         **get_kwargs: forwarded to ``cellpy.get`` (``instrument``, ``mass``,
             ``nominal_capacity``, ``cell_name``, ...). ``cell_name`` is stored
             on the written file. In continuation mode, or with
@@ -1051,6 +1099,8 @@ def build_cellpy_file(
         to read steps / summary without the raw rows.
 
     Raises:
+        EmptyRawFile: a raw file has no data rows (with ``skip_empty``: none
+            of the files has).
         FileExistsError: ``path`` exists and ``overwrite`` is False.
         ValueError: unknown ``mode``, no files, unsupported kwargs, a
             remote ``path``, or ``chunk_rows`` with an instrument that lacks
@@ -1079,16 +1129,21 @@ def build_cellpy_file(
     if path.exists() and not overwrite:
         raise FileExistsError(f"{path} exists (pass overwrite=True to replace it)")
 
+    empty_files = [] if skip_empty else None
+    built = None
     if chunk_rows is None:
         auto = auto_chunk_rows(files, get_kwargs.get("instrument"), get_kwargs)
         if auto is not None:
-            from cellpy.exceptions import LoaderError
-
             try:
-                return _build(files, path, mode, auto, get_kwargs, keep_cell)
+                built = _build(files, path, mode, auto, get_kwargs, keep_cell, empty_files)
+            except EmptyRawFile:
+                raise  # no rows to find by reading the file whole either
             except LoaderError as exc:
                 _whole_file_fallback("build_cellpy_file", exc)
-    return _build(files, path, mode, chunk_rows, get_kwargs, keep_cell)
+    if built is None:
+        built = _build(files, path, mode, chunk_rows, get_kwargs, keep_cell, empty_files)
+    _report_skipped("build_cellpy_file", files, empty_files, skipped)
+    return built
 
 
 def _engine_fallback(run):
@@ -1108,22 +1163,32 @@ def _engine_fallback(run):
             config.reader.chunk_engine = engine
 
 
-def _build(files: list, path: Path, mode: str, chunk_rows, get_kwargs: dict, keep_cell) -> Path:
+def _build(files: list, path: Path, mode: str, chunk_rows, get_kwargs: dict, keep_cell, empty_files=None) -> Path:
     """`build_cellpy_file` once its arguments are checked."""
-    return _engine_fallback(lambda: _build_once(files, path, mode, chunk_rows, get_kwargs, keep_cell))
+    return _engine_fallback(lambda: _build_once(files, path, mode, chunk_rows, get_kwargs, keep_cell, empty_files))
 
 
-def _build_once(files: list, path: Path, mode: str, chunk_rows, get_kwargs: dict, keep_cell) -> Path:
+def _build_once(files: list, path: Path, mode: str, chunk_rows, get_kwargs: dict, keep_cell, empty_files=None) -> Path:
     keep_tail = mode == "continuation"
+    if empty_files is not None:
+        empty_files.clear()  # a second run (see `_engine_fallback`) finds them again
     with tempfile.TemporaryDirectory(dir=path.parent, prefix=f".{path.name}.raw-") as workdir:
         spool = _RawSpool(Path(workdir))
-        cell = _get(files[0], get_kwargs, spool, keep_tail, chunk_rows)
+        cell = None
+        remaining = list(files)
+        while cell is None:
+            if not remaining:
+                raise EmptyRawFile(f"none of the {len(files)} raw files has data rows")
+            file_name = remaining.pop(0)
+            with _skipping_empty(file_name, empty_files):
+                cell = _get(file_name, get_kwargs, spool, keep_tail, chunk_rows)
         fold_kwargs = {} if mode == "continuation" else get_kwargs
         if mode == "campaign" and chunk_rows is not None and _lazy_adopt():
-            _merge_all(cell, files[1:], get_kwargs, spool, chunk_rows)
+            _merge_all(cell, remaining, get_kwargs, spool, chunk_rows, empty_files)
         else:
-            for file_name in files[1:]:
-                _fold(cell, file_name, mode, fold_kwargs, spool, chunk_rows)
+            for file_name in remaining:
+                with _skipping_empty(file_name, empty_files):
+                    _fold(cell, file_name, mode, fold_kwargs, spool, chunk_rows)
                 _release_memory()
                 _module_logger.info(
                     f"build_cellpy_file: folded {Path(str(file_name)).name} ({spool.n_kept} rows kept)"
@@ -1131,7 +1196,8 @@ def _build_once(files: list, path: Path, mode: str, chunk_rows, get_kwargs: dict
         _save(cell, path, spool)
     if keep_cell is not None:
         keep_cell.append(cell)
-    _module_logger.info(f"build_cellpy_file: wrote {path} from {len(files)} raw file(s); peak {spool.peak_rows} rows")
+    n_read = len(files) - len(empty_files or [])
+    _module_logger.info(f"build_cellpy_file: wrote {path} from {n_read} raw file(s); peak {spool.peak_rows} rows")
     return path
 
 
@@ -1142,6 +1208,8 @@ def append_to_cellpy_file(
     mode: str = "continuation",
     out: PathLike = None,
     chunk_rows: int = None,
+    skip_empty: bool = False,
+    skipped: list = None,
     **kwargs,
 ) -> list:
     """Append new raw files to an existing v9 ``.cellpy`` in bounded memory.
@@ -1161,15 +1229,21 @@ def append_to_cellpy_file(
         out: where to write the result (default: replace ``path`` atomically).
         chunk_rows: read each new raw file this many rows at a time
             (``pec_csv`` only), as in `build_cellpy_file`.
+        skip_empty: leave out new raw files that have no data rows, with a
+            warning, as in `build_cellpy_file`. A file left out is not
+            recorded, so it is read again by the next call that lists it, and
+            appended once it has rows.
+        skipped: a list that the files left out by ``skip_empty`` are added to.
         **kwargs: continuation: forwarded to ``append_raw`` (loader keywords
             such as ``model``); campaign: forwarded to ``cellpy.get`` for each
             new file (``instrument``, ``mass``, ...).
 
     Returns:
         list: names of the appended files (empty, and nothing written, when
-        every file was already recorded).
+        every file was already recorded or left out by ``skip_empty``).
 
     Raises:
+        EmptyRawFile: a new raw file has no data rows and ``skip_empty`` is False.
         ValueError: a recorded file changed on disk, ``path`` is not a v9
             file, unknown ``mode``, or ``chunk_rows`` for a cell whose instrument
             lacks chunked-read support (all but ``pec_csv``).
@@ -1191,20 +1265,27 @@ def append_to_cellpy_file(
             kwargs.setdefault("cycle_opening", cell.cycle_opening)
     out = _local_target(out if out is not None else path)
 
+    empty_files = [] if skip_empty else None
+    appended = None
     if chunk_rows is None and cell.cycle_opening is None:
         auto = auto_chunk_rows(new_files, _cell_instrument(cell, kwargs, mode), kwargs)
         if auto is not None:
-            from cellpy.exceptions import LoaderError
-
             try:
-                return _append(cell, path, new_files, mode, out, auto, kwargs)
+                appended = _append(cell, path, new_files, mode, out, auto, kwargs, empty_files)
+            except EmptyRawFile:
+                raise  # no rows to find by reading the file whole either
             except LoaderError as exc:
                 _whole_file_fallback("append_to_cellpy_file", exc)
                 cell = cellreader.get(path, load_raw=False)
-    return _append(cell, path, new_files, mode, out, chunk_rows, kwargs)
+    if appended is None:
+        appended = _append(cell, path, new_files, mode, out, chunk_rows, kwargs, empty_files)
+    _report_skipped("append_to_cellpy_file", new_files, empty_files, skipped)
+    return appended
 
 
-def _append(cell, path: Path, new_files: list, mode: str, out: Path, chunk_rows, kwargs: dict) -> list:
+def _append(
+    cell, path: Path, new_files: list, mode: str, out: Path, chunk_rows, kwargs: dict, empty_files=None
+) -> list:
     """`append_to_cellpy_file` once its arguments are checked."""
     from cellpy.readers import cellreader
 
@@ -1214,21 +1295,30 @@ def _append(cell, path: Path, new_files: list, mode: str, out: Path, chunk_rows,
         if cells[0] is None:  # the first run changed the cell: open it again
             cells[0] = cellreader.get(path, load_raw=False)
         current, cells[0] = cells[0], None
-        return _append_once(current, path, new_files, mode, out, chunk_rows, kwargs)
+        return _append_once(current, path, new_files, mode, out, chunk_rows, kwargs, empty_files)
 
     return _engine_fallback(run)
 
 
-def _append_once(cell, path: Path, new_files: list, mode: str, out: Path, chunk_rows, kwargs: dict) -> list:
+def _append_once(
+    cell, path: Path, new_files: list, mode: str, out: Path, chunk_rows, kwargs: dict, empty_files=None
+) -> list:
     keep_tail = mode == "continuation"
+    appended = []
+    if empty_files is not None:
+        empty_files.clear()  # a second run (see `_engine_fallback`) finds them again
     with tempfile.TemporaryDirectory(dir=out.parent, prefix=f".{out.name}.raw-") as workdir:
         spool = _RawSpool(Path(workdir))
         if keep_tail and chunk_rows is not None:
             spool.steps = _StepStats(cell)
         spool.copy_existing(cell, path, keep_tail)
         for file_name in new_files:
-            _fold(cell, file_name, mode, kwargs, spool, chunk_rows)
+            with _skipping_empty(file_name, empty_files):
+                _fold(cell, file_name, mode, kwargs, spool, chunk_rows)
+                appended.append(Path(str(file_name)).name)
+        if not appended:
+            _module_logger.info(f"append_to_cellpy_file: no new file has data rows; {path.name} is unchanged")
+            return []
         _save(cell, out, spool)
-    appended = [Path(str(f)).name for f in new_files]
     _module_logger.info(f"append_to_cellpy_file: appended {appended} to {out}; peak {spool.peak_rows} rows")
     return appended
