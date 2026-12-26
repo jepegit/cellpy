@@ -9,6 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pandas as pd
 import pytest
 from pydantic import ValidationError
@@ -16,6 +17,7 @@ from pydantic import ValidationError
 from cellpy.config.loader import LoadOptions, load_config, write_toml
 from cellpy.config.models import CellpyConfig
 from cellpy.readers.cellreader import CellpyCell
+from cellpy.utils import rpt as rpt_module
 from cellpy.utils.rpt import (
     BUILTIN_RPT_NAME,
     RPT_RATE_TOLERANCE,
@@ -1412,3 +1414,88 @@ def test_get_cycle_summary_without_rpt_copies_and_filters():
     filtered = CellpyCell.get_cycle_summary(cell, cycles=[2])
     assert list(filtered["cycle_index"]) == [2]
     assert "rpt_role" not in filtered.columns
+
+
+class _ScanRowKeys(rpt_module._RowKeys):
+    """The search before the index: every lookup reads through all rows."""
+
+    @property
+    def test_ids(self):
+        return {test_id for test_id, _cycle in self.rows if test_id is not None}
+
+    @property
+    def owned_cycles(self):
+        return {cycle for _test_id, cycle in self.rows if cycle is not None}
+
+    def owners(self, cycle):
+        return {test_id for test_id, found in self.rows if found == cycle and test_id is not None}
+
+    def cycles_of(self, test_ids):
+        return {cycle for test_id, cycle in self.rows if test_id in test_ids and cycle is not None}
+
+    def positions_of(self, test_ids):
+        return [index for index, (test_id, _cycle) in enumerate(self.rows) if test_id in test_ids]
+
+
+def _random_ids(rng, size, highest):
+    """Whole numbers, or floats with some missing and some not whole."""
+
+    values = rng.integers(0, highest + 1, size)
+    if rng.random() < 0.5:
+        return values
+    values = values.astype(float)
+    values[rng.random(size) < 0.15] = np.nan
+    values[rng.random(size) < 0.05] += 0.5
+    return values
+
+
+def _random_frames(seed):
+    rng = np.random.default_rng(seed)
+    n_steps, n_summary = rng.integers(0, 40), rng.integers(0, 20)
+    n_tests, n_cycles = rng.integers(0, 5), rng.integers(1, 15)
+    steps = pd.DataFrame({"cycle_num": _random_ids(rng, n_steps, n_cycles)})
+    summary = pd.DataFrame({"cycle_index": _random_ids(rng, n_summary, n_cycles)})
+    if rng.random() < 0.85:
+        steps["test_id"] = _random_ids(rng, n_steps, n_tests)
+    if rng.random() < 0.85:
+        # An offset gives the two frames different ids for the same test.
+        summary["test_id"] = _random_ids(rng, n_summary, n_tests) + rng.integers(0, 3)
+    return steps, summary
+
+
+def _split(steps, summary):
+    return [
+        (test_id, list(step_rows.index), list(summary_rows.index))
+        for test_id, step_rows, summary_rows in rpt_module._iter_tests(steps, summary)
+    ]
+
+
+def test_indexed_search_splits_tests_like_the_row_scan(monkeypatch):
+    frames = [_random_frames(seed) for seed in range(300)]
+    indexed = [_split(steps, summary) for steps, summary in frames]
+    monkeypatch.setattr(rpt_module, "_RowKeys", _ScanRowKeys)
+    scanned = [_split(steps, summary) for steps, summary in frames]
+    assert any(len(tests) > 1 for tests in scanned)
+    assert indexed == scanned
+
+
+@pytest.mark.parametrize("n_tests", [2, 20])
+def test_search_reads_each_table_once_however_many_tests(monkeypatch, n_tests):
+    """Reading a table once per row made cells with many tests take hours."""
+
+    full_reads = []
+
+    class CountedRows(list):
+        def __iter__(self):
+            full_reads.append(len(self))
+            return super().__iter__()
+
+    class CountedRowKeys(rpt_module._RowKeys):
+        def __init__(self, rows=()):
+            super().__init__(CountedRows(rows))
+
+    monkeypatch.setattr(rpt_module, "_RowKeys", CountedRowKeys)
+    summary = pd.DataFrame({"test_id": np.repeat(np.arange(n_tests), 5), "cycle_index": np.arange(n_tests * 5)})
+    steps = summary.rename(columns={"cycle_index": "cycle_num"}).loc[lambda frame: frame.index.repeat(3)]
+    assert len(_split(steps, summary)) == n_tests
+    assert len(full_reads) == 2
