@@ -1479,6 +1479,30 @@ def test_indexed_search_splits_tests_like_the_row_scan(monkeypatch):
     assert indexed == scanned
 
 
+@pytest.mark.parametrize("cycles_restart", [False, True])
+def test_indexed_search_finds_the_same_blocks_on_a_cell_with_many_tests(monkeypatch, cycles_restart):
+    n_tests, n_cycles = 40, 12
+    total = n_tests * n_cycles
+    numbers = np.arange(total)
+    summary = pd.DataFrame(
+        {
+            "test_id": numbers // n_cycles,
+            "cycle_index": numbers % n_cycles + 1 if cycles_restart else numbers + 1,
+            "temperature_mean": 25.0,
+        }
+    )
+    # Every fifth cycle is a C/20 checkup, each cycle has six steps.
+    steps = summary.rename(columns={"cycle_index": "cycle_num"}).drop(columns="temperature_mean")
+    steps = steps.assign(c_rate=np.where(numbers % 5 == 0, 0.05, 0.5)).loc[numbers.repeat(6)]
+    steps["step_type"] = ["charge", "discharge"] * (total * 3)
+    cell = SimpleNamespace(cell_name="many tests", data=SimpleNamespace(steps=steps, summary=summary))
+
+    indexed = find_rpt_blocks(cell, _builtin())
+    monkeypatch.setattr(rpt_module, "_RowKeys", _ScanRowKeys)
+    assert {block.test_id for block in indexed} == set(range(n_tests))
+    assert indexed == find_rpt_blocks(cell, _builtin())
+
+
 @pytest.mark.parametrize("n_tests", [2, 20])
 def test_search_reads_each_table_once_however_many_tests(monkeypatch, n_tests):
     """Reading a table once per row made cells with many tests take hours."""
