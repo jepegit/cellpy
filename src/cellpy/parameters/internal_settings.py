@@ -680,6 +680,34 @@ def get_default_raw_limits() -> CellpyLimits:
     return CellpyLimits()
 
 
+def merge_raw_limits(loader_limits) -> CellpyLimits:
+    """Overlay instrument-declared raw limits onto the defaults.
+
+    Used to stamp ``data.raw_limits`` at load time, as `merge_raw_units` does
+    for the units. Unknown keys are logged and skipped.
+    """
+    raw_limits = get_default_raw_limits()
+    for key in loader_limits or {}:
+        if key in raw_limits:
+            raw_limits[key] = loader_limits[key]
+        else:
+            logger.debug(f"Got unconventional raw-limit label: {key}")
+    return raw_limits
+
+
+def raw_limits_are_recorded(data) -> bool:
+    """True if ``data.raw_limits`` are known to be those of the instrument.
+
+    cellpy up to 2.4.0 never copied the instrument's limits to the data, so
+    its files hold the generic defaults whatever the instrument was. Limits
+    equal to the defaults therefore only count if ``data.raw_limits_recorded``
+    is set (a custom instrument file can declare exactly those values).
+    """
+    if getattr(data, "raw_limits_recorded", False):
+        return True
+    return dict(data.raw_limits or {}) not in ({}, dict(get_default_raw_limits()))
+
+
 def get_headers_normal() -> HeadersNormal:
     """Returns an augmented global dictionary containing the header-strings for the normal data
     (used as column headers for the main data pandas DataFrames)"""

@@ -68,7 +68,7 @@ only appear if you supply them yourself, or in data written by an older cellpy.
 ## How cellpy decides
 
 Each step is classified from its own aggregates, against thresholds in
-`c.data.raw_limits`. In order — **later rules win**:
+`c.raw_limits`. In order — **later rules win**:
 
 | Condition | Label |
 | --- | --- |
@@ -85,16 +85,24 @@ Each step is classified from its own aggregates, against thresholds in
 instrument reads exactly zero:
 
 ```python
-print(c.data.raw_limits)
+print(dict(c.raw_limits))
 ```
 
 ```text
-CellpyLimits(current_hard=1e-13, current_soft=1e-05,
-             stable_current_hard=2.0, stable_current_soft=4.0,
-             stable_voltage_hard=2.0, stable_voltage_soft=4.0,
-             stable_charge_hard=0.9, stable_charge_soft=5.0,
-             ir_change=1e-05)
+{'current_hard': 1e-13, 'current_soft': 1e-05,
+ 'stable_current_hard': 2.0, 'stable_current_soft': 4.0,
+ 'stable_voltage_hard': 2.0, 'stable_voltage_soft': 4.0,
+ 'stable_charge_hard': 0.001, 'stable_charge_soft': 5.0,
+ 'ir_change': 1e-05}
 ```
+
+The limits come from the instrument (these are the Arbin ones; PEC has
+`current_hard` 0.1, for example). They are saved with the cell, so a reopened
+cell is classified with the same limits. Files saved by cellpy 2.4.0 or
+earlier lack them. For a `.cellpy` file, cellpy looks them up from the stored
+instrument name. An HDF5 (`.h5`) file does not store that name, so call
+`c.set_instrument("pec_csv")` (or whichever instrument it was) before you
+remake the step table.
 
 | Limit | Used for |
 | --- | --- |
