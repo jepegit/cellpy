@@ -201,7 +201,7 @@ cellpy.get(path, ...)  →  CellpyCell
                             └─ .schema        # stable names → actual columns
 ```
 
-Defaults profiles (2.4.0b2, #1248): a raw load with no `cycle_mode=` /
+Defaults profiles (2.4, #1248): a raw load with no `cycle_mode=` /
 `nom_cap_specifics=` takes them from a profile. PEC, Neware and Maccor use
 `cell` (`full_cell`, absolute nominal capacity in mAh); other loaders use
 `material` (`anode`, gravimetric mAh/g); `electrode` (`full_cell`, areal) is
@@ -350,7 +350,7 @@ Useful methods on `CellpyCell` (non-exhaustive):
   once into a temporary parquet spool (a local file is read in place), and
   the chunks are folded from there; memory follows `chunk_rows`, however
   long the cycles are. The default `config.reader.chunk_engine = "stream"`
-  (since 2.4.0b2, #1321) reads the csv in blocks without the spool and
+  (since 2.4, #1321) reads the csv in blocks without the spool and
   folds the chunks as polars frames (same file, about 2x faster on one big
   export; a file it cannot type the same way is rebuilt with `"polars"`,
   the spool engine; `"pandas"` uses the older pandas chunk parse; a

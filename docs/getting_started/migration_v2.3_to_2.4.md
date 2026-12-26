@@ -11,16 +11,7 @@ timestamps from Arbin SQL files, use `native_schema=False`, or ship your own
 instrument loader. What still warns, and when it goes, is listed in
 [`DEPRECATIONS.md`](../reference/deprecations.md).
 
-Pre-releases (`2.4.0b1`, …) are not picked up by a plain `pip install cellpy`.
-To test one, name the version:
-
-```shell
-pip install cellpy==2.4.0rc1        # or: uv pip install cellpy==2.4.0rc1
-```
-
-`pip install --pre cellpy` and `uv pip install --prerelease=allow cellpy` also
-work, but they pull pre-releases of the packages cellpy depends on (scipy,
-PyGithub, …) too.
+Install it with `pip install --upgrade cellpy` (or `uv pip install --upgrade cellpy`).
 
 ## Removed names
 
@@ -31,7 +22,7 @@ PyGithub, …) too.
 | `CellpyCell.get_summary()` | `c.data.summary` |
 | `CellpyCell.set_nom_cap(value)` | `c.nom_cap = value` |
 | `CellpyCell.set_tot_mass(value)` | `c.tot_mass = value` |
-| `CellpyCell.set_mass(value)` (removed in 2.4.0b2) | `c.mass = value` |
+| `CellpyCell.set_mass(value)` | `c.mass = value` |
 | `make_summary(selector=, selector_type=, exclude_types=, exclude_steps=)` | drop the arguments (they had no effect) |
 | `HeadersSummary.areal_charge_capacity` / `areal_discharge_capacity` | the `"charge_capacity_areal"` / `"discharge_capacity_areal"` summary columns |
 | `cellpy.utils.helpers.concatenate_summaries` | `cellpy.collect.collect_summaries` |
@@ -83,10 +74,10 @@ step and summary frames are the same, except for the points below.
   the optional `SupportsChunkedRead` protocol, not only by name for `pec_csv`.
   Today that is still only `pec_csv`.
 
-## Defaults profiles (2.4.0b2)
+## Defaults profiles
 
 cellpy's defaults used to assume a silicon anode half-cell: anode cycle mode,
-gravimetric nominal capacity in mAh/g, and a 0–1 V window. From 2.4.0b2 a
+gravimetric nominal capacity in mAh/g, and a 0–1 V window. From 2.4 a
 **defaults profile** says what is usually known about a cell (#1248):
 
 | profile | used by default for | `cycle_mode` | `nom_cap_specifics` |
@@ -101,8 +92,8 @@ absolute nominal capacity. Coulombic efficiency and the charge/discharge
 reading of each cycle follow the full-cell convention, and C-rates come from
 `nominal_capacity` in mAh. Pass `nominal_capacity="2.5 Ah"` (or a number in mAh).
 
-**Give the nominal capacity a unit.** The unit then sets `nom_cap_specifics`
-(from 2.4.0rc1), whatever the profile says: `"372 mAh/g"` is gravimetric,
+**Give the nominal capacity a unit.** The unit then sets `nom_cap_specifics`,
+whatever the profile says: `"372 mAh/g"` is gravimetric,
 `"2 mAh/cm**2"` areal and `"2.5 Ah"` absolute. A plain number takes its unit from
 the profile, so a half-cell script that passed mAh/g without saying so now gets
 wrong C-rates for these instruments, and no error:
@@ -130,7 +121,7 @@ a legacy `.conf`) removes them. Until they are gone, the same script can give
 different C-rates and coulombic efficiencies on that computer than on one with a
 new configuration file. `.cellpy` files keep what they were saved with.
 
-Also new in b2:
+Also new:
 
 - A raw load with no nominal capacity (and, for gravimetric/areal, no mass or
   area) warns `PlaceholderMetadataWarning`: the C-rates and specific
@@ -160,10 +151,10 @@ new loaders as a plain class against the `InstrumentLoader` protocol; the
 [loader guide](../guides/writing_a_loader_plugin.md) shows how, with a short
 tested example and the checks that prove a loader conforms.
 
-## What to test in the 2.4 pre-releases
+## Check your own files
 
-The loader port is the main change, so the most useful test is to load your own
-raw files with 2.4 and compare with 2.3:
+The loader port is the largest change, so compare a few of your own raw files
+between 2.3 and 2.4 before you move a project over:
 
 ```python
 import cellpy
@@ -172,7 +163,7 @@ c = cellpy.get("my_file.res", instrument="arbin_res", mass=1.0)
 print(c.data.raw.shape, c.data.summary.shape)
 ```
 
-Same frames on both versions (apart from the points listed above) is a pass.
-Anything else is worth an issue at
-<https://github.com/jepegit/cellpy/issues>, with the instrument and, if you can
-share it, the file.
+For PEC, Neware and Maccor files, give `cycle_mode` and `nom_cap_specifics`
+explicitly in both versions, since their defaults changed. Report other
+differences than those listed above at <https://github.com/jepegit/cellpy/issues>,
+with the instrument and, if you can share it, the file.

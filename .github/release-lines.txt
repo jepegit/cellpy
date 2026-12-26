@@ -7,3 +7,4 @@
 # See .issueflows/04-designs-and-guides/release-lines-and-backports.md.
 v1.x
 v2.3.x
+v2.4.x

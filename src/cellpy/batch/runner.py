@@ -8,15 +8,18 @@ second 300-line method (the legacy ``update`` / ``parallel_update`` clone):
 
 from __future__ import annotations
 
+import multiprocessing
 import time
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Callable
 
+from cellpy import config
 from cellpy import get as _cellpy_get
 from cellpy.batch.journal import Journal
 from cellpy.batch.policy import CellSpec, LoadPolicy, SourcePreference, resolve_specs
 from cellpy.batch.result import BatchResult, CellOutcome, CellResult
+from cellpy.config.session import adopt_config, get_config, get_provenance
 from cellpy.internals.progress import emit, reset_cell_label, set_cell_label
 
 ProgressHook = Callable[[int, int, CellResult], None]
@@ -156,8 +159,6 @@ def _cellpy_dest(spec: CellSpec) -> Path:
     """Where a process worker should write ``.cellpy`` before stripping."""
     if spec.cellpy_file:
         return Path(spec.cellpy_file).with_suffix(".cellpy")
-    from cellpy import config
-
     return Path(config.paths.cellpydatadir) / f"{spec.label}.cellpy"
 
 
@@ -189,10 +190,10 @@ def _run_serial(specs, policy, bad, on_progress) -> list[CellResult]:
     return results
 
 
-def _run_pool(pool_cls, worker, specs, policy, bad, on_progress) -> list[CellResult]:
+def _run_pool(make_pool, worker, specs, policy, bad, on_progress) -> list[CellResult]:
     results: list[CellResult | None] = [None] * len(specs)
     total = len(specs)
-    with pool_cls() as pool:
+    with make_pool() as pool:
         futures = {
             pool.submit(worker, spec, policy, bad): i
             for i, spec in enumerate(specs)
@@ -217,8 +218,22 @@ def _run_threads(specs, policy, bad, on_progress) -> list[CellResult]:
     return _run_pool(ThreadPoolExecutor, _dispatch, specs, policy, bad, on_progress)
 
 
+def _process_pool() -> ProcessPoolExecutor:
+    """Worker processes that start clean and use this process' configuration.
+
+    A forked worker inherits the locks of the polars threads but not the
+    threads, and hangs if the parent has used polars. Linux forks by default
+    before Python 3.14, so ask for ``"spawn"``, as Windows and macOS use.
+    """
+    return ProcessPoolExecutor(
+        mp_context=multiprocessing.get_context("spawn"),
+        initializer=adopt_config,
+        initargs=(get_config(), get_provenance()),
+    )
+
+
 def _run_processes(specs, policy, bad, on_progress) -> list[CellResult]:
-    return _run_pool(ProcessPoolExecutor, _dispatch_lite, specs, policy, bad, on_progress)
+    return _run_pool(_process_pool, _dispatch_lite, specs, policy, bad, on_progress)
 
 
 #: Available executors. Serial/threads keep live cells; processes returns
