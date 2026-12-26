@@ -6,6 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
+import cellpy.config
+
 from cellpy.internals.connections import OtherPath
 
 
@@ -160,6 +162,8 @@ def fake_remote(monkeypatch, mock_env_cellpy_key_filename):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, fs=shared_fs, **kwargs)
 
+    # Load the configuration first, or its paths keep the fake class after the test.
+    cellpy.config.get_config()
     monkeypatch.setattr("cellpy.internals.otherpath.UPath", _BoundFakeUPath)
     return shared_fs
 
