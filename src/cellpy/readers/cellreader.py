@@ -176,6 +176,15 @@ def _shift_continuation_raw(
     raw[test_time_col] = raw[test_time_col] + diff_time
 
 
+def _drop_step_ir(steps):
+    """``steps`` without the opt-in `CellpyCell.add_step_ir` columns (None stays None)."""
+    from cellpy.utils.step_ir import STEP_IR_COLUMNS
+
+    if steps is None:
+        return None
+    return steps.drop(columns=list(STEP_IR_COLUMNS), errors="ignore")
+
+
 def _align_dtypes(chunk, existing):
     """Cast the shared columns of a polars ``chunk`` to ``existing``'s dtypes.
 
@@ -2380,10 +2389,8 @@ class CellpyCell:
             # Loaders built on AtomicLoad may have made a temporary copy.
             if hasattr(loader, "remove_temporary_copy"):
                 loader.remove_temporary_copy()
-        self._load_marker = chunk.marker
-        self.source_complete = bool(getattr(chunk, "complete", False))
         if chunk.new_raw is None or chunk.new_raw.height == 0:
-            self._refresh_fid(fid)
+            self._accept_chunk(chunk, fid)
             return False
 
         test_id_column = self.schema.raw.test_id
@@ -2393,9 +2400,19 @@ class CellpyCell:
         find_ir = self._summary_has_ir()
         self._update_from_raw_rows(new_raw, find_ir=find_ir)
         self._restore_counter_resets(reread, reapply_counter_resets, find_ir=find_ir)
-        self._refresh_fid(fid)
+        self._accept_chunk(chunk, fid)
         _module_logger.info(f"update: appended {chunk.new_raw.height} raw rows (incremental)")
         return True
+
+    def _accept_chunk(self, chunk, fid):
+        """Record that the cell now holds every row up to ``chunk.marker``.
+
+        Call this only when the rows are in the cell: the next ``update()``
+        reads from the marker, so a marker set too early skips raw rows.
+        """
+        self._load_marker = chunk.marker
+        self.source_complete = bool(getattr(chunk, "complete", False))
+        self._refresh_fid(fid)
 
     def _update_from_raw_rows(self, new_raw, find_ir=True, **core_kwargs):
         """Append ``new_raw`` (native schema) through core ``update_core_data``.
@@ -2403,18 +2420,24 @@ class CellpyCell:
         Mirrors the cellpy-side orchestration in ``make_step_table`` /
         ``make_summary`` (by-value nominal capacity, current factor, raw
         limits) and re-applies the summary extras and the scaled (mass/area)
-        columns, so the result compares with a full ``cellpy.get``. Raises
-        ``ValueError`` when core rejects the chunk (full reload territory).
+        columns, so the result compares with a full ``cellpy.get``. The
+        `add_step_ir` columns are remade if the cell has them. Raises
+        ``ValueError`` when core rejects the chunk (full reload territory);
+        the cell is then unchanged.
         """
         from cellpy.readers.native_core import _add_summary_extras
 
         data = self.data
+        has_step_ir = self._has_step_ir()
+        # Core joins its own new step rows to these, so they need core's columns.
+        core_data = copy.copy(data)
+        core_data.steps = _drop_step_ir(data.steps)
         factor = core_units.calculate_current_conversion_factor(
             data.raw_units["current"], to_units=self.cellpy_units
         )
         nom_cap_abs = self._resolve_nom_cap_abs(data)
         out = self.core.update_core_data(
-            data,
+            core_data,
             new_raw,
             nom_cap_abs=nom_cap_abs,
             current_conversion_factor=factor,
@@ -2428,7 +2451,15 @@ class CellpyCell:
         data.steps = _frame_to_pandas(out.steps)
         data.summary = _add_summary_extras(_frame_to_pandas(out.summary), self.core.schema)
         self._refresh_scaled_summary_columns()
+        if has_step_ir:
+            self.add_step_ir()
         return self
+
+    def _has_step_ir(self) -> bool:
+        """True if the step table has the opt-in `add_step_ir` columns."""
+        from cellpy.utils.step_ir import STEP_IR_START
+
+        return STEP_IR_START in getattr(self.data.steps, "columns", ())
 
     def _summary_has_ir(self) -> bool:
         summary = getattr(self.data, "summary", None)
@@ -2497,12 +2528,13 @@ class CellpyCell:
                 stacklevel=4,
             )
             return
+        has_step_ir = self._has_step_ir()
         cuts = [CounterCut.from_record(record) for record in reread]
         data.raw, report = reset_counters_frame(data.raw, cuts)
         data.counter_resets += [cut.to_record() for cut in cuts]
         _module_logger.info(f"update: re-applied {len(cuts)} counter reset(s) to re-read cycles")
         self.make_step_table()
-        self.make_summary(find_ir=find_ir)
+        self.make_summary(find_ir=find_ir, calculate_ir=has_step_ir)
 
     def _update_full_reload(self, fids, reapply_counter_resets=True, **loader_kwargs) -> bool:
         sources = [f.name if getattr(f, "is_db", False) else f.full_name for f in fids]
@@ -2513,6 +2545,7 @@ class CellpyCell:
         dropped_counter_resets = list(getattr(old, "counter_resets", None) or [])
         keep_name = self._cell_name
         find_ir = self._summary_has_ir()
+        has_step_ir = self._has_step_ir()
         is_a_file = self.tester not in DB_READER_INSTRUMENTS
 
         self.from_raw(file_names=sources, is_a_file=is_a_file)
@@ -2523,7 +2556,7 @@ class CellpyCell:
         if keep_name is not None:
             self._cell_name = keep_name
         self.make_step_table()
-        self.make_summary(find_ir=find_ir)
+        self.make_summary(find_ir=find_ir, calculate_ir=has_step_ir)
         self._restore_counter_resets(dropped_counter_resets, reapply_counter_resets, find_ir=find_ir)
         self._load_marker = None
         _module_logger.info("update: full reload")
@@ -2601,8 +2634,9 @@ class CellpyCell:
             appended.append(file_name.name)
         if self.cycle_opening is not None:
             # The appended rows carry the tester's counter: renumber the whole raw.
+            has_step_ir = self._has_step_ir()
             self.make_step_table()
-            self.make_summary(find_ir=find_ir)
+            self.make_summary(find_ir=find_ir, calculate_ir=has_step_ir)
         return appended
 
     def _append_raw_file(self, file_name, find_ir=True, fold=None, **parse_kwargs) -> dict:
@@ -2792,11 +2826,12 @@ class CellpyCell:
         # ``earlier_steps`` None: the cell has no steps yet; make them as make_step_table does
         if earlier_steps is None or schema.step.c_rate in earlier_steps.columns:
             steps = steps.with_columns(summarizers._step_c_rate_expr(schema.step, self._resolve_nom_cap_abs(data)))
+        has_step_ir = self._has_step_ir()
         if earlier_steps is not None and len(earlier_steps):
-            steps = pl.concat([pl.from_pandas(earlier_steps), steps], how="vertical_relaxed")
+            steps = pl.concat([pl.from_pandas(_drop_step_ir(earlier_steps)), steps], how="vertical_relaxed")
         summary_columns = None if data.summary is None else list(data.summary.columns)
         data.steps = steps.to_pandas()
-        self.make_summary(find_ir=find_ir)
+        self.make_summary(find_ir=find_ir, calculate_ir=has_step_ir)
         if summary_columns is not None and set(data.summary.columns) == set(summary_columns):
             data.summary = data.summary[summary_columns]
 
