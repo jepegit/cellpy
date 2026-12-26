@@ -70,6 +70,13 @@ def reload(
     return get_config()
 
 
+def adopt_config(config: CellpyConfig, provenance: ProvenanceRegistry) -> None:
+    """Use a configuration made in another process (for worker processes)."""
+
+    global _session
+    _session = LoadResult(config=config, provenance=provenance)
+
+
 def reset_session() -> None:
     """Clear cached config (tests)."""
 
