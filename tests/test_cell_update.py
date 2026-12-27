@@ -204,3 +204,38 @@ def test_update_that_fails_does_not_skip_rows_the_next_time(live_file, full_cell
     assert c.data.raw.equals(before)
     assert c.update() is True
     assert_cell_frames_equal(c, full_cell)
+
+
+# ---------------------------------------------------------------------------
+# loaded with auto_summary=False: no step table and no summary (#1443)
+# ---------------------------------------------------------------------------
+
+
+def test_update_without_step_table_and_summary_equals_full_load(live_file):
+    c = cellpy.get(live_file, testing=True, mass=1.3, auto_summary=False, **NEWARE_KWARGS)
+    assert not c.data.has_steps
+    assert not c.data.has_summary
+    _grow(live_file, MID_CYCLE_4)
+    assert c.update() is True
+    _grow(live_file)
+    assert c.update() is True
+    assert c._load_marker is not None  # went through the incremental path
+    expected = cellpy.get(NEWARE_UIO, testing=True, mass=1.3, **NEWARE_KWARGS)
+    assert_cell_frames_equal(c, expected)
+
+
+def test_update_with_step_table_but_no_summary_equals_full_load(live_file, full_cell):
+    c = cellpy.get(live_file, testing=True, auto_summary=False, **NEWARE_KWARGS)
+    c.make_step_table()
+    _grow(live_file)
+    assert c.update() is True
+    assert_cell_frames_equal(c, full_cell)
+
+
+def test_full_reload_update_without_summary_equals_full_load(tmp_path, full_cell):
+    live = truncate_text_file(NEWARE_UIO, tmp_path / "live.csv", SINGLE_CYCLE)
+    c = cellpy.get(live, testing=True, auto_summary=False, **NEWARE_KWARGS)
+    _grow(live)
+    assert c.update() is True
+    assert c._load_marker is None  # went through the full reload
+    assert_cell_frames_equal(c, full_cell)
