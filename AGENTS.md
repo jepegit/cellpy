@@ -90,6 +90,8 @@ Quick facts:
   `save_bundle(c, kind="cycles", path="cell.cfz")` (`summary`, `ica`, `dva`
   too). Needs the `plotting-mpl` or `batch` extra (`cellpy-figure` 0.1.0).
   A coauthor redraws the file with cellpy-figure, not cellpy.
+- For local CSV and TXT layout hints, use `from cellpy.readers.csv_inspection import inspect_csv`.
+  Inspect `inspect_csv(path).status` before suggesting a model. Keep reader and cell selection explicit.
 - Entry: `import cellpy` then `c = cellpy.get(path, mass=..., instrument=...)`.
   `cell_name="SAL_010"` stores that name (empty cell, raw file, or `.cellpy`);
   it wins over the filename and is what a later `get` of the saved file
