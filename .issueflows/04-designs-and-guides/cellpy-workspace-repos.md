@@ -79,6 +79,6 @@ Local path from the `cellpy` repo root: `../cellpy-design-and-development/…`.
 
 ## Stage tracking
 
-Stage 0–4 are complete (v2.0.0 / v2.1.0 shipped). Current planning stage is **Stage 5
-(2.2)** — see `cellpy-design-and-development/CURRENT.md` and GitHub
-[jepegit/cellpy#783](https://github.com/jepegit/cellpy/issues/783).
+Stages 0–6 are complete (2.0 to 2.4 shipped). The current stage is **Stage 7
+(2.5)**: see `cellpy-design-and-development/CURRENT.md` and GitHub
+[jepegit/cellpy#1420](https://github.com/jepegit/cellpy/issues/1420).
