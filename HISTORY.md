@@ -1,5 +1,23 @@
 # History
 
+## [2.4.2] - 2026-12-27
+
+<!-- changelog-ids: ce61a070b240 d6fdd67217f1 -->
+
+Bug fixes only. Depends on `cellpycore==0.2.9`. Both bugs are also in 2.4.1.
+
+### Fixes
+
+- `update()` keeps raw limits set by hand (`c.raw_limits`) when it reloads the
+  whole raw file, also on a saved and reopened cell. (#1446)
+- `update()` no longer crashes on a cell loaded with `auto_summary=False`. It
+  also makes the step table and the summary. (#1443)
+
+### Behaviour changes
+
+- `update()` does not put the instrument's raw limits back after you set your
+  own. Use `c.raw_limits = c.loader_class.get_raw_limits()` for that. (#1446)
+
 ## [2.4.1] - 2026-12-26
 
 <!-- changelog-ids: 0be19ecf5069 4b7e19c0a6d3 e25d8f7031bc 4b9e07d1c6a2 60d3cb9dbe27 -->
