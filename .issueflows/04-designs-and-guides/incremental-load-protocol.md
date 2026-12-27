@@ -92,6 +92,10 @@ The public consumer of the protocol, in `cellpy/readers/cellreader.py`
   by-value inputs cellpy owns (`nom_cap_abs`, current factor, raw limits),
   `_add_summary_extras`, and `_refresh_scaled_summary_columns`.
   `find_ir` follows whether the current summary has `ir_charge`.
+- **No step table** (`auto_summary=False`, #1443): the incremental path calls
+  `make_step_table()` on the loaded raw first, since core joins the new step
+  rows to existing ones. The cell then gets steps and summary, as in the full
+  reload. `append_raw` still only appends raw rows to a cell without a summary.
 - **Fallback = full reload** on `ValueError` / `LoaderError` from the
   incremental path (typically core refusing a chunk whose start is at or
   before the first kept row, i.e. a single-cycle head), for multi-file
