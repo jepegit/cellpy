@@ -2276,6 +2276,9 @@ class CellpyCell:
            keeps growing stays cut. Re-reading restores the tester's values,
            so without this the cut would be lost.
 
+        A refreshed cell always gets a step table and a summary, also when it
+        was loaded with ``auto_summary=False`` and had none.
+
         Args:
             force: refresh even when the file stats did not change.
             reapply_counter_resets: re-apply stored counter resets to the
@@ -2450,6 +2453,10 @@ class CellpyCell:
         new_raw = _align_dtypes(new_raw, self.data.raw)
         reread = self._reread_counter_resets(new_raw)
         find_ir = self._summary_has_ir()
+        if not self.data.has_steps:
+            # Loaded with auto_summary=False: core joins the new step rows to
+            # existing ones, so make those first (#1443).
+            self.make_step_table()
         self._update_from_raw_rows(new_raw, find_ir=find_ir)
         self._restore_counter_resets(reread, reapply_counter_resets, find_ir=find_ir)
         self._accept_chunk(chunk, fid)
