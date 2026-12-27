@@ -66,7 +66,6 @@ from cellpy.parameters.internal_settings import (
 from cellpycore import units as core_units
 from cellpycore.config import STEP_TYPES, StepDirection
 
-from cellpy.readers.cellpy_file import dtype as cellpy_file_dtype
 from cellpy.readers.cellpy_file import fids as cellpy_file_fids
 from cellpy.readers.cellpy_file import read as cellpy_file_read
 from cellpy.readers.cellpy_file import write as cellpy_file_write
@@ -566,7 +565,6 @@ class CellpyCell:
 
         self._cell_name = None
         self._schema = None  # lazily wrapped core schema (#558)
-        self._initial_cells = None
         self.group = None
         self.last_uploaded_from = None
         self.last_uploaded_at = None
@@ -575,7 +573,6 @@ class CellpyCell:
 
         self.profile = profile
 
-        self.minimum_selection = {}
         self.filestatuschecker = filestatuschecker or config.reader.filestatuschecker
         self.forced_errors = 0
 
@@ -965,14 +962,6 @@ class CellpyCell:
 
     # TODO: consider moving splitting etc outside of CellpyCell
     # ----------------- Instrument handling -------------------------
-    def __register_external_readers(self):
-        _module_logger.debug(
-            "Not implemented yet. Should allow registering readers "
-            "for example installed as plug-ins."
-        )
-        self.__external_readers = dict()
-        return
-
     def register_instrument_readers(self):
         """Register instrument readers.
 
@@ -1393,14 +1382,6 @@ class CellpyCell:
                 else:
                     ids[name] = int(fid.last_modified)
         return ids
-
-    def _check_HDFStore_available(self):
-        try:
-            _ = externals.pandas.HDFStore
-        except Exception as e:
-            _module_logger.warning("Could not use HDFStore (%s)", e)
-            return False
-        return True
 
     def _check_cellpy_file(self, filename: "OtherPath"):  # noqa: F821  # pyright: ignore[reportUndefinedVariable]
         """Get the file-ids for the cellpy_file."""
@@ -1881,76 +1862,6 @@ class CellpyCell:
             )
         return tests
 
-    def _try_harmonized_raw_frame(self, *, refuse_copying=False, source=None, **parse_kwargs):
-        """Phase C: try ``harmonize(parse())`` for single-file raw.
-
-        Returns a native pandas raw frame on success, or ``None`` to signal
-        the caller should keep the ``loader()+to_native`` path. Skips when the
-        flip is off, the load is multi-file, or parse/declarations/harmonize
-        fail. Emergency off-switch: ``config.reader.use_harmonized_raw = False``.
-
-        Intended to run **before** ``loader()`` so instruments that cache their
-        parse result can reuse it when building the Data shell (one vendor read).
-        The caller stamps ``test_id`` after the loader assigns ``active_test_id``.
-
-        ``parse_kwargs`` are forwarded to ``loader.parse`` (e.g. ``bad_steps``,
-        ``data_points``) so the harmonized frame matches the filtered load.
-        ``refuse_copying`` is set on the loader instance (not passed as a parse
-        kwarg, which not every loader accepts) so ``parse`` does not copy a
-        local file the caller asked to read in place (#902).
-
-        ``source`` reads that one file instead of ``self.file_names``.
-        """
-        if not getattr(config.reader, "use_harmonized_raw", True):
-            return None
-        if source is None:
-            if not self.file_names or len(self.file_names) != 1:
-                return None
-            source = self.file_names[0]
-        loader = self.loader_class
-        if loader is None or not hasattr(loader, "parse"):
-            return None
-
-        try:
-            from cellpy.readers.instruments.harmonize import ResetGranularityWarning, harmonize
-
-            from cellpy.readers.thread_warnings import capture
-
-            with capture(record=True) as caught:
-                if refuse_copying:
-                    loader.refuse_copying = True
-                vendor = loader.parse(source, **parse_kwargs)
-                declarations = loader.declarations()
-                native = harmonize(vendor, declarations, strict=False)
-                del vendor
-        except Exception as exc:  # noqa: BLE001 — any failure -> legacy fallback
-            _module_logger.info(
-                f"harmonized raw unavailable for {source} ({exc}); "
-                f"keeping the legacy loader()+to_native frame"
-            )
-            return None
-
-        # Other warnings from the vendor parse stay silent, but a rebase or a
-        # suspicious reset declaration must reach the user (#989, #1290).
-        for item in caught:
-            if issubclass(item.category, ResetGranularityWarning):
-                warnings.warn(item.message, stacklevel=2)
-        return native.to_pandas()
-
-    def _maybe_use_harmonized_raw(self, **parse_kwargs):
-        """Backward-compatible alias for `_try_harmonized_raw_frame`.
-
-        Kept so older call sites / tests that monkeypatch this name still work.
-        Prefer ``_try_harmonized_raw_frame`` for new code.
-        """
-        frame = self._try_harmonized_raw_frame(**parse_kwargs)
-        if frame is not None:
-            from cellpy.readers.cellpy_file.translate import _TEST_ID
-
-            frame = frame.copy()
-            frame[_TEST_ID] = self.data.active_test_id
-            self.data.raw = frame
-
     def _validate_cell(self, level=0):
         _module_logger.debug("validating test")
         # simple validation for finding empty datasets - should be expanded to
@@ -1963,24 +1874,6 @@ class CellpyCell:
             except NoDataFound:
                 return False
         return v
-
-    def _partial_load(self, **kwargs):
-        """Load only a selected part of the cellpy file."""
-        raise NotImplementedError
-
-    def _link(self, **kwargs):
-        """Create a link to a cellpy file.
-
-        If the file is very big, it is sometimes better to work with the data
-        out of memory (i.e. on disk). A CellpyCell object with a linked file
-        will in most cases work as a normal object. However, some methods
-        might be disabled. And it will be slower.
-
-        Note:
-            2020.02.08 - maybe this functionality is not needed and can be replaced
-                by using dask or similar?
-        """
-        raise NotImplementedError
 
     # TODO: this could be moved outside to either utility functions or to a new class:
     # -------------------- cellpy file handling -------------------------
@@ -2233,11 +2126,6 @@ class CellpyCell:
     @staticmethod
     def _convert2fid_table(cell):
         return cellpy_file_fids.convert2fid_table(cell)
-
-    # TODO @jepe: move this to its own module (e.g. as a cellpy-loader in instruments?):
-    @staticmethod
-    def _convert2fid_list(tbl):
-        return cellpy_file_fids.convert2fid_list(tbl)
 
     # -------------------- cellpy file handling end ----------------------
 
@@ -3522,17 +3410,6 @@ class CellpyCell:
 
         _module_logger.debug("_sort_data: no datapoint header to sort by")
 
-    def _ustep(self, n):
-        un = []
-        c = 0
-        dn = n.diff()
-        for i in dn:
-            if i != 0:
-                c += 1
-            un.append(c)
-        _module_logger.debug("created u-steps")
-        return un
-
     def make_step_table(
         self,
         step_specifications=None,
@@ -3964,9 +3841,6 @@ class CellpyCell:
         )
 
     # --------------helper-functions--------------------------------------------
-    def _fix_dtype_step_table(self, dataset):
-        return cellpy_file_dtype.fix_dtype_step_table(dataset)
-
     # near-dead, test-pinned only; moved to cellpy.exporters.tabular (#518),
     # removal decision deferred to the DI pass (#520)
     def _cap_mod_summary(self, summary, capacity_modifier="reset"):
@@ -5035,61 +4909,6 @@ class CellpyCell:
             return True
         else:
             return False
-
-    @staticmethod
-    def _bounds(x):
-        return externals.numpy.amin(x), externals.numpy.amax(x)
-
-    @staticmethod
-    def _roundup(x):
-        n = 1000.0
-        x = externals.numpy.ceil(x * n)
-        x /= n
-        return x
-
-    def _rounddown(self, x):
-        x = self._roundup(-x)
-        x = -x
-        return x
-
-    @staticmethod
-    def _reverse(x):
-        x = x[::-1]
-        # x = x.sort_index(ascending=True)
-        return x
-
-    def _select_y(self, x, y, points):
-        # uses interpolation to select y = f(x)
-        from scipy import interpolate
-
-        min_x, max_x = self._bounds(x)
-        if x[0] > x[-1]:
-            # need to reverse
-            x = self._reverse(x)
-            y = self._reverse(y)
-        f = interpolate.interp1d(y, x)
-        y_new = f(points)
-        return y_new
-
-    def _select_last(self, raw):
-        # this legacy method gives a set of indexes pointing to the last
-        # datapoints for each cycle in the dataset (only used in the old
-        # summary method and for the new summary method if use_cellpy_stat_file is True)
-
-        c_txt = self.schema.raw.cycle_num
-        d_txt = self.schema.raw.datapoint_num
-        steps = []
-        unique_steps = raw[c_txt].unique()
-        max_step = max(raw[c_txt])
-        for j in range(int(max_step)):
-            if j + 1 not in unique_steps:
-                _module_logger.debug(f"Warning: Cycle {j + 1} is missing!")
-            else:
-                last_item = max(raw.loc[raw[c_txt] == j + 1, d_txt])
-                steps.append(last_item)
-
-        last_items = raw[d_txt].isin(steps)
-        return last_items
 
     # ----------making-summary------------------------------------------------------
     def refresh_after(self, fields=None, **kwargs):
