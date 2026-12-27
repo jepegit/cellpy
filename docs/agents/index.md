@@ -296,8 +296,13 @@ Useful methods on `CellpyCell` (non-exhaustive):
   `arbin_res` / `arbin_sql` / `neware_txt` / `maccor_txt` only the new rows
   are read and appended (the last cycle is re-read whole); other loaders,
   or a head too short to append to, fall back to a full reload that keeps
-  mass / area / nominal capacity / cycle mode. A refreshed cell always has a
+  mass / area / nominal capacity / cycle mode, the test's metadata and uuid,
+  and `external_links`. A refreshed cell always has a
   step table and a summary, also if it was loaded with `auto_summary=False`.
+  `update()` and `append_raw()` remake the columns of `add_soc()`,
+  `add_energy_columns()` and `add_step_ir()` with the options you gave. The
+  options are not in the `.cellpy` file: a reopened cell gets the defaults,
+  with a warning. `exclude_step_types` is not kept.
   Works on a cell loaded from a
   `.cellpy` file too (the raw path is stored in it); pass loader kwargs
   such as `model="UIO"` when the instrument needs them.
