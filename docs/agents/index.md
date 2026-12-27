@@ -153,6 +153,26 @@ c = cellpy.read_frames(
 c.data.summary  # only those cycles / columns (+ test_id when injected)
 ```
 
+To check a local cycling export before choosing a reader, request a layout hint.
+
+```python
+from cellpy.readers.csv_inspection import inspect_csv
+
+hint = inspect_csv(path)
+print(hint.status, hint.instrument, hint.models, hint.reason)
+```
+
+The inspector compares the first 100 physical lines within 64 KiB with PEC,
+Neware, Maccor and BatMo layouts. It reads one extra byte to detect truncation.
+A `match` means a single header configuration and a first record of the
+expected width. Names in `models` on a match are aliases. For `choose_cell`,
+list the cells with `cellpy.readers.instruments.pec_csv.list_pec_csv_cells(path)`
+and pass the intended `cell=` explicitly. On `unknown`, `incomplete`,
+`ambiguous` or `header_only`, check the export with the lab before loading.
+The one-based `header_line` counts blank lines and can differ from a reader's
+`skiprows` after preprocessing. Inspection leaves `cellpy.get` unchanged.
+Confirm the reader, units and data values separately.
+
 Build an ingestion form for a picked instrument (shared `cellpy.get` meta knobs today):
 
 ```python
