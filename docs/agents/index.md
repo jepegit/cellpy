@@ -296,7 +296,9 @@ Useful methods on `CellpyCell` (non-exhaustive):
   `arbin_res` / `arbin_sql` / `neware_txt` / `maccor_txt` only the new rows
   are read and appended (the last cycle is re-read whole); other loaders,
   or a head too short to append to, fall back to a full reload that keeps
-  mass / area / nominal capacity / cycle mode. Works on a cell loaded from a
+  mass / area / nominal capacity / cycle mode. A refreshed cell always has a
+  step table and a summary, also if it was loaded with `auto_summary=False`.
+  Works on a cell loaded from a
   `.cellpy` file too (the raw path is stored in it); pass loader kwargs
   such as `model="UIO"` when the instrument needs them.
   To follow a running test on an interval use
