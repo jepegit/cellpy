@@ -5989,25 +5989,10 @@ class CellpyCell:
             ValueError: If ``reference`` is not ``"nominal"``, the summary is
                 missing, or ``nom_cap_abs`` cannot be resolved to a positive Ah.
         """
-        from cellpy.utils import soc as soc_mod
+        # As given, so that update() can make the columns again (#1433). Must be the first line.
+        options = {name: value for name, value in locals().items() if name != "self"}
 
-        # As given, so that update() can make the columns again (#1433).
-        options = {
-            "reference": reference,
-            "anchor": anchor,
-            "deep_discharge_fraction": deep_discharge_fraction,
-            "cycle_order": cycle_order,
-            "nom_cap": nom_cap,
-            "nom_cap_specifics": nom_cap_specifics,
-            "carry_across_tests": carry_across_tests,
-            "reanchor": reanchor,
-            "reanchor_state": reanchor_state,
-            "reanchor_fraction": reanchor_fraction,
-            "reanchor_reference": reanchor_reference,
-            "reanchor_window": reanchor_window,
-            "reanchor_min_gap": reanchor_min_gap,
-            "reanchor_rpt_role": reanchor_rpt_role,
-        }
+        from cellpy.utils import soc as soc_mod
 
         if reference != "nominal":
             raise ValueError(
