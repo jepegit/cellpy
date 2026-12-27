@@ -98,8 +98,10 @@ print(dict(c.raw_limits))
 
 The limits come from the instrument (these are the Arbin ones; PEC has
 `current_hard` 0.1, for example). They are saved with the cell, so a reopened
-cell is classified with the same limits. Files saved by cellpy 2.4.0 or
-earlier lack them. For a `.cellpy` file, cellpy looks them up from the stored
+cell is classified with the same limits. Limits you set yourself
+(`c.raw_limits = {**c.raw_limits, "current_hard": 1e-9}`) are saved too, and
+`c.update()` keeps them. Files saved by cellpy 2.4.0 or
+earlier lack the limits. For a `.cellpy` file, cellpy looks them up from the stored
 instrument name. An HDF5 (`.h5`) file does not store that name, so call
 `c.set_instrument("pec_csv")` (or whichever instrument it was) before you
 remake the step table.
