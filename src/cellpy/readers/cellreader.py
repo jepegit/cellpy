@@ -2269,7 +2269,8 @@ class CellpyCell:
            example the head held a single cycle), or when `cycle_opening` is
            set (new rows carry the tester's counter): full reload of every raw
            file, then step table and summary. Cell metadata (mass, nominal
-           capacity, area, cycle mode, cycle opening, name) is kept.
+           capacity, area, cycle mode, cycle opening, name) and the raw limits
+           are kept.
         4. Counter resets stored on the cell (`reset_counters_at`, #1297) are
            re-applied to the cycles that were read again, so a cut cycle that
            keeps growing stays cut. Re-reading restores the tester's values,
@@ -2600,6 +2601,8 @@ class CellpyCell:
         keep_meta = copy.deepcopy(old.meta_common)
         keep_cycle_mode = self.cycle_mode
         keep_cycle_opening = self.cycle_opening
+        # Unrecorded limits are placeholders; the instrument's are better.
+        keep_raw_limits = dict(old.raw_limits) if raw_limits_are_recorded(old) else None
         dropped_counter_resets = list(getattr(old, "counter_resets", None) or [])
         keep_name = self._cell_name
         find_ir = self._summary_has_ir()
@@ -2608,6 +2611,9 @@ class CellpyCell:
 
         self.from_raw(file_names=sources, is_a_file=is_a_file)
         self.data.meta_common = keep_meta
+        if keep_raw_limits is not None:
+            # from_raw recorded the instrument's limits; the user may have set others (#1446)
+            self._record_raw_limits(self.data, keep_raw_limits)
         if keep_cycle_mode is not None:
             self.cycle_mode = keep_cycle_mode
         self.cycle_opening = keep_cycle_opening
