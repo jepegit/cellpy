@@ -1,5 +1,9 @@
 # Planned work in cellpy
 
+> **Out of date.** This list was written before 2.2.0. Current work is tracked in
+> [jepegit/cellpy#1420](https://github.com/jepegit/cellpy/issues/1420) (cellpy 2.5).
+> #783, named below, was closed on 2026-12-25 and its open items moved there.
+
 Checked 2026-12-04 (Europe/Oslo) with `gh`. Open issues are in jepegit/cellpy.
 cellpy-core, cellpy-connectors, and cellpy-mcp have none; Stage 6 items there are not filed.
 Milestone `v.2.2` still holds the carry-over rows. The 2026-12-04 split sends them to 2.3.
