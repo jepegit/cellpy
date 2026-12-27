@@ -97,7 +97,17 @@ gh release create v2.1.1.post4 --target master --generate-notes
 - `/iflow-close bump` only **plans** the tag (records it in the status file);
   `/iflow-cleanup` (or a yolo close after merge) creates it on `master`.
 
-## How to continue (2026-12-05)
+## How to continue
+
+Current work is **cellpy 2.5**, tracked in
+[jepegit/cellpy#1420](https://github.com/jepegit/cellpy/issues/1420)
+(milestone `v.2.5`). The plan is
+`../cellpy-design-and-development/roadmap/stages/stage7-github-issues.md`.
+
+### Record from 2026-12-05 (before 2.2.0)
+
+Kept for history. The 2.2 tracking issue #783 is closed, and its open items
+moved to #1420.
 
 The grouped list is [task-list.md](task-list.md) in this folder. Plans and the
 open decisions live in the sibling design repo:
@@ -130,8 +140,8 @@ Checked against GitHub 2026-12-05. J2 and J3 are decided.
    fileable and are not Stage 6. The task list schedules them as later. Read
    the review before filing them.
 
-**Conventions.** One pull request per item. The maintainer merges, releases,
-and ticks #783. Until 2026-12-04, workers defaulted to Grok 4.7 and demanding
+**Conventions.** One pull request per item. The maintainer decides what is
+merged, and releases. Boxes are ticked on #1420. Until 2026-12-04, workers defaulted to Grok 4.7 and demanding
 work used Opus 5.5. Only Auto is available now; do not set a model override.
 
 ## Non-goals / known limitations

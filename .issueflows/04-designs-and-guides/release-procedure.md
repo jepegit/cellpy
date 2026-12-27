@@ -23,14 +23,15 @@ PyPI trusted publishing.
 ## Who cuts a release
 
 A **published GitHub release** is what starts PyPI trusted publishing
-(`release.yml` on `release: published`). Merging to `master` or `v1.x`,
-creating that release, and ticking checkboxes on tracking issue
-[#783](https://github.com/jepegit/cellpy/issues/783) are the maintainer's
-steps.
+(`release.yml` on `release: published`). Creating that release is the
+maintainer's step, and so is the decision to merge to `master` or a
+maintenance branch.
 
-Cloud-agent tokens for this project are read-only for those three. They can
-open a pull request. They cannot merge, cannot `gh release create`, and cannot
-edit #783. One pull request per issue. The same limit applies to cellpy-core:
+Cloud sessions can open pull requests and edit issues, including the tracking
+issue for the current release
+([#1420](https://github.com/jepegit/cellpy/issues/1420) for 2.5). They merge
+only when the maintainer says so, and they cannot run `gh release create`.
+One pull request per issue. The same limit applies to cellpy-core:
 0.2.7 reached PyPI only after a person published the GitHub release.
 
 ## The moving parts
