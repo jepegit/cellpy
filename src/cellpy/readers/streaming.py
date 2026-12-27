@@ -295,6 +295,7 @@ class _RawSpool:
             keep[earlier[-1] + 1 if len(earlier) else 0 :] = True
         kept = raw.loc[keep].reset_index(drop=True)
         cell.data.raw = kept
+        cell.data.raw_is_reduced = True
         self.n_kept = len(kept)
         self._kept_datapoints = kept[s.datapoint_num].to_numpy().copy()
 

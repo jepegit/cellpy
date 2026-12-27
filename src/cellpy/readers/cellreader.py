@@ -34,6 +34,7 @@ from cellpy.readers import data_structures as ds
 from cellpy.exporters import tabular as exporters_tabular
 from cellpy.readers import capacity_curves
 from cellpy.readers import slicing
+from cellpy.readers import summary_extras
 from cellpy.readers import test_meta
 import cellpy.internals.connections as internals
 
@@ -2269,16 +2270,20 @@ class CellpyCell:
         3. Otherwise, or when the incremental path rejects the chunk (for
            example the head held a single cycle), or when `cycle_opening` is
            set (new rows carry the tester's counter): full reload of every raw
-           file, then step table and summary. Cell metadata (mass, nominal
-           capacity, area, cycle mode, cycle opening, name) and the raw limits
-           are kept.
+           file, then step table and summary. Cell and test metadata (mass,
+           nominal capacity, area, cycle mode, voltage limits, cycle opening,
+           name, uuid), `external_links` and the raw limits are kept.
         4. Counter resets stored on the cell (`reset_counters_at`, #1297) are
            re-applied to the cycles that were read again, so a cut cycle that
            keeps growing stays cut. Re-reading restores the tester's values,
            so without this the cut would be lost.
 
         A refreshed cell always gets a step table and a summary, also when it
-        was loaded with ``auto_summary=False`` and had none.
+        was loaded with ``auto_summary=False`` and had none. The columns of
+        `add_soc`, `add_energy_columns` and `add_step_ir` are remade if the
+        summary has them, with the options they were added with (#1433). A
+        cellpy-file does not store those options, so a reopened cell gets the
+        default ones, with a warning.
 
         Args:
             force: refresh even when the file stats did not change.
@@ -2489,6 +2494,7 @@ class CellpyCell:
 
         data = self.data
         has_step_ir = self._has_step_ir()
+        extras = summary_extras.optional_summary_columns(self)
         # Core joins its own new step rows to these, so they need core's columns.
         core_data = copy.copy(data)
         core_data.steps = _drop_step_ir(data.steps)
@@ -2513,6 +2519,7 @@ class CellpyCell:
         self._refresh_scaled_summary_columns()
         if has_step_ir:
             self.add_step_ir()
+        summary_extras.remake_optional_summary_columns(self, extras)
         return self
 
     def _has_step_ir(self) -> bool:
@@ -2589,29 +2596,40 @@ class CellpyCell:
             )
             return
         has_step_ir = self._has_step_ir()
+        extras = summary_extras.optional_summary_columns(self)
         cuts = [CounterCut.from_record(record) for record in reread]
         data.raw, report = reset_counters_frame(data.raw, cuts)
         data.counter_resets += [cut.to_record() for cut in cuts]
         _module_logger.info(f"update: re-applied {len(cuts)} counter reset(s) to re-read cycles")
         self.make_step_table()
         self.make_summary(find_ir=find_ir, calculate_ir=has_step_ir)
+        summary_extras.remake_optional_summary_columns(self, extras)
 
     def _update_full_reload(self, fids, reapply_counter_resets=True, **loader_kwargs) -> bool:
         sources = [f.name if getattr(f, "is_db", False) else f.full_name for f in fids]
         old = self.data
         keep_meta = copy.deepcopy(old.meta_common)
+        keep_test_meta = {k: v for k, v in vars(old.meta_test_dependent).items() if v is not None}
+        keep_links = dict(getattr(old, "external_links", None) or {})
+        keep_uuid = (getattr(old, "_provenance", None) or {}).get("uuid")
         keep_cycle_mode = self.cycle_mode
         keep_cycle_opening = self.cycle_opening
         # Unrecorded limits are placeholders; the instrument's are better.
         keep_raw_limits = dict(old.raw_limits) if raw_limits_are_recorded(old) else None
         dropped_counter_resets = list(getattr(old, "counter_resets", None) or [])
-        keep_name = self._cell_name
+        keep_name = self.cell_name  # a reopened cell has its name on the data only
         find_ir = self._summary_has_ir()
         has_step_ir = self._has_step_ir()
+        extras = summary_extras.optional_summary_columns(self)
         is_a_file = self.tester not in DB_READER_INSTRUMENTS
 
         self.from_raw(file_names=sources, is_a_file=is_a_file)
         self.data.meta_common = keep_meta
+        for name, value in keep_test_meta.items():
+            setattr(self.data.meta_test_dependent, name, value)
+        self.data.external_links = keep_links
+        if keep_uuid:
+            self.data._provenance["uuid"] = keep_uuid
         if keep_raw_limits is not None:
             # from_raw recorded the instrument's limits; the user may have set others (#1446)
             self._record_raw_limits(self.data, keep_raw_limits)
@@ -2622,6 +2640,7 @@ class CellpyCell:
             self._cell_name = keep_name
         self.make_step_table()
         self.make_summary(find_ir=find_ir, calculate_ir=has_step_ir)
+        summary_extras.remake_optional_summary_columns(self, extras)
         self._restore_counter_resets(dropped_counter_resets, reapply_counter_resets, find_ir=find_ir)
         self._load_marker = None
         _module_logger.info("update: full reload")
@@ -2700,8 +2719,10 @@ class CellpyCell:
         if self.cycle_opening is not None:
             # The appended rows carry the tester's counter: renumber the whole raw.
             has_step_ir = self._has_step_ir()
+            extras = summary_extras.optional_summary_columns(self)
             self.make_step_table()
             self.make_summary(find_ir=find_ir, calculate_ir=has_step_ir)
+            summary_extras.remake_optional_summary_columns(self, extras)
         return appended
 
     def _append_raw_file(self, file_name, find_ir=True, fold=None, **parse_kwargs) -> dict:
@@ -2895,8 +2916,10 @@ class CellpyCell:
         if earlier_steps is not None and len(earlier_steps):
             steps = pl.concat([pl.from_pandas(_drop_step_ir(earlier_steps)), steps], how="vertical_relaxed")
         summary_columns = None if data.summary is None else list(data.summary.columns)
+        extras = summary_extras.optional_summary_columns(self)
         data.steps = steps.to_pandas()
         self.make_summary(find_ir=find_ir, calculate_ir=has_step_ir)
+        summary_extras.remake_optional_summary_columns(self, extras)
         if summary_columns is not None and set(data.summary.columns) == set(summary_columns):
             data.summary = data.summary[summary_columns]
 
@@ -5772,6 +5795,7 @@ class CellpyCell:
             max_dt=DEFAULT_MAX_DT if max_dt is None else max_dt,
         )
         _module_logger.info(f"energy columns: computed from the raw {source}")
+        data.summary_extra_options["energy"] = {"exclude_step_types": exclude_step_types, "max_dt": max_dt}
         return summary, source
 
     def reset_counters_at(
@@ -5967,6 +5991,24 @@ class CellpyCell:
         """
         from cellpy.utils import soc as soc_mod
 
+        # As given, so that update() can make the columns again (#1433).
+        options = {
+            "reference": reference,
+            "anchor": anchor,
+            "deep_discharge_fraction": deep_discharge_fraction,
+            "cycle_order": cycle_order,
+            "nom_cap": nom_cap,
+            "nom_cap_specifics": nom_cap_specifics,
+            "carry_across_tests": carry_across_tests,
+            "reanchor": reanchor,
+            "reanchor_state": reanchor_state,
+            "reanchor_fraction": reanchor_fraction,
+            "reanchor_reference": reanchor_reference,
+            "reanchor_window": reanchor_window,
+            "reanchor_min_gap": reanchor_min_gap,
+            "reanchor_rpt_role": reanchor_rpt_role,
+        }
+
         if reference != "nominal":
             raise ValueError(
                 f"add_soc: only reference='nominal' is supported in this MVP "
@@ -6069,6 +6111,7 @@ class CellpyCell:
                 updated = updated.drop(columns=[cyc.cycle_num])
 
         data.summary = updated
+        data.summary_extra_options["soc"] = options
 
         # Record how SOC was derived (best-effort; meta box may be a plain object).
         resolved_anchor = updated.attrs.get(

@@ -554,6 +554,11 @@ class Data:
         # CellpyCell.reset_counters_at; persisted in v9 meta.json; not
         # re-applied on a reload from raw.
         self.counter_resets: List[Dict[str, Any]] = []
+        # Options of the opt-in summary columns ("soc", "energy"), so that
+        # CellpyCell.update can make them again (#1433). In memory only.
+        self.summary_extra_options: Dict[str, Dict[str, Any]] = {}
+        # True while cellpy.readers.streaming holds only some of the raw rows.
+        self.raw_is_reduced: bool = False
         # Compact per-test grouping key of the active test (0 = single,
         # unmerged; matches the engine's test_id convention). Note: the legacy
         # ``meta_test_dependent.test_ID`` is the *tester-assigned* id (e.g.

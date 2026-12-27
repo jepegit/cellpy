@@ -102,6 +102,16 @@ The public consumer of the protocol, in `cellpy/readers/cellreader.py`
   cells, and for non-incremental loaders. `from_raw` on all recorded
   sources, then `meta_common` (deep copy), `cycle_mode`, and `cell_name`
   are restored before `make_step_table()` / `make_summary(find_ir=...)`.
+- **What the user added** (#1433): the SOC and energy columns are detected on
+  the old summary and made again after either path, `append_raw`, and
+  re-applied counter resets (`cellpy/readers/summary_extras.py`). Their options live in
+  `Data.summary_extra_options`, in memory only; a reopened cell gets the
+  defaults with a warning. Alternative left for later: storing the options in
+  `meta.json`. The full reload also keeps `external_links`, the set fields of
+  `meta_test_dependent` and the test uuid. `exclude_step_types` is not kept
+  (it was not before either), so the energies are remade without it, to match
+  the capacities. Streaming keeps only some raw rows in memory
+  (`Data.raw_is_reduced`), so it drops the energy columns with a warning.
 - **FileID refresh** after either path: size / mtimes, `last_data_point`
   (max datapoint), `raw_data_files_length[-1]`. A second `update()` on the
   same file is then a no-op.
