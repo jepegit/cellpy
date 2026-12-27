@@ -141,7 +141,8 @@ Checked against GitHub 2026-12-05. J2 and J3 are decided.
    the review before filing them.
 
 **Conventions.** One pull request per item. The maintainer decides what is
-merged, and releases. Boxes are ticked on #1420. Until 2026-12-04, workers defaulted to Grok 4.7 and demanding
+merged. For releases, see [release-procedure.md](release-procedure.md).
+Boxes are ticked on #1420. Until 2026-12-04, workers defaulted to Grok 4.7 and demanding
 work used Opus 5.5. Only Auto is available now; do not set a model override.
 
 ## Non-goals / known limitations
