@@ -13,6 +13,7 @@ import pytest
 
 import cellpy
 from cellpy.exceptions import NoDataFound
+from cellpy.readers import updating
 from cellpy.readers.cellreader import CellpyCell
 from tests.incremental_support import (
     NEWARE_KWARGS,
@@ -134,7 +135,7 @@ def test_update_uses_full_reload_for_non_incremental_loader(live_file, full_cell
         calls.append(1)
         raise AssertionError("incremental path must not run")
 
-    monkeypatch.setattr(c, "_update_incremental", _no_incremental)
+    monkeypatch.setattr(updating, "_update_incremental", _no_incremental)
     # Pretend the loader lacks load_since (a fresh subclass sidesteps the ABC
     # isinstance cache): the protocol check must route to full reload.
     # A ported loader sits inside a binding (Stage 6 P2); the check looks at it.

@@ -19,7 +19,7 @@ from cellpy.batch.source import pages_from_records
 from cellpy.config import get_config
 from cellpy.parameters.internal_settings import get_headers_journal
 from cellpy.readers import metadata_sources as ms
-from cellpy.readers.cellreader import _uri_is_path
+from cellpy.readers.updating import _uri_is_path
 from cellpy.readers.metadata_sources import URI_MAP_ENV, FileRef, MetaRecord, local_path, parse_uri_map
 from cellpy.readers.metadata_sources import registry as registry_module
 from cellpy.readers.metadata_sources.testing import DictMetadataSource

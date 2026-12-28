@@ -21,7 +21,7 @@ from cellpy.batch.policy import LoadPolicy, SourcePreference
 from cellpy.batch.source import SESSION_KEY
 from cellpy.internals.otherpath import OtherPath
 from cellpy.readers import metadata_sources as ms
-from cellpy.readers.cellreader import _mtime_epoch, _source_hint_matches_loaded
+from cellpy.readers.updating import _mtime_epoch, _source_hint_matches_loaded
 from cellpy.readers.metadata_sources import ExternalLink, FileRef, MetaRecord
 from cellpy.readers.metadata_sources import registry as registry_module
 from cellpy.readers.metadata_sources.testing import DictMetadataSource

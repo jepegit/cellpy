@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from cellpy.readers import updating
 from cellpy.utils import counter_resets as cr
 
 
@@ -270,7 +271,7 @@ def test_update_with_a_cut_keeps_step_ir(growing_cut_cell):
 
 def test_full_reload_update_reapplies_cut(growing_cut_cell, monkeypatch):
     c, live = growing_cut_cell
-    monkeypatch.setattr(c, "_update_incremental", lambda *a, **k: (_ for _ in ()).throw(ValueError("no")))
+    monkeypatch.setattr(updating, "_update_incremental", lambda *a, **k: (_ for _ in ()).throw(ValueError("no")))
     _grow(live)
     assert c.update() is True
     _assert_same_counters(c, _full_neware(cut=True))

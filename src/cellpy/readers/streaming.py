@@ -40,7 +40,7 @@ from typing import IO, Sequence, Union
 import numpy as np
 
 from cellpy.exceptions import EmptyRawFile, LoaderError
-from cellpy.readers import externals, raw_loading
+from cellpy.readers import externals, raw_loading, summaries, updating
 from cellpy.readers.cellpy_file import v9 as cellpy_file_v9
 from cellpy.readers.cellpy_file.format import V9_RAW_PARQUET
 
@@ -136,7 +136,7 @@ class _RawSpool:
     def fold(self, cell, rows) -> None:
         """Append ``rows`` to the cell's raw through the step statistics: the rows go to disk."""
         self.steps.add(rows)
-        cell._widen_raw_for(rows)
+        updating.widen_raw_for(cell, rows)
         cell.data.raw = externals.pandas.concat([cell.data.raw, rows], ignore_index=True)
         self.flush(cell, keep_tail=False)
 
@@ -604,7 +604,7 @@ def _fold_chunks(cell, chunks, spool: _RawSpool, shift: dict = None) -> None:
     if shift is None and getattr(chunks, "polars_fold", False):
         return _fold_polars_chunks(cell, chunks, spool)
     s = cell.schema.raw
-    find_ir = cell._summary_has_ir()
+    find_ir = summaries.summary_has_ir(cell)
     parked = _Parked()
     try:
         while (native := chunks.next_frame()) is not None:
@@ -616,7 +616,7 @@ def _fold_chunks(cell, chunks, spool: _RawSpool, shift: dict = None) -> None:
                 shift_continuation_raw(raw, **shift)
             raw[s.test_id] = cell.data.active_test_id
             if list(raw.columns) != list(cell.data.raw.columns):
-                raw = cell._union_raw_columns(raw, chunks.loader.name)
+                raw = updating.union_raw_columns(cell, raw, chunks.loader.name)
             parked.park(cell, spool)
             spool.fold(cell, raw)
             del raw
@@ -639,8 +639,6 @@ def _fold_polars_chunks(cell, chunks, spool: _RawSpool) -> None:
     """
     import polars as pl
 
-    from cellpy.readers.cellreader import _align_dtypes
-
     s = cell.schema.raw
     keys = [s.test_id, s.cycle_num, s.step_num]
     if spool.steps is None:
@@ -652,7 +650,7 @@ def _fold_polars_chunks(cell, chunks, spool: _RawSpool) -> None:
         [pl.col(k) != pl.col(k).shift(-1) for k in keys]
     )
     edge = (pl.int_range(pl.len()) == 0) | (pl.int_range(pl.len()) == pl.len() - 1)
-    find_ir = spool.steps.find_ir if spool.steps.find_ir is not None else cell._summary_has_ir()
+    find_ir = spool.steps.find_ir if spool.steps.find_ir is not None else summaries.summary_has_ir(cell)
     candidates = []
     try:
         while (native := chunks.next_frame()) is not None:
@@ -662,14 +660,14 @@ def _fold_polars_chunks(cell, chunks, spool: _RawSpool) -> None:
                 rows = _union_polars_columns(rows, template, chunks.loader.name)
             spool.steps.add(rows)
             spool.write_part(rows)
-            candidates.append(_align_dtypes(rows.filter(changes.fill_null(True) | edge), template))
+            candidates.append(updating.align_dtypes(rows.filter(changes.fill_null(True) | edge), template))
             spool.peak_rows = max(spool.peak_rows, rows.height)
             del rows
     finally:
         chunks.close()
     if candidates:
         tail = pl.concat(candidates, how="vertical_relaxed").to_pandas()
-        cell._widen_raw_for(tail)
+        updating.widen_raw_for(cell, tail)
         tail = tail.astype({name: cell.data.raw[name].dtype for name in columns}, copy=False)
         raw = externals.pandas.concat([cell.data.raw, tail], ignore_index=True)
         # every row of ``raw`` is on disk; keep the first / last rows of the steps among them
@@ -805,7 +803,7 @@ class _StepStats:
         import polars as pl
 
         stats = pl.concat([*self.finished, self.open], how="diagonal_relaxed")
-        cell._summarize_step_stats(self.earlier_steps, stats, find_ir=find_ir)
+        summaries.summarize_step_stats(cell, self.earlier_steps, stats, find_ir=find_ir)
         self.find_ir = None
         steps, cycle = cell.data.steps, cell.schema.steps.cycle_num
         self.first_cycle = self.open[self.schema.raw.cycle_num].max()
@@ -908,13 +906,13 @@ def _fold(cell, file_name, mode: str, kwargs: dict, spool: _RawSpool, chunk_rows
             cell.merge(cellreader.get(file_name, **kwargs), mode="campaign")
         spool.flush(cell, keep_tail=mode == "continuation")
     elif mode == "continuation":
-        if cell._raw_file_recorded(file_name):
+        if updating.raw_file_recorded(cell, file_name):
             return
         chunks = _chunked_read(chunk_rows, _cell_instrument(cell, kwargs))
         raw_loading.ensure_loader(cell, **kwargs)
         spool.start_step_stats(cell)
         spool.begin_file(cell)  # after the rows of the files before are written
-        shift = cell._append_raw_file(file_name, fold=lambda rows: spool.fold(cell, rows), chunked=chunks)
+        shift = updating.append_raw_file(cell, file_name, fold=lambda rows: spool.fold(cell, rows), chunked=chunks)
         _fold_chunks(cell, chunks, spool, shift)
     else:
         subspool = spool.subspool()
@@ -1262,7 +1260,7 @@ def append_to_cellpy_file(
     cell = cellreader.get(path, load_raw=False)
     if chunk_rows is not None:
         _check_chunk_rows(chunk_rows, _cell_instrument(cell, kwargs, mode), kwargs)
-    new_files = [f for f in _as_list(file_names) if not cell._raw_file_recorded(f)]
+    new_files = [f for f in _as_list(file_names) if not updating.raw_file_recorded(cell, f)]
     if not new_files:
         _module_logger.info(f"append_to_cellpy_file: every file is already part of {path.name}")
         return []

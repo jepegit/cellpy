@@ -21,6 +21,7 @@ from cellpycore import units as core_units
 
 import cellpy.config as config
 from cellpy.exceptions import NoDataFound
+from cellpy.readers import summary_extras
 
 if TYPE_CHECKING:
     from cellpy.readers.cellreader import CellpyCell
@@ -945,3 +946,62 @@ def inspect_nominal_capacity(cell: "CellpyCell", cycles=None):
         nc = None
 
     return nc
+
+
+def summary_has_ir(cell: "CellpyCell") -> bool:
+    """True if the summary has the tester's resistance columns, or if there is no summary yet."""
+    summary = getattr(cell.data, "summary", None)
+    if summary is None or getattr(summary, "empty", True):
+        return True
+    return cell.schema.summary.ir_charge in summary.columns
+
+
+def has_step_ir(cell: "CellpyCell") -> bool:
+    """True if the step table has the opt-in `add_step_ir` columns."""
+    from cellpy.utils.step_ir import STEP_IR_START
+
+    return STEP_IR_START in getattr(cell.data.steps, "columns", ())
+
+
+def summarize_step_stats(cell: "CellpyCell", earlier_steps, state, find_ir=True):
+    """Set the steps to ``earlier_steps`` plus those of ``state``, and remake the summary.
+
+    ``earlier_steps`` None: the cell has no steps yet (only those of ``state``).
+
+    ``state`` is a cellpycore step state (``cellpycore.step_stats``): the
+    statistics of steps whose raw rows are not in memory. The summary
+    reads the last raw row of each step only, so ``data.raw`` needs no
+    other rows (see ``cellpy.readers.streaming``).
+    """
+    import polars as pl
+    from cellpycore import summarizers
+
+    data = cell.data
+    schema = cell.core.schema
+    steps = summarizers.finish_step_stats(state, schema=schema, raw_limits=cell.raw_limits)
+    # One cycle after the other, as when files are folded one by one (a
+    # file's test time need not continue the time of the file before it).
+    steps = steps.sort(schema.step.cycle_num, maintain_order=True)
+    # ``earlier_steps`` None: the cell has no steps yet; make them as make_step_table does
+    if earlier_steps is None or schema.step.c_rate in earlier_steps.columns:
+        nom_cap_abs = absolute_nominal_capacity(cell, data)
+        steps = steps.with_columns(summarizers._step_c_rate_expr(schema.step, nom_cap_abs))
+    calculate_ir = has_step_ir(cell)
+    if earlier_steps is not None and len(earlier_steps):
+        steps = pl.concat([pl.from_pandas(drop_step_ir(earlier_steps)), steps], how="vertical_relaxed")
+    summary_columns = None if data.summary is None else list(data.summary.columns)
+    extras = summary_extras.optional_summary_columns(cell)
+    data.steps = steps.to_pandas()
+    cell.make_summary(find_ir=find_ir, calculate_ir=calculate_ir)
+    summary_extras.remake_optional_summary_columns(cell, extras)
+    if summary_columns is not None and set(data.summary.columns) == set(summary_columns):
+        data.summary = data.summary[summary_columns]
+
+
+def drop_step_ir(steps):
+    """``steps`` without the opt-in `CellpyCell.add_step_ir` columns (None stays None)."""
+    from cellpy.utils.step_ir import STEP_IR_COLUMNS
+
+    if steps is None:
+        return None
+    return steps.drop(columns=list(STEP_IR_COLUMNS), errors="ignore")

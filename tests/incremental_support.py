@@ -5,7 +5,7 @@ The oracle: loading a *head* of a raw file and then appending the *tail* through
 single full load.
 
 ``incremental_update`` feeds a tail frame through the same code path L3 (#164)
-uses inside ``CellpyCell.update()`` (``CellpyCell._update_from_raw_rows``), so
+uses inside ``CellpyCell.update()`` (``updating.update_from_raw_rows``), so
 these tests stay the oracle for the shipped implementation.
 """
 
@@ -15,6 +15,8 @@ from pathlib import Path
 
 import pandas as pd
 import pandas.testing as pdt
+
+from cellpy.readers import updating
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 NEWARE_UIO = REPO_ROOT / "testdata" / "data" / "neware_uio.csv"
@@ -36,7 +38,7 @@ def tail_rows(raw: pd.DataFrame, datapoint_col: str, since: int, overlap: int = 
 
 def incremental_update(cell, new_raw: pd.DataFrame, find_ir: bool = True):
     """Append ``new_raw`` to ``cell`` in place through ``CellpyCell.update()``'s engine."""
-    return cell._update_from_raw_rows(new_raw, find_ir=find_ir)
+    return updating.update_from_raw_rows(cell, new_raw, find_ir=find_ir)
 
 
 def _normalize(frame: pd.DataFrame, sort_by) -> pd.DataFrame:

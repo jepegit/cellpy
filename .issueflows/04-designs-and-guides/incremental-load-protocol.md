@@ -76,7 +76,7 @@ The public consumer of the protocol, in `cellpy/readers/cellreader.py`
   forwards `**loader_kwargs`, e.g. `model=`, since the model is not
   persisted). Decision: no new cellpy-file field.
 - **Marker without state.** The marker is not persisted either. When the
-  cell has no in-memory `_load_marker`, `_marker_from_raw` derives one from
+  cell has no in-memory `_load_marker`, `updating._marker_from_raw` derives one from
   `data.raw` with **both** seek fields filled (`row_count` = index of the
   first row of the last cycle; `last_source_datapoint_num` = the datapoint
   before it), so text and arbin loaders each find their field. Rewinding to
@@ -87,8 +87,8 @@ The public consumer of the protocol, in `cellpy/readers/cellreader.py`
   `config.reader.use_harmonized_raw`, and
   `isinstance(loader_class, SupportsIncrementalLoad)`. The chunk gets
   `test_id = active_test_id` and its dtypes cast to the existing raw's
-  (`_align_dtypes`; harmonize can yield Int32 where raw has Int64), then
-  goes through `_update_from_raw_rows` → `core.update_core_data` with the
+  (`updating.align_dtypes`; harmonize can yield Int32 where raw has Int64), then
+  goes through `updating.update_from_raw_rows` → `core.update_core_data` with the
   by-value inputs cellpy owns (`nom_cap_abs`, current factor, raw limits),
   `_add_summary_extras`, and `summaries.refresh_scaled_summary_columns`.
   `find_ir` follows whether the current summary has `ir_charge`.
@@ -116,7 +116,7 @@ The public consumer of the protocol, in `cellpy/readers/cellreader.py`
   (max datapoint), `raw_data_files_length[-1]`. A second `update()` on the
   same file is then a no-op.
 - `tests/incremental_support.incremental_update` (the #778 oracle) now
-  delegates to `CellpyCell._update_from_raw_rows`, so the equality tests
+  delegates to `updating.update_from_raw_rows`, so the equality tests
   cover the shipped engine.
 
 ## `live.poll()` (#781)
@@ -173,9 +173,9 @@ not a grown one. Reads only files not yet in `data.raw_data_files`.
   `harmonize(parse())` too; otherwise loader frame + `raw_to_native`, as
   in a multi-file `from_raw`. Column sets must then match (else
   `ValueError`). Base int columns are widened when the new rows need float
-  (as `pd.concat` would) before `_align_dtypes`, which would otherwise
+  (as `pd.concat` would) before `updating.align_dtypes`, which would otherwise
   truncate.
-- **Steps / summary** via `_update_from_raw_rows` with
+- **Steps / summary** via `updating.update_from_raw_rows` with
   `partition_col=datapoint_num`: the offset rows always start past the
   base, so core does a gap-append (no `source_datapoint_num` overlap
   trimming across files). Summary column order is kept.
