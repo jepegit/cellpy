@@ -85,7 +85,7 @@ _DATE_TIME = normal_headers_renaming_dict["datetime_txt"]
 def read_h5(path) -> dict:
     """The ``data_df``, ``info_df`` and ``stat_df`` tables of an export."""
     frames = {}
-    with pd.HDFStore(pathlib.Path(path)) as h5_file:
+    with pd.HDFStore(pathlib.Path(path), mode="r") as h5_file:
         for key in ("data_df", "info_df", "stat_df"):
             frames[key] = h5_file.select(key)
     return frames
