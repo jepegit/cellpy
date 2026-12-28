@@ -56,8 +56,8 @@ The most common data processing routines, such as extraction of charge/discharge
 formats or selecting data for specified step-types, are implemented as methods on the CellpyCell object. In
 addition, the `cellpy` library also consists of a rich set of utilities that can be
 used for further processing the data, both individually and within batch routines. Incremental capacity
-and differential voltage live on [`cellpy.ica`](../api/ica.md) (`dqdv` / `dvdq`);
-`cellpy.utils.ica` is a deprecated re-export (removed in 2.5). Other helpers include OCV
+and differential voltage live on [`cellpy.ica`](../api/ica.md) (`dqdv` / `dvdq`).
+Other helpers include OCV
 relaxation analysis.
 
 

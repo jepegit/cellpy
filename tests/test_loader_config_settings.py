@@ -9,19 +9,11 @@ import warnings
 import pytest
 
 import cellpy.config as config
-from cellpy import _deprecation
 from cellpy.config.models import bundled_mdb_export_path
-from cellpy.parameters import prms
 from cellpy.readers.instruments import _settings
 
 INSTRUMENTS_DIR = pathlib.Path(_settings.__file__).parent
 RES_SOURCE = "testdata/data/20160805_test001_45_cc_01.res"
-
-
-@pytest.fixture(autouse=True)
-def _fresh_deprecation_sites(monkeypatch):
-    # warn_once warns once per call site; each test should see its own warning.
-    monkeypatch.setattr(_deprecation, "_WARNED_SITES", set())
 
 
 def _arbin(**fields):
@@ -63,51 +55,11 @@ def test_date_time_format_follows_config_override():
         assert _settings.date_time_format() == "%Y/%m/%d"
 
 
-def test_defaults_match_old_prms_defaults():
-    for name, (_target, default) in _settings.LEGACY_PRMS_GLOBALS.items():
-        if name == "_sub_process_path":
-            assert prms._sub_process_path == bundled_mdb_export_path()
-        else:
-            assert getattr(prms, name) == default
-
-
 def test_sub_process_path_defaults_to_bundled_mdb_export():
     assert config.instruments.Arbin.sub_process_path is None
     assert _settings.arbin_sub_process_path() == str(bundled_mdb_export_path())
-    assert _settings.arbin_sub_process_path() == str(prms._sub_process_path)
     with _arbin(sub_process_path="C:/tools/mdb-export.exe"):
         assert _settings.arbin_sub_process_path() == "C:/tools/mdb-export.exe"
-
-
-def test_changed_prms_global_is_honoured_with_deprecation_warning(monkeypatch):
-    monkeypatch.setattr(prms, "_odbc", "pypyodbc")
-    with pytest.warns(DeprecationWarning, match=r"prms\._odbc.*config\.instruments\.Arbin\.odbc.*2\.5"):
-        assert _settings.arbin_odbc() == "pypyodbc"
-
-
-def test_changed_prms_sub_process_path_is_honoured(monkeypatch):
-    monkeypatch.setattr(prms, "_sub_process_path", pathlib.Path("C:/old/mdb-export"))
-    with pytest.warns(DeprecationWarning, match="sub_process_path"):
-        assert _settings.arbin_sub_process_path() == str(pathlib.Path("C:/old/mdb-export"))
-
-
-def test_explicit_config_value_beats_changed_prms_global(monkeypatch):
-    monkeypatch.setattr(prms, "_date_time_format", "%d.%m.%Y")
-    with config.override(reader={"date_time_format": "%Y"}):
-        with warnings.catch_warnings():
-            warnings.simplefilter("error")
-            assert _settings.date_time_format() == "%Y"
-
-
-def test_untouched_prms_globals_do_not_warn():
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        _settings.arbin_odbc()
-        _settings.arbin_search_for_odbc_driver()
-        _settings.arbin_sort_if_subprocess()
-        _settings.arbin_sub_process_path()
-        _settings.date_time_format()
-        _settings.neware_use_local_fastnda()
 
 
 def test_arbin_res_subprocess_settings_are_read_at_call_time(monkeypatch):
