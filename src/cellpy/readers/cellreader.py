@@ -2811,26 +2811,41 @@ class CellpyCell:
             number_of_points=number_of_points,
         )
 
-    def get_first_rest(self):
-        """Raw rows of this cell's first ``rest`` step.
+    def get_first_rest(self, step_type="rest", all_steps=False):
+        """Raw rows of this cell's first ``rest`` step, or of another step type.
 
-        Wraps `cellpy.readers.capacity_curves.get_first_rest`. The earliest
-        step whose type is exactly ``rest`` (by ``datapoint_num_first``).
-        A relaxation labelled ``ocvrlx_up`` or ``ocvrlx_down`` is not included.
-        One step even when the cell holds several tests.
+        Wraps `cellpy.readers.capacity_curves.get_first_rest`. The first step
+        is the earliest one (by ``datapoint_num_first``), also when the cell
+        holds several tests.
+
+        Args:
+            step_type (str or sequence of str): type of step, matched exactly
+                (``rest``, ``charge``, ``ocvrlx_up``, ...; all of them are in
+                ``c.list_of_step_types``). With several, the earliest step of
+                any of them is the first one. ``"ocv"`` means both
+                ``ocvrlx_up`` and ``ocvrlx_down``.
+            all_steps (bool): return every step of that type, not only the
+                first.
 
         Returns:
             ``pandas.DataFrame`` with ``cycle_num``, ``step_num``,
-            ``step_time``, ``test_time``, and ``potential``. Empty when the
-            cell has no rest step.
+            ``step_time``, ``test_time``, ``potential``, ``step_type`` and
+            ``step_order`` (1 for the first matching step). Empty when the
+            cell has no such step.
+
+        Raises:
+            ValueError: ``step_type`` is not a known step type.
 
         Examples:
             ```python
             rest = c.get_first_rest()
             rest.plot(x="step_time", y="potential")
+
+            hold = c.get_first_rest(step_type=("rest", "ocv"))  # labelled either way
+            charges = c.get_first_rest(step_type="charge", all_steps=True)
             ```
         """
-        return capacity_curves.get_first_rest(self)
+        return capacity_curves.get_first_rest(self, step_type=step_type, all_steps=all_steps)
 
     def get_number_of_cycles(self, steptable=None):
         """Get the number of cycles in the test."""

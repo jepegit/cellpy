@@ -1,4 +1,4 @@
-"""Draw a collected first-rest trace.
+"""Draw the traces from `collect_first_rest`.
 
 Plotly is the default, same as the other collectors (``cellpy[batch]``).
 ``backend="matplotlib"`` draws with matplotlib and needs the
@@ -14,6 +14,8 @@ from __future__ import annotations
 import importlib.util
 from typing import Any
 
+import pandas as pd
+
 _X_LABELS = {
     "step_time": "Step time",
     "test_time": "Test time",
@@ -26,16 +28,19 @@ def plot_first_rest(
     *,
     x: str = "step_time",
     y: str = "potential",
+    color: str = "cell",
     backend: str = "plotly",
     height: float | None = None,
     width: float | None = None,
 ) -> Any:
-    """Plot one first-rest line per cell.
+    """Plot one line per collected step, coloured by cell.
 
     Args:
         frame: tidy frame from `collect_first_rest` (pandas or polars).
         x: horizontal column. Default ``step_time``.
         y: vertical column. Default ``potential``.
+        color: column that sets the colours. Default ``cell``. With every
+            step collected, ``cycle_num`` shows the change over the test.
         backend: ``plotly`` or ``matplotlib``. ``seaborn`` (the static
             backend of the other collectors) draws the matplotlib figure.
         height: figure height (pixels on plotly).
@@ -45,22 +50,27 @@ def plot_first_rest(
         A plotly or matplotlib figure.
 
     Raises:
-        ValueError: the frame is empty, ``x`` or ``y`` is missing, or
-            ``backend`` is unknown.
+        ValueError: the frame is empty, ``x``, ``y`` or ``color`` is
+            missing, or ``backend`` is unknown.
         OptionalDependencyError: the chosen backend is not installed.
     """
     frame = _as_pandas(frame)
     if frame is None or len(frame) == 0:
         raise ValueError("first-rest frame is empty")
-    missing = [name for name in (x, y) if name not in frame.columns]
+    needed = (x, y) if color == "cell" else (x, y, color)
+    missing = [name for name in needed if name not in frame.columns]
     if missing:
         raise ValueError(f"first-rest frame has no column {missing[0]!r} (columns: {list(frame.columns)})")
 
+    if color not in frame.columns:
+        color = None
+    frame = _break_line_between_steps(frame.reset_index(drop=True), y, color)
+
     key = (backend or "plotly").strip().lower()
     if key in ("matplotlib", "seaborn"):
-        return _plot_matplotlib(frame, x=x, y=y)
+        return _plot_matplotlib(frame, x=x, y=y, color=color)
     if key == "plotly":
-        return _plot_plotly(frame, x=x, y=y, height=height, width=width)
+        return _plot_plotly(frame, x=x, y=y, color=color, height=height, width=width)
     raise ValueError(f"unknown first-rest backend {backend!r} (known: plotly, matplotlib, seaborn)")
 
 
@@ -72,11 +82,44 @@ def _as_pandas(frame: Any) -> Any:
     return frame
 
 
+def _break_line_between_steps(frame, y: str, color: str | None):
+    """Put a row without a ``y`` value before each step that continues a line.
+
+    The line then has a gap between two steps. One line with gaps is much
+    faster to draw than one line per step when a test has many steps. A
+    tester loop can visit one step many times in a cycle; the step time then
+    starts again, and there is a gap there too.
+    """
+    # Compare each row with the one above it; the first row starts a line anyway.
+    above = frame.shift()
+    new_cell = frame["cell"] != above["cell"] if "cell" in frame.columns else False
+    starts = pd.Series(new_cell, index=frame.index)
+    if "step_order" in frame.columns:
+        starts |= frame["step_order"] != above["step_order"]
+    if "step_time" in frame.columns:
+        starts |= frame["step_time"] < above["step_time"]
+    needs_gap = starts.copy()
+    if color == "cell":
+        # Each cell has its own line, so there is nothing to break at its first row.
+        needs_gap &= ~new_cell
+    needs_gap.iloc[0] = False
+    if not needs_gap.any():
+        return frame
+
+    piece = starts.cumsum()
+    gaps = frame.loc[needs_gap].assign(**{y: float("nan")})
+    # The gap rows come first and the sort is stable, so each one ends up in
+    # front of the piece it was copied from.
+    combined = pd.concat([gaps, frame])
+    pieces = pd.concat([piece.loc[needs_gap], piece]).to_numpy()
+    return combined.iloc[pieces.argsort(kind="stable")].reset_index(drop=True)
+
+
 def _axis_label(name: str) -> str:
     return _X_LABELS.get(name, name)
 
 
-def _plot_plotly(frame, *, x: str, y: str, height, width):
+def _plot_plotly(frame, *, x: str, y: str, color: str | None, height, width):
     if importlib.util.find_spec("plotly") is None:
         from cellpy.exceptions import OptionalDependencyError
 
@@ -91,8 +134,11 @@ def _plot_plotly(frame, *, x: str, y: str, height, width):
         "y": y,
         "labels": {x: _axis_label(x), y: "Potential"},
     }
-    if "cell" in frame.columns:
-        kwargs["color"] = "cell"
+    if color is not None:
+        kwargs["color"] = color
+    kwargs["hover_data"] = [
+        name for name in ("cell", "cycle_num", "step_num", "step_type") if name in frame.columns
+    ]
     fig = px.line(frame, **kwargs)
     layout = {}
     if height is not None:
@@ -115,15 +161,15 @@ def _require_matplotlib(context: str) -> None:
     )
 
 
-def _plot_matplotlib(frame, *, x: str, y: str):
+def _plot_matplotlib(frame, *, x: str, y: str, color: str | None):
     _require_matplotlib("first_rest plot(backend='matplotlib')")
     import matplotlib.pyplot as plt
 
     fig, ax = plt.subplots()
-    if "cell" in frame.columns:
-        for label, group in frame.groupby("cell", sort=False):
+    if color is not None:
+        for label, group in frame.groupby(color, sort=False):
             ax.plot(group[x], group[y], label=str(label))
-        ax.legend()
+        ax.legend(title=None if color == "cell" else color)
     else:
         ax.plot(frame[x], frame[y])
     ax.set_xlabel(_axis_label(x))

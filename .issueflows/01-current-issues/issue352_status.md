@@ -20,20 +20,20 @@
 - Docs: `docs/agents/index.md`, `AGENTS.md`, `docs/how_do_i.md`.
 - Epic: `.issueflows/05-epics/epic352_plan.md`.
 
+- Slice 1 is merged (#1281) and shipped in 2.2.1.
+- Slices 2 and 3: `step_type=` and `all_steps=` on `CellpyCell.get_first_rest`,
+  `collect_first_rest` and `first_rest_collector`; `color=` on `plot()`.
+  The frame has two new columns, `step_type` and `step_order`.
+- Fixed on the way: a single cell from an old HDF5 file gave no first rest,
+  because `test_id` is 0 in its steps and the tester's id in its raw rows.
+
 ## Current state
 
-Slice 1 is on the branch. Not merged. The GitHub issue stays open.
-
-`MPLBACKEND=Agg uv run pytest -m essential`: 1228 passed, 1 skipped,
-2 xfailed, 1 xpassed. `uv run pytest tests/test_first_rest.py`: 13 passed
-(plotly and matplotlib plots included).
+Slices 2 and 3 are in one pull request, waiting for review.
 
 ## Remaining
 
-- Maintainer merges the slice 1 pull request. It ships in 2.2.1 or 2.2.2.
-- Slice 2: name the step type, still the first step of that type.
-- Slice 3: every step of that type, cell and batch.
-- Milestone stays `v.2.2`. Do not close #352 until those slices land.
+- Maintainer reviews and merges. Then #352 can be closed.
 
 ## Decisions
 
@@ -50,3 +50,7 @@ Slice 1 is on the branch. Not merged. The GitHub issue stays open.
   `cellpy.collect.rest_plot` so a plotly plot does not import
   `cellpy.plotting`.
 - `get_ocv` is unchanged.
+- Slices 2 and 3 extend the existing names. `CellpyCell` may not get more
+  methods while it is being split up (`tests/test_cellpycell_size.py`).
+- One line per cell with gaps between steps, not one line per step: much
+  faster to draw when a test has many steps.

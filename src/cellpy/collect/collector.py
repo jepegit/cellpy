@@ -339,35 +339,48 @@ def first_rest_collector(
     options: FirstRestOptions | None = None,
     *,
     x: str | None = None,
+    step_type: Any = None,
+    all_steps: bool | None = None,
     autorun: bool = True,
     **overrides,
 ) -> BatchCollector:
-    """Collect each cell's first rest and hold the `Collection`.
+    """Collect each cell's first rest, or another type of step.
 
     One voltage trace per cell: the earliest step whose type is exactly
-    ``rest``. ``.plot()`` draws ``step_time`` against ``potential`` unless
+    ``rest``. ``step_type`` picks another type, and ``all_steps=True`` takes
+    every step of that type. ``.plot()`` draws ``step_time`` against ``potential`` unless
     ``x`` says otherwise. ``.plot(x="test_time")`` overrides that for one
     figure. ``backend="matplotlib"`` uses the ``plotting-mpl`` extra.
 
-    A cell with no rest step is skipped. The call warns (``UserWarning``)
+    A cell with no such step is skipped. The call warns (``UserWarning``)
     with the cell label. ``meta.cells_skipped`` lists those cells.
 
     Examples:
         >>> rests = first_rest_collector(b)
         >>> rests.plot()
         >>> rests.plot(x="test_time", backend="matplotlib")
+        >>> # The first hold, whether it is labelled rest or ocvrlx_*
+        >>> first_rest_collector(b, step_type=("rest", "ocv")).plot()
+        >>> # Every charge, coloured by cycle
+        >>> first_rest_collector(b, step_type="charge", all_steps=True).plot(
+        ...     color="cycle_num")
 
     Args:
         batch: The `Batch` to collect from.
         options: A `FirstRestOptions` object. Keyword arguments still update it.
         x: Default horizontal column for `plot` (``step_time`` when omitted).
+        step_type (str or sequence of str, optional): Type of step (``rest``
+            when omitted). With several, the earliest step of any of them is
+            the first one. ``"ocv"`` means ``ocvrlx_up`` and ``ocvrlx_down``.
+        all_steps (bool, optional): Collect every step of that type, not only
+            the first (default ``False``).
         autorun: Run the collector immediately (default ``True``).
         **overrides: Any other field of `FirstRestOptions` (``transforms``).
 
     Returns:
         BatchCollector: bound to `collect_first_rest`.
     """
-    overrides = {**_given(x=x), **overrides}
+    overrides = {**_given(x=x, step_type=step_type, all_steps=all_steps), **overrides}
     return BatchCollector(
         batch, collect_first_rest, options, autorun=autorun, **overrides
     )

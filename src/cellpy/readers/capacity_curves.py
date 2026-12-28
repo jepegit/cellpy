@@ -13,7 +13,7 @@ import logging
 import warnings
 from typing import TYPE_CHECKING
 
-from cellpycore.config import CurveCols
+from cellpycore.config import STEP_TYPES, CurveCols
 
 import cellpy.config as config
 
@@ -700,7 +700,7 @@ def get_ocv(
     return selected_df
 
 
-_REST_STEP_TYPE = "rest"
+_OCV_STEP_TYPES = ("ocvrlx_up", "ocvrlx_down")
 _REST_TRACE_NAMES = (
     "cycle_num",
     "step_num",
@@ -741,23 +741,72 @@ def _frame_column(frame, headers, *names: str) -> str | None:
 
 def _empty_rest_trace() -> "externals.pandas.DataFrame":
     return externals.pandas.DataFrame(
-        columns=["cycle_num", "step_num", "step_time", "test_time", "potential"]
+        columns=[
+            "cycle_num",
+            "step_num",
+            "step_time",
+            "test_time",
+            "potential",
+            "step_type",
+            "step_order",
+        ]
     )
 
 
-def get_first_rest(cell) -> "externals.pandas.DataFrame":
-    """Raw rows of the earliest step whose type is exactly ``rest``.
+def resolve_step_types(step_type) -> tuple[str, ...]:
+    """The step types that ``step_type`` stands for.
 
-    Ordered by ``datapoint_num_first`` (legacy tables say ``point_first``),
-    then cycle and step. One step per cell, including a cell that holds
-    several tests. ``ocvrlx_up`` and ``ocvrlx_down`` are not rests. When the
-    step row has a first and last datapoint, raw rows outside that window
-    are dropped, so a later ustep that reuses the step number stays out.
-    The frame uses stable names (``cycle_num``, ``step_num``, ``step_time``,
-    ``test_time``, ``potential``). ``datapoint_num`` and ``test_id`` come
-    along when the raw frame has them. Empty when there is no rest step,
-    or that step has no raw rows.
+    Args:
+        step_type: one step type, or several. ``"ocv"`` means both
+            ``ocvrlx_up`` and ``ocvrlx_down``, as in ``get_step_numbers``.
+
+    Raises:
+        ValueError: nothing was given, or a name is not a step type.
     """
+    names = [step_type] if isinstance(step_type, str) else list(step_type or ())
+    if not names:
+        raise ValueError("step_type is empty; give one step type or several")
+    resolved: list[str] = []
+    for name in names:
+        if name == "ocv":
+            resolved.extend(_OCV_STEP_TYPES)
+        elif name in STEP_TYPES:
+            resolved.append(name)
+        else:
+            raise ValueError(
+                f"unknown step type {name!r} (known: {', '.join(STEP_TYPES)}, "
+                "and 'ocv' for both ocvrlx types)"
+            )
+    return tuple(dict.fromkeys(resolved))
+
+
+def get_first_rest(
+    cell, step_type="rest", all_steps=False
+) -> "externals.pandas.DataFrame":
+    """Raw rows of the earliest step of a type, or of every step of it.
+
+    Steps are ordered by ``datapoint_num_first`` (legacy tables say
+    ``point_first``), then cycle and step. When a step row has a first and
+    last datapoint, raw rows outside that window are dropped, so a later
+    ustep that reuses the step number stays out.
+
+    Args:
+        cell: the ``CellpyCell``.
+        step_type (str or sequence of str): the type must match exactly, so
+            ``rest`` leaves out ``ocvrlx_up`` and ``ocvrlx_down``. With
+            several types, the earliest step of any of them is the first
+            one. ``"ocv"`` means both ``ocvrlx`` types.
+        all_steps (bool): return every matching step, not only the first.
+
+    Returns:
+        A frame with stable names (``cycle_num``, ``step_num``,
+        ``step_time``, ``test_time``, ``potential``), then ``step_type`` and
+        ``step_order`` (1 for the first matching step, 2 for the next).
+        ``datapoint_num`` and ``test_id`` come along when the raw frame has
+        them. Empty when no step matches or the steps have no raw rows. A
+        cell that holds several tests is treated as one.
+    """
+    step_types = resolve_step_types(step_type)
     steps = getattr(getattr(cell, "data", None), "steps", None)
     raw = getattr(getattr(cell, "data", None), "raw", None)
     if steps is None or raw is None or len(steps) == 0 or len(raw) == 0:
@@ -772,18 +821,19 @@ def get_first_rest(cell) -> "externals.pandas.DataFrame":
             "make_step_table() must run before get_first_rest"
         )
 
-    rests = steps.loc[steps[type_col].astype("string") == _REST_STEP_TYPE]
-    if rests.empty:
+    selected = steps.loc[steps[type_col].astype("string").isin(step_types)]
+    if selected.empty:
         return _empty_rest_trace()
 
     order = []
     for name in _REST_ORDER:
-        col = _frame_column(rests, step_headers, name)
+        col = _frame_column(selected, step_headers, name)
         if col is not None and col not in order:
             order.append(col)
     if order:
-        rests = rests.sort_values(order, kind="mergesort")
-    first = rests.iloc[0]
+        selected = selected.sort_values(order, kind="mergesort")
+    if not all_steps:
+        selected = selected.iloc[:1]
 
     cycle_col = _frame_column(steps, step_headers, "cycle_num")
     step_col = _frame_column(steps, step_headers, "step_num")
@@ -791,40 +841,67 @@ def get_first_rest(cell) -> "externals.pandas.DataFrame":
     raw_step = _frame_column(raw, raw_headers, "step_num")
     if None in (cycle_col, step_col, raw_cycle, raw_step):
         raise ValueError(
-            "cannot match a rest step to raw rows: a cycle or step column is missing"
+            "cannot match a step to raw rows: a cycle or step column is missing"
         )
-
-    mask = (raw[raw_cycle] == first[cycle_col]) & (raw[raw_step] == first[step_col])
     step_test = _frame_column(steps, step_headers, "test_id")
-    raw_test = _frame_column(raw, raw_headers, "test_id")
-    if step_test and raw_test and externals.pandas.notna(first[step_test]):
-        mask = mask & (raw[raw_test] == first[step_test])
-
-    # A later ustep can reuse the same cycle and step number. Keep only the
-    # datapoint window of this step row.
+    # A cell from an old HDF5 file can have 0 in the steps and the tester's own
+    # id in the raw rows. With one test there is nothing to separate anyway.
+    if step_test is not None and steps[step_test].nunique() < 2:
+        step_test = None
     point_first = _frame_column(steps, step_headers, "datapoint_num_first", "point_first")
     point_last = _frame_column(steps, step_headers, "datapoint_num_last", "point_last")
-    raw_point = _frame_column(raw, raw_headers, "datapoint_num", "data_point")
-    if point_first and point_last and raw_point:
-        lo = first[point_first]
-        hi = first[point_last]
-        if externals.pandas.notna(lo) and externals.pandas.notna(hi):
-            left, right = (lo, hi) if lo <= hi else (hi, lo)
-            mask = mask & raw[raw_point].between(left, right)
 
     wanted: list[str] = []
     rename: dict[str, str] = {}
     for name in _REST_TRACE_NAMES:
         src = _frame_column(raw, raw_headers, name)
+        # Older raw tables spell the datapoint column ``data_point``.
+        if src is None and name == "datapoint_num":
+            src = _frame_column(raw, raw_headers, "data_point")
         if src is not None and src not in wanted:
             wanted.append(src)
             rename[src] = name
-    selected = raw.loc[mask, wanted].rename(columns=rename)
-    if selected.empty:
-        return _empty_rest_trace()
-    if "datapoint_num" in selected.columns:
-        selected = selected.sort_values("datapoint_num", kind="mergesort")
-    elif "step_time" in selected.columns:
-        selected = selected.sort_values("step_time", kind="mergesort")
-    return selected.reset_index(drop=True)
 
+    # Group the raw rows once: a mask over the whole raw frame for every step
+    # is slow when a long test has thousands of steps.
+    candidates = raw.loc[
+        raw[raw_cycle].isin(selected[cycle_col]) & raw[raw_step].isin(selected[step_col]),
+        wanted,
+    ].rename(columns=rename)
+    rows_of_step = candidates.groupby(["cycle_num", "step_num"]).indices
+
+    traces = []
+    for step in selected.to_dict("records"):
+        positions = rows_of_step.get((step[cycle_col], step[step_col]))
+        if positions is None:
+            continue
+        trace = _rows_inside_step(
+            candidates.iloc[positions],
+            test_id=step.get(step_test),
+            first=step.get(point_first),
+            last=step.get(point_last),
+        )
+        if trace.empty:
+            continue
+        traces.append(trace.assign(step_type=step[type_col], step_order=len(traces) + 1))
+    if not traces:
+        return _empty_rest_trace()
+    return externals.pandas.concat(traces, ignore_index=True)
+
+
+def _rows_inside_step(rows, *, test_id, first, last) -> "externals.pandas.DataFrame":
+    """The raw rows of one cycle and step number that belong to one step row.
+
+    Another test can use the same cycle and step number, and so can a later
+    ustep, so the test and the datapoint window are checked too. ``None`` or
+    a missing value skips that check.
+    """
+    notna = externals.pandas.notna
+    if "test_id" in rows.columns and notna(test_id):
+        rows = rows.loc[rows["test_id"] == test_id]
+    if "datapoint_num" in rows.columns and notna(first) and notna(last):
+        rows = rows.loc[rows["datapoint_num"].between(min(first, last), max(first, last))]
+    for name in ("datapoint_num", "step_time"):
+        if name in rows.columns:
+            return rows.sort_values(name, kind="mergesort")
+    return rows
