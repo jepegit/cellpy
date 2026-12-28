@@ -93,11 +93,8 @@ def test_values_set_by_the_user_are_kept(way, cell_and_file):
     assert {name: getattr(cell, name) for name in SET_BY_USER} == SET_BY_USER
 
 
-def test_cell_name_is_kept(request, way, cell_and_file):
+def test_cell_name_is_kept(way, cell_and_file):
     cell, raw_file = cell_and_file
-    if way is WAYS["full reload update"] and cell.cellpy_file_name is not None:
-        reason = "a full reload renames a reopened cell after its raw file (found in #1428)"
-        request.applymarker(pytest.mark.xfail(reason=reason, strict=True))
     assert cell.cell_name == CELL_NAME
     _get_more_rows(way, cell, raw_file)
     assert cell.cell_name == CELL_NAME
