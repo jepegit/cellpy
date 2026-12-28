@@ -15,7 +15,7 @@ from cellpy.readers import cellreader
 pytestmark = pytest.mark.essential
 
 # Lower these in every pull request that moves code out of the class.
-MAX_CODE_LINES = 2620
+MAX_CODE_LINES = 2619
 MAX_METHODS = 161
 
 HOW_TO_FIX = (
