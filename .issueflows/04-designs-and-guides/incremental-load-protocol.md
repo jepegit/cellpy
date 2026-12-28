@@ -90,7 +90,7 @@ The public consumer of the protocol, in `cellpy/readers/cellreader.py`
   (`_align_dtypes`; harmonize can yield Int32 where raw has Int64), then
   goes through `_update_from_raw_rows` → `core.update_core_data` with the
   by-value inputs cellpy owns (`nom_cap_abs`, current factor, raw limits),
-  `_add_summary_extras`, and `_refresh_scaled_summary_columns`.
+  `_add_summary_extras`, and `summaries.refresh_scaled_summary_columns`.
   `find_ir` follows whether the current summary has `ir_charge`.
 - **No step table** (`auto_summary=False`, #1443): the incremental path calls
   `make_step_table()` on the loaded raw first, since core joins the new step

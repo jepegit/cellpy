@@ -14,7 +14,7 @@ import warnings
 from typing import TYPE_CHECKING
 
 import cellpy.config as config
-from cellpy.readers import externals
+from cellpy.readers import externals, summaries
 
 if TYPE_CHECKING:
     from cellpy.readers.cellreader import CellpyCell
@@ -62,7 +62,7 @@ def make_step_table(
     if add_c_rate:
         # remark that no unit conversion is done with the current values!
         logger.debug("resolving nominal capacity for c-rate")
-        nom_cap_abs = cell._resolve_nom_cap_abs(cell.data, nom_cap_specifics=nom_cap_specifics)
+        nom_cap_abs = summaries.absolute_nominal_capacity(cell, cell.data, nom_cap_specifics=nom_cap_specifics)
 
     core_kwargs = dict(
         raw_limits=cell.raw_limits,

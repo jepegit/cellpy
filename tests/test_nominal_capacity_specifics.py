@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 import cellpy
+from cellpy.readers import summaries
 
 pytestmark = pytest.mark.essential
 
@@ -17,7 +18,7 @@ PEC_FILE = Path(__file__).resolve().parents[1] / "testdata" / "data" / "pec.csv"
 USERS = {
     "steps": lambda cell, **options: cell.make_step_table(**options),
     "summary": lambda cell, **options: cell.make_summary(**options),
-    "refresh": lambda cell, **options: cell._refresh_scaled_summary_columns(**options),
+    "refresh": lambda cell, **options: summaries.refresh_scaled_summary_columns(cell, **options),
 }
 
 
