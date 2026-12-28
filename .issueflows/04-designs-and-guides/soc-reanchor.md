@@ -51,7 +51,7 @@ today's behaviour (same values, no new column).
   `soc_cycle_order` and `soc_deep_discharge_fraction`, so a refresh rebuilds
   with the same placement. `refresh_after` restores them; a direct
   `add_soc()` uses its own arguments (like `anchor` / `carry` already did).
-- **Refresh order.** `refresh_after` now rebuilds SoC after `_refresh_c_rates`
+- **Refresh order.** `refresh_after` now rebuilds SoC after `summaries._refresh_c_rates`
   (was before), so an RPT re-anchor matches on the new step `c_rate`.
 - **Same nominal.** RPT matching reads step `c_rate` from the cell's nominal;
   an `add_soc(nom_cap=...)` override that differs warns.
