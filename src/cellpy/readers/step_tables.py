@@ -49,9 +49,6 @@ def make_step_table(
 
     time_00 = time.time()
 
-    if nom_cap_specifics is None:
-        nom_cap_specifics = cell.nom_cap_specifics
-
     if profiling:
         print("PROFILING MAKE_STEP_TABLE".center(80, "="))
 
@@ -65,15 +62,7 @@ def make_step_table(
     if add_c_rate:
         # remark that no unit conversion is done with the current values!
         logger.debug("resolving nominal capacity for c-rate")
-        nom_cap_abs = cell.data.nom_cap
-        if nom_cap_specifics == "gravimetric":
-            nom_cap_abs = cell.nominal_capacity_as_absolute(nom_cap_abs, cell.data.mass, nom_cap_specifics)
-        elif nom_cap_specifics == "areal":
-            nom_cap_abs = cell.nominal_capacity_as_absolute(
-                nom_cap_abs, cell.data.active_electrode_area, nom_cap_specifics
-            )
-        elif nom_cap_specifics == "absolute":
-            nom_cap_abs = cell.nominal_capacity_as_absolute(nom_cap_abs, 1.0, nom_cap_specifics)
+        nom_cap_abs = cell._resolve_nom_cap_abs(cell.data, nom_cap_specifics=nom_cap_specifics)
 
     core_kwargs = dict(
         raw_limits=cell.raw_limits,

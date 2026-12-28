@@ -4112,26 +4112,32 @@ class CellpyCell:
         self._refresh_soc_columns_if_present()
         return self
 
-    def _resolve_nom_cap_abs(self, data, nom_cap=None, nom_cap_specifics=None):
-        """Resolve absolute nominal capacity from cell meta / overrides."""
+    def _resolve_nom_cap_abs(self, data, nom_cap=None, nom_cap_specifics=None, mass=None):
+        """Absolute nominal capacity (Ah) for the C-rates and the equivalent cycles.
+
+        The only place where it is worked out. Values that are not given are
+        taken from ``data`` and the cell; a missing mass counts as 1.0 and
+        missing specifics as gravimetric.
+
+        Raises:
+            ValueError: for unknown ``nom_cap_specifics``.
+            NotImplementedError: for volumetric ones.
+        """
         if nom_cap_specifics is None:
             nom_cap_specifics = self.nom_cap_specifics
+        if nom_cap_specifics is None:
+            nom_cap_specifics = "gravimetric"
         if nom_cap is None:
             nom_cap = data.nom_cap
-        mass = data.mass or 1.0
         if nom_cap_specifics == "gravimetric":
-            return self.nominal_capacity_as_absolute(nom_cap, mass, nom_cap_specifics)
-        if nom_cap_specifics == "areal":
-            return self.nominal_capacity_as_absolute(
-                nom_cap, data.active_electrode_area, nom_cap_specifics
-            )
-        if nom_cap_specifics == "absolute":
-            return self.nominal_capacity_as_absolute(nom_cap, 1.0, nom_cap_specifics)
-        if nom_cap_specifics == "volumetric":
-            return self.nominal_capacity_as_absolute(
-                nom_cap, data.volume, nom_cap_specifics
-            )
-        raise ValueError(f"Unknown nom_cap_specifics: {nom_cap_specifics!r}")
+            specific = mass or data.mass or 1.0
+        elif nom_cap_specifics == "areal":
+            specific = data.active_electrode_area
+        elif nom_cap_specifics in ("absolute", "volumetric"):
+            specific = 1.0
+        else:
+            raise ValueError(f"Unknown nom_cap_specifics: {nom_cap_specifics!r}")
+        return self.nominal_capacity_as_absolute(nom_cap, specific, nom_cap_specifics)
 
     def _refresh_scaled_summary_columns(
         self,
@@ -4359,7 +4365,7 @@ class CellpyCell:
             remove_duplicates (bool): if True, duplicates will be removed from the summary.
             normalization_cycles (int or list of int): cycles to use for normalization.
             nom_cap (float or str): nominal capacity (if None, the nominal capacity from the data will be used).
-            nom_cap_specifics (str): gravimetric, areal, or volumetric.
+            nom_cap_specifics (str): "gravimetric", "areal", or "absolute".
             create_copy (bool): if True, a copy of the cellpy object will be returned.
             exclude_step_types (list of str): step-type *prefixes* whose capacity
                 contributions are excluded from the summary.
@@ -4485,9 +4491,6 @@ class CellpyCell:
             else:
                 warnings.warn(f"Unknown keyword argument: {k}")
 
-        # TODO: add this to arguments and possible prms:
-        if nom_cap_specifics is None:
-            nom_cap_specifics = self.nom_cap_specifics
         specifics = ["gravimetric", "areal", "absolute"]
         # Polars Phase A (#457): keys live in columns, never in an index.
         cycle_index_as_index = False
@@ -4499,11 +4502,8 @@ class CellpyCell:
         else:
             data = self.data
 
-        if not mass:
-            mass = data.mass or 1.0
-        else:
-            if update_mass:
-                data.mass = mass
+        if mass and update_mass:
+            data.mass = mass
 
         if use_cellpy_stat_file:
             warnings.warn(
@@ -4519,30 +4519,9 @@ class CellpyCell:
         # (i.e. in units of for example mAh/g), but now we need it in absolute units (e.g. Ah). The plan
         # is to set stuff like this during initiation of the cell (but not yet)
 
-        # generating absolute nominal capacity (this should be refactored):
-        if nom_cap_specifics == "gravimetric":
-            nom_cap_abs = self.nominal_capacity_as_absolute(
-                nom_cap, mass, nom_cap_specifics
-            )
-        elif nom_cap_specifics == "areal":
-            nom_cap_abs = self.nominal_capacity_as_absolute(
-                nom_cap, data.active_electrode_area, nom_cap_specifics
-            )
-        elif nom_cap_specifics == "absolute":
-            nom_cap_abs = self.nominal_capacity_as_absolute(
-                nom_cap, 1.0, nom_cap_specifics
-            )
-
-        # TODO: this will break because cell.volume (data.volume) is not set yet
-        elif nom_cap_specifics == "volumetric":
-            nom_cap_abs = self.nominal_capacity_as_absolute(
-                nom_cap, data.volume, nom_cap_specifics
-            )
-
-        else:
-            nom_cap_abs = self.nominal_capacity_as_absolute(
-                nom_cap, mass, nom_cap_specifics
-            )
+        nom_cap_abs = self._resolve_nom_cap_abs(
+            data, nom_cap=nom_cap, nom_cap_specifics=nom_cap_specifics, mass=mass
+        )
 
         # ensuring that a step table exists:
         if ensure_step_table:
