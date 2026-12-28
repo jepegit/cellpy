@@ -207,19 +207,19 @@ current issue**. `/iflow-doctor` may audit the whole suite against this table.
 | tests/test_load_since.py::test_arbin_sql_query_gets_a_datapoint_clause | yes | yes | arbin_sql._query_sql | #780 | SQL clause on the fully qualified table |
 | tests/test_cell_update.py::test_update_on_unchanged_source_is_a_noop | yes | yes | CellpyCell.update / _raw_sources_changed | #164 | size+mtime unchanged → False |
 | tests/test_cell_update.py::test_update_after_growth_equals_full_load | yes | yes | CellpyCell.update (incremental) | #164 | head + grown tail == full cellpy.get |
-| tests/test_cell_update.py::test_update_twice_tracks_the_marker | yes | yes | CellpyCell._marker_from_raw / _load_marker | #164 | two growths; marker rewinds |
-| tests/test_cell_update.py::test_update_refreshes_file_id | yes | yes | CellpyCell._refresh_fid | #164 | size / last_data_point / lengths; second update no-op |
+| tests/test_cell_update.py::test_update_twice_tracks_the_marker | yes | yes | updating._marker_from_raw / _load_marker | #164 | two growths; marker rewinds |
+| tests/test_cell_update.py::test_update_refreshes_file_id | yes | yes | updating._refresh_fid | #164 | size / last_data_point / lengths; second update no-op |
 | tests/test_cell_update.py::test_update_after_cellpy_file_round_trip | yes | yes | raw_loading.ensure_loader | #164 | loader from provenance; mass kept |
-| tests/test_cell_update.py::test_update_falls_back_to_full_reload_and_keeps_meta | yes | yes | CellpyCell._update_full_reload | #164 | single-cycle head → core rejects → reload |
+| tests/test_cell_update.py::test_update_falls_back_to_full_reload_and_keeps_meta | yes | yes | updating._update_full_reload | #164 | single-cycle head → core rejects → reload |
 | tests/test_cell_update.py::test_update_force_reloads_an_unchanged_source | yes | yes | CellpyCell.update(force=True) | #164 | |
 | tests/test_cell_update.py::test_update_without_raw_source_raises | yes | yes | CellpyCell.update | #164 | NoDataFound |
 | tests/test_cell_update.py::test_update_uses_full_reload_for_non_incremental_loader | yes | yes | CellpyCell.update (protocol gate) | #164 | loader without load_since → full reload |
 | tests/test_append_raw.py::test_multi_file_raw_matches_per_file_offsets | yes | yes | CellpyCell.from_raw multi-file | #1226 | single concat == per-file offset arithmetic |
 | tests/test_append_raw.py::test_append_raw_matches_full_build | yes | yes | CellpyCell.append_raw | #1226 | == get([f1,f2,f3]); loader reads only new file |
 | tests/test_append_raw.py::test_append_raw_into_cellpy_file | yes | yes | CellpyCell.append_raw + save | #1226 | v9 round trip before and after append |
-| tests/test_append_raw.py::test_append_raw_skips_recorded_files | yes | yes | CellpyCell._raw_file_recorded | #1226 | name + size + mtime |
-| tests/test_append_raw.py::test_append_raw_onto_single_file_cell | yes | yes | CellpyCell._continuation_raw (harmonized base) | #1226 | steps/summary == full build; raw keeps harmonized extras |
-| tests/test_append_raw.py::test_append_raw_rejects_changed_recorded_file | yes | yes | CellpyCell._raw_file_recorded | #1226 | ValueError |
+| tests/test_append_raw.py::test_append_raw_skips_recorded_files | yes | yes | updating.raw_file_recorded | #1226 | name + size + mtime |
+| tests/test_append_raw.py::test_append_raw_onto_single_file_cell | yes | yes | updating._continuation_raw (harmonized base) | #1226 | steps/summary == full build; raw keeps harmonized extras |
+| tests/test_append_raw.py::test_append_raw_rejects_changed_recorded_file | yes | yes | updating.raw_file_recorded | #1226 | ValueError |
 | tests/test_append_raw.py::test_append_raw_rejects_legacy_cell | yes | yes | CellpyCell.append_raw | #1226 | native schema only |
 | tests/test_streaming_build.py::test_build_continuation_matches_append_raw | yes | yes | streaming.build_cellpy_file (continuation) | #1226 | == get(f1)+append_raw(rest); PEC, Neware split mid-step, Arbin (mdbtools) |
 | tests/test_streaming_build.py::test_build_continuation_steps_and_summary_match_multi_file_get | yes | yes | streaming.build_cellpy_file | #1226 | steps (key-sorted) / summary == get([...]) values |
@@ -319,10 +319,10 @@ current issue**. `/iflow-doctor` may audit the whole suite against this table.
 | tests/test_batch_from_source.py::test_from_source_builds_pages_like_a_journal | yes | | Batch.from_source | #1107 | |
 | tests/test_batch_from_source.py::test_update_loads_pointed_files_and_stamps_links | yes | | Batch.update → _stamp_external_links | #1107 | loads testdata |
 | tests/test_batch_from_source.py (other 7) | no | | naming, duplicates, file_search=False, session round-trip, strict/no-record errors | #1107 | offline |
-| tests/test_source_file_hints.py::test_mtime_epoch | yes | yes | cellreader._mtime_epoch | #1124 | offline, parametrized |
-| tests/test_source_file_hints.py::test_hint_matches_only_when_every_recorded_stat_agrees | yes | yes | cellreader._source_hint_matches_loaded | #1124 | offline |
+| tests/test_source_file_hints.py::test_mtime_epoch | yes | yes | updating._mtime_epoch | #1124 | offline, parametrized |
+| tests/test_source_file_hints.py::test_hint_matches_only_when_every_recorded_stat_agrees | yes | yes | updating._source_hint_matches_loaded | #1124 | offline |
 | tests/test_source_file_hints.py::test_link_keeps_stat_carrying_raw_refs_and_round_trips | yes | yes | MetaRecord.link / ExternalLink.file_refs dict round trip | #1124 | byte-identical old docs |
-| tests/test_source_file_hints.py::test_matching_hint_skips_stat | yes | yes | CellpyCell._raw_sources_changed hint path | #1124 | OtherPath.stat spy, loads testdata .res |
+| tests/test_source_file_hints.py::test_matching_hint_skips_stat | yes | yes | updating._raw_sources_changed hint path | #1124 | OtherPath.stat spy, loads testdata .res |
 | tests/test_source_file_hints.py::test_differing_size_falls_back_to_stat | yes | yes | hint mismatch → stat | #1124 | proves the spy sees stat |
 | tests/test_source_file_hints.py::test_record_without_stats_behaves_as_today | yes | yes | no-hint parity | #1124 | today's behaviour kept |
 | tests/test_source_file_hints.py (other 6) | no | | mtime-only, bad mtime, force, save/load, re-fetch, batch refresh | #1124 | uses testdata .res |

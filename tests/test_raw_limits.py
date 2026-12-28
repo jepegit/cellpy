@@ -9,6 +9,7 @@ import pytest
 
 import cellpy
 from cellpy.parameters.internal_settings import get_default_raw_limits, merge_raw_limits
+from cellpy.readers import updating
 from cellpy.readers.cellpy_file.format import META_JSON_NAME
 from cellpy.readers.instruments.pec_csv import PecCsvReader
 
@@ -199,7 +200,7 @@ def test_incremental_update_keeps_limits_set_by_hand(tmp_path, monkeypatch):
     own_limits = {**dict(cell.raw_limits), "current_hard": 0.05}
     cell.raw_limits = own_limits
     reopened = _reopen(cell, tmp_path / "own_limits.cellpy")
-    monkeypatch.setattr(reopened, "_update_full_reload", lambda *a, **k: pytest.fail("not incremental"))
+    monkeypatch.setattr(updating, "_update_full_reload", lambda *a, **k: pytest.fail("not incremental"))
 
     assert reopened.update(force=True, model=NEWARE_KWARGS["model"])
 
