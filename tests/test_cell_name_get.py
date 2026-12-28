@@ -132,3 +132,43 @@ def test_cell_name_of_several_files_follows_the_file_order():
     cell._invent_a_cell_name(files, override=True)
 
     assert cell.cell_name == "20210210_FC_03-20210210_FC_01-20210210_FC_04-20210210_FC_02"
+
+
+@pytest.mark.parametrize("suffix", [".cellpy", ".h5"])
+@pytest.mark.parametrize("reopened", [False, True])
+def test_name_set_on_a_loaded_cell_is_saved(tmp_path, suffix, reopened):
+    cell = cellpy.get(CUSTOM_CSV, **RAW_KWARGS)
+    if reopened:
+        first = tmp_path / "first.cellpy"
+        cell.save(first)
+        cell = cellpy.get(first, testing=True)
+
+    cell.cell_name = "SAL_010"
+    assert cell.data.cell_name == "SAL_010"
+
+    path = tmp_path / f"second{suffix}"
+    cell.save(path)
+    assert cellpy.get(path, testing=True).cell_name == "SAL_010"
+
+
+def test_naming_the_parts_of_a_split_cell_keeps_the_names_apart():
+    """The parts shared one metadata object with the cell they came from."""
+    cell = cellpy.get(CUSTOM_CSV, **RAW_KWARGS)
+    first, second = CellpyCell.vacant(cell), CellpyCell.vacant(cell)
+
+    first.cell_name = "first"
+    second.cell_name = "second"
+
+    names = [c.data.cell_name for c in (cell, first, second)]
+    assert names == ["custom_data_001", "first", "second"]
+
+
+def test_name_from_the_loader_is_kept_when_there_is_no_filename():
+    cell = CellpyCell(initialize=True)
+    cell.data.cell_name = "from_loader"
+    cell._invent_a_cell_name(None)
+    assert cell.data.cell_name == "from_loader"
+
+    unnamed = CellpyCell(initialize=True)
+    unnamed._invent_a_cell_name(None)
+    assert unnamed.cell_name == "nameless"

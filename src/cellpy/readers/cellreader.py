@@ -671,15 +671,14 @@ class CellpyCell:
 
     @cell_name.setter
     def cell_name(self, n):
-        """sets the session name"""
+        """Sets the session name and the name that is saved with the data."""
 
         self._cell_name = n
-        if not self.data.cell_name:
-            self.data.cell_name = n
+        self.data.cell_name = n
 
     def _invent_a_cell_name(self, filename=None, override=False):
         if filename is None:
-            self.cell_name = "nameless"
+            self.cell_name = self.data.cell_name or "nameless"
             return
         if self.cell_name and not override:
             return
@@ -897,7 +896,8 @@ class CellpyCell:
 
         new_cell = cls(initialize=True)
         if cell is not None:
-            new_cell.data.meta_common = cell.data.meta_common
+            # A copy, so that naming the new cell does not rename the original.
+            new_cell.data.meta_common = copy.copy(cell.data.meta_common)
             new_cell.data.meta_test_dependent = cell.data.meta_test_dependent
             new_cell.data._extra_tests = dict(cell.data._extra_tests)
             new_cell.data._active_test_id = cell.data._active_test_id
