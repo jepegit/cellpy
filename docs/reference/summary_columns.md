@@ -282,6 +282,20 @@ source was used.
 `steps.potential_mean` is a plain mean of the logged rows, not E / Q. It
 differs whenever the current or the logging interval changes inside a step.
 
+## After `update()` and `append_raw()`
+
+The SOC and energy columns, like those of `add_step_ir()`, are made again when
+`c.update()` or `c.append_raw()` adds raw rows, with the options you gave
+(#1433). A plain `make_summary()` removes them. Two limits:
+
+- The options are not stored in the `.cellpy` file. A reopened cell gets the
+  default options, with a warning; call the method again if you used others.
+- `exclude_step_types` is not kept. The refreshed capacities and energies
+  include every step, with a warning if the summary has energy columns.
+
+`append_to_cellpy_file` drops the energy columns, with a warning, because it
+holds only some of the raw rows in memory.
+
 ## Columns you may not see
 
 The schema declares more than the summary engine currently fills in. These are
