@@ -331,3 +331,30 @@ Materials:
     assert data["reader"]["cycle_mode"] == "cathode"
     assert data["defaults"]["cell_info"]["comment"] == "hello"
     assert data["defaults"]["materials"]["default_material"] == "graphite"
+
+
+@pytest.mark.essential
+def test_default_tester_without_config_files():
+    """cellpy can be used as a library, with no user config file (#165)."""
+    from cellpy.readers.cellreader import CellpyCell
+
+    reload(options=LoadOptions(skip_files=True, skip_env=True))
+
+    assert CellpyCell().tester == "arbin_res"
+
+
+def test_default_tester_when_config_file_does_not_name_one(tmp_path):
+    from cellpy.readers.cellreader import CellpyCell
+
+    config_file = tmp_path / "config.toml"
+    config_file.write_text('[paths]\nrawdatadir = "raw"\n')
+    reload(options=LoadOptions(user_config_file=config_file, skip_env=True))
+
+    assert CellpyCell().tester == "arbin_res"
+
+
+def test_unknown_instrument_error_names_the_instrument():
+    from cellpy.readers.cellreader import CellpyCell
+
+    with pytest.raises(ValueError, match="unknown instrument: 'no_such_tester'"):
+        CellpyCell(tester="no_such_tester")
