@@ -40,7 +40,7 @@ from typing import IO, Sequence, Union
 import numpy as np
 
 from cellpy.exceptions import EmptyRawFile, LoaderError
-from cellpy.readers import externals
+from cellpy.readers import externals, raw_loading
 from cellpy.readers.cellpy_file import v9 as cellpy_file_v9
 from cellpy.readers.cellpy_file.format import V9_RAW_PARQUET
 
@@ -911,7 +911,7 @@ def _fold(cell, file_name, mode: str, kwargs: dict, spool: _RawSpool, chunk_rows
         if cell._raw_file_recorded(file_name):
             return
         chunks = _chunked_read(chunk_rows, _cell_instrument(cell, kwargs))
-        cell._ensure_loader_for_update(**kwargs)
+        raw_loading.ensure_loader(cell, **kwargs)
         spool.start_step_stats(cell)
         spool.begin_file(cell)  # after the rows of the files before are written
         shift = cell._append_raw_file(file_name, fold=lambda rows: spool.fold(cell, rows), chunked=chunks)

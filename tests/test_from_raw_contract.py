@@ -72,17 +72,17 @@ def test_off_switch_does_not_reach_a_ported_loader(monkeypatch):
     only for a loader still on the cellpy 1 shell; every built-in loader is
     ported (#1368), so pec_csv still reads through the contract."""
     from cellpy import config
-    from cellpy.readers.cellreader import CellpyCell
+    from cellpy.readers import raw_loading
 
     monkeypatch.setattr(config.reader, "use_harmonized_raw", False)
     calls = []
-    original = CellpyCell._from_raw_native
+    original = raw_loading._from_raw_native
 
-    def spy(self, **kwargs):
+    def spy(cell, **kwargs):
         calls.append(1)
-        return original(self, **kwargs)
+        return original(cell, **kwargs)
 
-    monkeypatch.setattr(CellpyCell, "_from_raw_native", spy)
+    monkeypatch.setattr(raw_loading, "_from_raw_native", spy)
     raw = _raw([CASES["pec_csv"]], "pec_csv")
     assert len(raw)
     assert calls
