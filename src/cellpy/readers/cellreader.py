@@ -33,6 +33,7 @@ from . import externals as externals
 from cellpy.readers import data_structures as ds
 from cellpy.exporters import tabular as exporters_tabular
 from cellpy.readers import capacity_curves
+from cellpy.readers import merger
 from cellpy.readers import slicing
 from cellpy.readers import summary_extras
 from cellpy.readers import test_meta
@@ -150,33 +151,11 @@ def _frame_to_pandas(frame):
     return frame.to_pandas() if hasattr(frame, "to_pandas") else frame
 
 
-def _max_or(frame, column, previous):
-    """Running max of ``column`` over the frames seen so far (``None`` = none yet)."""
-    if column not in frame.columns or not len(frame):
-        return previous
-    current = frame[column].max()
-    return current if previous is None else max(previous, current)
-
-
 def _null_column(index, dtype):
     """An all-null column for ``index`` of ``dtype`` (float for integer and bool, which hold no null)."""
     if getattr(dtype, "kind", None) in "iub":
         dtype = "float64"
     return externals.pandas.Series(index=index, dtype=dtype)
-
-
-def _shift_continuation_raw(
-    raw, *, last_data_point, last_cycle, diff_time, data_point_col, cycle_col, test_time_col
-):
-    """Offset a continuation file's raw (in place) to follow the frames before it.
-
-    Data points and cycles continue from the last ones seen; test time is
-    shifted by the difference between the two files' start times. Same
-    arithmetic as a multi-file ``from_raw`` / ``merge(mode="continuation")``.
-    """
-    raw[data_point_col] = raw[data_point_col] + (last_data_point or 0)
-    raw[cycle_col] = raw[cycle_col] + (last_cycle or 0)
-    raw[test_time_col] = raw[test_time_col] + diff_time
 
 
 def _drop_step_ir(steps):
@@ -1624,13 +1603,14 @@ class CellpyCell:
             else:
                 _module_logger.debug("continuing reading files...")
                 if recalc:
-                    _shift_continuation_raw(
+                    merger.shift_continuation_raw(
                         new_data.raw,
                         last_data_point=last_data_point,
                         last_cycle=last_cycle,
-                        diff_time=self._continuation_time_shift(
+                        diff_time=merger.continuation_time_shift(
                             data.meta_common.start_datetime,
                             new_data.meta_common.start_datetime,
+                            tester=self.tester,
                         ),
                         data_point_col=headers_normal.data_point_txt,
                         cycle_col=headers_normal.cycle_index_txt,
@@ -1642,8 +1622,8 @@ class CellpyCell:
                 data.raw_data_files.extend(new_data.raw_data_files)
                 data.raw_data_files_length.extend(new_data.raw_data_files_length)
             raw_frames.append(new_data.raw)
-            last_data_point = _max_or(new_data.raw, headers_normal.data_point_txt, last_data_point)
-            last_cycle = _max_or(new_data.raw, headers_normal.cycle_index_txt, last_cycle)
+            last_data_point = merger.max_or(new_data.raw, headers_normal.data_point_txt, last_data_point)
+            last_cycle = merger.max_or(new_data.raw, headers_normal.cycle_index_txt, last_cycle)
 
         if len(raw_frames) > 1:
             data.raw = externals.pandas.concat(raw_frames, ignore_index=True)
@@ -1742,13 +1722,14 @@ class CellpyCell:
                     data = new_data
                 else:
                     if recalc:
-                        _shift_continuation_raw(
+                        merger.shift_continuation_raw(
                             raw,
                             last_data_point=last_data_point,
                             last_cycle=last_cycle,
-                            diff_time=self._continuation_time_shift(
+                            diff_time=merger.continuation_time_shift(
                                 data.meta_common.start_datetime,
                                 new_data.meta_common.start_datetime,
+                                tester=self.tester,
                             ),
                             data_point_col=s.datapoint_num,
                             cycle_col=s.cycle_num,
@@ -1763,8 +1744,8 @@ class CellpyCell:
                     else:
                         data.raw_data_files_length[-1] += len(raw)
                 raw_frames.append(raw)
-                last_data_point = _max_or(raw, s.datapoint_num, last_data_point)
-                last_cycle = _max_or(raw, s.cycle_num, last_cycle)
+                last_data_point = merger.max_or(raw, s.datapoint_num, last_data_point)
+                last_cycle = merger.max_or(raw, s.cycle_num, last_cycle)
 
         if len(raw_frames) > 1:
             raw = externals.pandas.concat(raw_frames, ignore_index=True)
@@ -2619,7 +2600,7 @@ class CellpyCell:
         ``parse_kwargs`` go to the loader (``chunked=`` for a chunked
         ``pec_csv`` read, whose rows ``fold`` takes in place of
         `_fold_continuation_raw`). Returns the offsets applied to the file's
-        rows, as ``_shift_continuation_raw`` keywords.
+        rows, as ``merger.shift_continuation_raw`` keywords.
         """
         file_name = internals.OtherPath(file_name)
         if not file_name.is_external and not file_name.is_file():
@@ -2683,7 +2664,7 @@ class CellpyCell:
 
         Returns:
             ``(raw, loader_data, shift)``; ``shift`` holds the
-            ``_shift_continuation_raw`` keywords used for the file's first test.
+            ``merger.shift_continuation_raw`` keywords used for the file's first test.
         """
         from cellpy.readers.cellpy_file import translate
         from cellpy.readers.instruments.binding import ContractLoaderBinding
@@ -2703,8 +2684,8 @@ class CellpyCell:
             tests = self._read_raw_tests(file_name, **parse_kwargs)
 
         first_data = tests[0][1]
-        last_data_point = _max_or(data.raw, s.datapoint_num, None)
-        last_cycle = _max_or(data.raw, s.cycle_num, None)
+        last_data_point = merger.max_or(data.raw, s.datapoint_num, None)
+        last_cycle = merger.max_or(data.raw, s.cycle_num, None)
         frames = []
         first_shift = None
         for result, new_data in tests:
@@ -2712,20 +2693,20 @@ class CellpyCell:
             shift = dict(
                 last_data_point=last_data_point,
                 last_cycle=last_cycle,
-                diff_time=self._continuation_time_shift(
-                    data.meta_common.start_datetime, new_data.meta_common.start_datetime
+                diff_time=merger.continuation_time_shift(
+                    data.meta_common.start_datetime, new_data.meta_common.start_datetime, tester=self.tester
                 ),
                 data_point_col=s.datapoint_num,
                 cycle_col=s.cycle_num,
                 test_time_col=s.test_time,
             )
-            _shift_continuation_raw(raw, **shift)
+            merger.shift_continuation_raw(raw, **shift)
             if first_shift is None:
                 first_shift = shift
             else:
                 first_data.raw_data_files_length[-1] += len(raw)
-            last_data_point = _max_or(raw, s.datapoint_num, last_data_point)
-            last_cycle = _max_or(raw, s.cycle_num, last_cycle)
+            last_data_point = merger.max_or(raw, s.datapoint_num, last_data_point)
+            last_cycle = merger.max_or(raw, s.cycle_num, last_cycle)
             frames.append(raw)
         raw = frames[0] if len(frames) == 1 else externals.pandas.concat(frames, ignore_index=True)
         raw[s.test_id] = data.active_test_id
@@ -2972,208 +2953,7 @@ class CellpyCell:
         Returns:
             self (chainable), with ``self.data`` holding the merged object.
         """
-        from cellpy.readers import merger
-
-        if cells is None:
-            raise TypeError(
-                "merge() requires the cells/datasets to merge into this one "
-                "(a CellpyCell/Data or a sequence of them)"
-            )
-        if isinstance(cells, (CellpyCell, ds.Data)):
-            cells = [cells]
-        datas = [c.data if isinstance(c, CellpyCell) else c for c in cells]
-
-        # Native-headers flip Stage 5b: the merge machinery (_append /
-        # campaign_fold) is written against legacy column names, so on a native
-        # cell we round-trip through legacy — translate this object and copies of
-        # the participants to legacy (keeping test_id on every frame so the
-        # merge's id assignments survive), merge, then translate back to native.
-        # Copies keep the source cells' native frames intact.
-        if self.native_schema:
-            import copy as _copy
-
-            from cellpy import legacy
-            from cellpy.readers.cellpy_file import translate as _merge_translate
-
-            legacy.to_legacy(self.data, injected_test_id=False)
-            legacy_datas = []
-            for other in datas:
-                other_copy = _copy.copy(other)
-                legacy.to_legacy(other_copy, injected_test_id=False)
-                legacy_datas.append(other_copy)
-            datas = legacy_datas
-
-        if mode == "continuation":
-            _module_logger.info("Merging (continuation)")
-            for other in datas:
-                self.data = self._append(self.data, other, **kwargs)
-                for raw_data_file, file_size in zip(
-                    other.raw_data_files,
-                    other.raw_data_files_length,
-                ):
-                    self.data.raw_data_files.append(raw_data_file)
-                    self.data.raw_data_files_length.append(file_size)
-            if self.native_schema:
-                _merge_translate.to_native(self.data)
-            return self
-
-        if mode != "campaign":
-            raise ValueError(f"unknown merge mode: {mode!r}")
-
-        _module_logger.info("Merging (campaign)")
-        merger.campaign_fold_many(
-            self.data, datas, renumber_cycles=renumber_cycles, **kwargs
-        )
-        if self.native_schema:
-            _merge_translate.to_native(self.data)
-        modes = test_meta.cycle_modes_in_data(self.data)
-        if len(modes) > 1:
-            _module_logger.warning(
-                f"merged object stores tests with different cycle_modes "
-                f"{sorted(modes)}; computing steps/summary will raise "
-                f"MixedCycleModesError until per-test engine polarity lands"
-            )
-        return self
-
-    def _continuation_time_shift(self, start_time_1, start_time_2) -> float:
-        """Seconds between two files' start times (test-time offset of the second).
-
-        Accepts the loader values (datetimes; Excel day numbers for arbin_res)
-        and the ISO strings a cellpy-file round trip gives back.
-        """
-
-        def as_datetime(value):
-            if isinstance(value, str):
-                return datetime.datetime.fromisoformat(value)
-            if self.tester in ["arbin_res"]:
-                return ds.xldate_as_datetime(value)
-            return value
-
-        diff_time = (as_datetime(start_time_2) - as_datetime(start_time_1)).total_seconds()
-        if diff_time < 0:
-            _module_logger.warning("Wow! your new dataset is older than the old!")
-        _module_logger.debug(f"diff time: {diff_time}")
-        return diff_time
-
-    def _append(self, t1, t2, merge_summary=False, merge_step_table=False, recalc=True):
-        _module_logger.debug(
-            f"merging two datasets\n(merge summary = {merge_summary})\n"
-            f"(merge step table = {merge_step_table})"
-        )
-        if t1.raw.empty:
-            _module_logger.debug("OBS! the first dataset is empty")
-            _module_logger.debug(" -> merged contains only second")
-            return t2
-
-        if t2.raw.empty:
-            _module_logger.debug("OBS! the second dataset was empty")
-            _module_logger.debug(" -> merged contains only first")
-            return t1
-
-        if not isinstance(t1.loaded_from, (list, tuple)):
-            t1.loaded_from = [t1.loaded_from]
-
-        # _append runs during load, before the to_native boundary, so the
-        # frames still carry legacy names; use the legacy header singletons
-        # (identical to self.headers_* on the legacy path).
-        cycle_index_header = headers_summary.cycle_index
-        data = t1
-        if recalc:
-            diff_time = self._continuation_time_shift(
-                t1.meta_common.start_datetime, t2.meta_common.start_datetime
-            )
-            data_point_header = headers_normal.data_point_txt
-            test_time_header = headers_normal.test_time_txt
-            last_data_point = _max_or(t1.raw, data_point_header, None) or 0
-            last_cycle = _max_or(t1.raw, cycle_index_header, None) or 0
-            _shift_continuation_raw(
-                t2.raw,
-                last_data_point=last_data_point,
-                last_cycle=last_cycle,
-                diff_time=diff_time,
-                data_point_col=data_point_header,
-                cycle_col=cycle_index_header,
-                test_time_col=test_time_header,
-            )
-        else:
-            _module_logger.debug("not doing recalc")
-        # merging
-        _module_logger.debug("performing concat")
-        raw = externals.pandas.concat([t1.raw, t2.raw], ignore_index=True)
-        data.raw = raw
-        data.loaded_from.append(t2.loaded_from)
-
-        if merge_summary:
-            # checking if we already have made a summary file of these datasets
-            # (to be used if merging summaries (but not properly implemented yet))
-            if t1.summary.empty or t2.summary.empty:
-                summary_made = False
-            else:
-                summary_made = True
-
-            try:
-                _ = t1.summary[
-                    cycle_index_header
-                ]  # during loading arbin res files, a stats-frame is loaded into
-                _ = t2.summary[
-                    cycle_index_header
-                ]  # the summary. This prevents merging those.
-            except KeyError:
-                summary_made = False
-                _module_logger.info("The summary is not complete - run make_summary()")
-
-            if summary_made:
-                # check if (self-made) summary exists.
-                _module_logger.debug("merge summaries")
-                if recalc:
-                    # This part of the code is seldom ran. Careful!
-                    # mod cycle index for set 2
-                    last_cycle = max(t1.summary[cycle_index_header])
-                    t2.summary[cycle_index_header] = (
-                        t2.summary[cycle_index_header] + last_cycle
-                    )
-                    # mod test time for set 2
-                    t2.summary[test_time_header] = (
-                        t2.summary[test_time_header] + diff_time
-                    )
-                    # to-do: mod all the cumsum stuff in the summary (best to make
-                    # summary after merging) merging
-
-                    t2.summary[data_point_header] = (
-                        t2.summary[data_point_header] + last_data_point
-                    )
-
-                summary2 = externals.pandas.concat(
-                    [t1.summary, t2.summary], ignore_index=True
-                )
-
-                data.summary = summary2
-            else:
-                _module_logger.debug(
-                    "could not merge summary tables (non-existing) -create them first!"
-                )
-
-        if merge_step_table:
-            # (fixed in #507: was gated on a flag only set inside the
-            # merge_summary branch, offset the wrong frame, and NameError'd
-            # on last_cycle when recalc=False)
-            if t1.has_steps and t2.has_steps:
-                if recalc:
-                    t2.steps[self.schema.steps.cycle_num] = (
-                        t2.steps[self.schema.steps.cycle_num] + last_cycle
-                    )
-                steps2 = externals.pandas.concat(
-                    [t1.steps, t2.steps], ignore_index=True
-                )
-                data.steps = steps2
-            else:
-                _module_logger.debug(
-                    "could not merge step tables (non-existing) -create them first!"
-                )
-
-        _module_logger.debug(" -> merged with new dataset")
-        # TODO: @jepe -  update merging for more variables
-        return data
+        return merger.merge(self, cells, mode=mode, renumber_cycles=renumber_cycles, **kwargs)
 
     # TODO: check if this can be moved to helpers
     def _validate_step_table(self, simple=False):

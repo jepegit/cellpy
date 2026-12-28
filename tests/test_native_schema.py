@@ -179,9 +179,9 @@ def test_native_hdf5_save_roundtrips_via_to_legacy(native_cell, tmp_path):
     assert "voltage" in reloaded.data.raw.columns
 
 
-def test_native_campaign_merge_roundtrips_through_legacy(native_cell, parameters):
-    """Stage 5b: campaign merge on a native cell works via the legacy round-trip;
-    the result stays native and carries distinct per-source test_ids."""
+def test_native_campaign_merge_stays_native(native_cell, parameters):
+    """Campaign merge on a native cell works on native names (#1429);
+    the result is native and carries distinct per-source test_ids."""
     other = cellreader.CellpyCell(native_schema=True)
     other.from_raw(parameters.res_file_path2)
     other_native_raw_cols = set(other.data.raw.columns)
@@ -207,7 +207,7 @@ def test_native_campaign_merge_roundtrips_through_legacy(native_cell, parameters
 
 
 def test_native_continuation_merge_roundtrips(native_cell, parameters):
-    """Stage 5b: continuation merge also works on a native cell."""
+    """Continuation merge also works on a native cell."""
     other = cellreader.CellpyCell(native_schema=True)
     other.from_raw(parameters.res_file_path2)
     n_self = len(native_cell.data.raw)
