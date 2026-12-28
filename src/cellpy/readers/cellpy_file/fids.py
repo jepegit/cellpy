@@ -114,7 +114,7 @@ def _read_local_fid_table(resolved) -> tuple[list["FileID"], list[int]] | None:
 
     parent_level = fmt.root
     try:
-        with externals.pandas.HDFStore(resolved) as store:
+        with externals.pandas.HDFStore(resolved, mode="r") as store:
             fid_table = store.select(parent_level + fmt.fid_dir)
     except KeyError:
         logger.warning("no fidtable - you should update your hdf5-file")
