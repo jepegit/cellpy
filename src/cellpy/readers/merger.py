@@ -77,6 +77,9 @@ def merge(cell: "CellpyCell", cells, mode="campaign", renumber_cycles=True, **kw
     if cell.native_schema:
         # Native frames always have a test_id; also covers a native cell that was given legacy-named data.
         translate.to_native(cell.data)
+    else:
+        # An empty legacy cell can have taken over a native source.
+        translate.to_legacy(cell.data, injected_test_id=False)
     if mode == "campaign":
         _warn_if_mixed_cycle_modes(cell.data)
     return cell
@@ -185,7 +188,7 @@ def continuation_fold(left, right, *, tester=None, merge_summary=False, merge_st
     """
     if left.raw.empty:
         logger.debug("the first dataset is empty: the result is the second")
-        return _copy_with_own_files(right)
+        return _independent_copy(right)
 
     if right.raw.empty:
         logger.debug("the second dataset is empty: nothing to add")
@@ -208,14 +211,10 @@ def continuation_fold(left, right, *, tester=None, merge_summary=False, merge_st
     return left
 
 
-def _copy_with_own_files(data):
-    """A shallow copy of ``data`` with its own file lists, so later merges leave the source alone."""
-    new = copy.copy(data)
-    new.raw_data_files = list(data.raw_data_files)
-    new.raw_data_files_length = list(data.raw_data_files_length)
-    if isinstance(data.loaded_from, list):
-        new.loaded_from = list(data.loaded_from)
-    return new
+def _independent_copy(data):
+    """A copy of ``data`` that later changes do not carry back from. The rows are shared until changed."""
+    frames = (data.raw, data.steps, data.summary)
+    return copy.deepcopy(data, memo={id(frame): frame.copy(deep=False) for frame in frames})
 
 
 def _continue_frames(left, right, *, tester, merge_summary, merge_step_table, recalc) -> None:

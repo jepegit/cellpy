@@ -151,3 +151,29 @@ def test_native_many_equals_one_by_one(cells, renumber_cycles):
     merger.campaign_fold_many(first, others, renumber_cycles=renumber_cycles)
 
     _assert_same_frames(first, _copies(one_by_one))
+
+
+@pytest.mark.parametrize("as_legacy", [False, True], ids=["native", "legacy"])
+def test_an_empty_cell_shares_nothing_with_the_source(cells, as_legacy):
+    source, other, _ = [_legacy_cell(c) for c in cells] if as_legacy else cells
+    frames = _copies(source.data)
+    target = CellpyCell(initialize=True, native_schema=not as_legacy)
+    target.merge(source, mode="continuation")
+
+    target.merge(other)
+    target.data.meta_common.cell_name = "changed"
+    target.data.raw.loc[0, target.schema.raw.potential] = -1.0
+
+    assert target.data.tests.test_ids == [0, 1]
+    assert source.data.tests.test_ids == [0]
+    assert source.data.meta_common.cell_name != "changed"
+    _assert_same_frames(source.data, frames)
+
+
+def test_an_empty_legacy_cell_gets_legacy_names_from_a_native_source(cells):
+    expected = _copies(_legacy_cell(cells[0]).data)
+    target = CellpyCell(initialize=True, native_schema=False)
+
+    target.merge(cells[0], mode="continuation")
+
+    _assert_same_frames(target.data, expected)
