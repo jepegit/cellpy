@@ -663,7 +663,7 @@ def merge_raw_units(loader_units) -> CellpyUnits:
     """Overlay instrument-declared raw units onto the defaults.
 
     Single source for the merge used both by loaders (stamping
-    ``data.raw_units`` at load time) and by ``CellpyCell._set_raw_units``.
+    ``data.raw_units`` at load time) and by ``readers.raw_loading``.
     Unknown unit labels are logged and skipped.
     """
     raw_units = get_default_raw_units()

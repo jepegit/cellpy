@@ -64,7 +64,8 @@ kept as it is; set `self.instrument_factory = None` first to force a rebuild.
 `Data` shell from each `LoaderResult` (file id, metadata boxes, units). It is
 temporary and goes when `CellpyCell` calls the contract directly (2.6).
 
-`CellpyCell.from_raw` then reads every file through `_from_raw_native`: one
+`CellpyCell.from_raw` then reads every file through `_from_raw_native` in
+`readers/raw_loading.py`: one
 `load()` per file, results joined like continuation files, raw in native
 names. With `native_schema=False` the frames are translated to the legacy
 names afterwards.

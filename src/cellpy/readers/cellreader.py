@@ -21,7 +21,6 @@ import os
 import sys
 import time
 import datetime
-import uuid
 import warnings
 from pathlib import Path
 from typing import Union, List, Optional, Iterable, Any
@@ -34,11 +33,13 @@ from cellpy.readers import data_structures as ds
 from cellpy.exporters import tabular as exporters_tabular
 from cellpy.readers import capacity_curves
 from cellpy.readers import merger
+from cellpy.readers import raw_loading
 from cellpy.readers import slicing
 from cellpy.readers import summary_extras
 from cellpy.readers import test_meta
 import cellpy.internals.connections as internals
 
+from cellpy.readers.raw_loading import DB_READER_INSTRUMENTS
 from cellpy.exceptions import (
     DeprecatedFeature,
     EmptyRawFile,
@@ -53,8 +54,6 @@ from cellpy.parameters.internal_settings import (
     headers_normal,
     headers_step_table,
     headers_summary,
-    merge_raw_limits,
-    merge_raw_units,
     raw_limits_are_recorded,
     get_default_output_units,
     PICKLE_PROTOCOL,
@@ -309,11 +308,6 @@ _module_logger = logging.getLogger(__name__)
 #     """Convert value to pint quantity."""
 #     ureg, Q = ds.get_pint_unit_registry()
 #     return Q(value, *args, **kwargs)
-
-
-# Instruments that read from a database rather than a file (used for the
-# provenance ``source_kind`` and for cellpy.get's db-path detection).
-DB_READER_INSTRUMENTS = ("arbin_sql", "arbin_sql_7")
 
 
 # The cell attribute each specific mode scales on (#1223).
@@ -815,9 +809,7 @@ class CellpyCell:
 
     @raw_limits.setter
     def raw_limits(self, raw_limits):
-        self._instrument_raw_limits = raw_limits
-        if self.core._data:
-            self._record_raw_limits(self.core._data, raw_limits)
+        raw_loading.set_raw_limits(self, raw_limits)
 
     @property
     def data(self):
@@ -957,49 +949,6 @@ class CellpyCell:
         # for instrument_id, instrument in instruments.items():
         #     self.instrument_factory.register_builder(instrument_id, instrument)
 
-    def _set_raw_units(self):
-        return merge_raw_units(self.loader_class.get_raw_units())
-
-    @staticmethod
-    def _record_raw_limits(data, raw_limits):
-        data.raw_limits = merge_raw_limits(raw_limits)
-        data.raw_limits_recorded = True
-
-    def _restore_raw_limits(self):
-        """Look up the limits of a cellpy-file that was saved without them.
-
-        Files from cellpy up to 2.4.0 hold the generic defaults instead of the
-        instrument's limits. The instrument is known from the provenance (v9
-        files), so its limits can be set again. The limits stay unrecorded if
-        the instrument is unknown (HDF5 files), or if its limits are in a
-        definition file that may have changed since.
-        """
-        data = self.data
-        if raw_limits_are_recorded(data):
-            return
-        source_type = (getattr(data, "_provenance", None) or {}).get("source_type")
-        if not source_type or source_type in ("custom", "local_instrument"):
-            return
-        try:
-            loader = self.instrument_factory.create(source_type)
-            self._record_raw_limits(data, loader.get_raw_limits())
-        except Exception as exc:  # e.g. a plugin or a driver that is not installed here
-            _module_logger.debug(f"no raw limits for instrument {source_type!r}: {exc}")
-
-    @staticmethod
-    def _route_loader_meta_to_boxes(data):
-        """Route loader-set orphan attributes into the meta boxes.
-
-        See `cellpy.readers.test_meta.route_loader_meta_to_boxes`.
-        """
-        test_meta.route_loader_meta_to_boxes(data)
-
-    def _set_instrument(self, instrument, **kwargs):
-        self.loader_class = self.instrument_factory.create(instrument, **kwargs)
-        self._instrument_raw_limits = self.loader_class.get_raw_limits()
-        # ----- create the loader ------------------------
-        self.loader = self.loader_class.loader_executor
-
     def set_instrument(
         self,
         instrument=None,
@@ -1047,78 +996,14 @@ class CellpyCell:
 
         """
 
-        # constants:
-        custom_instrument_splitter = "::"
-        model_id = "model="
-        # consume keyword arguments:
-        _override_local_instrument_path = kwargs.pop(
-            "_override_local_instrument_path", False
+        return raw_loading.set_instrument(
+            self,
+            instrument=instrument,
+            model=model,
+            instrument_file=instrument_file,
+            unit_test=unit_test,
+            **kwargs,
         )
-
-        # parse input (need instrument, instrument_file and model)
-
-        # None, None, [-]
-        if instrument is None and instrument_file is None:
-            instrument = self.tester
-
-        # "xxx::yyy", None, [-] -> "xxx", "yyy", [-] or "xxx", None, "yyy"
-        if not instrument_file:
-            instrument, instrument_file_or_model = self._parse_instrument_str(
-                instrument, custom_instrument_splitter
-            )
-            if instrument_file_or_model:
-                if instrument_file_or_model.startswith(model_id):
-                    model = instrument_file_or_model[len(model_id) :]
-                else:
-                    instrument_file = instrument_file_or_model
-
-        # "xxx::yyy", "zzz", None -> "xxx", "zzz", "yyy"
-        if instrument_file and not model:
-            instrument, model = self._parse_instrument_str(
-                instrument, custom_instrument_splitter
-            )
-
-        if instrument and instrument.endswith(".yml"):
-            instrument_file = instrument
-            instrument = "local_instrument"
-            config.instruments.custom_instrument_definitions_file = instrument_file
-            if _override_local_instrument_path:
-                instrument_file = Path(instrument_file)
-            else:
-                instrument_file = Path(config.paths.instrumentdir) / instrument_file
-
-            if not instrument_file.is_file():
-                raise FileNotFoundError(f"Could not locate {instrument_file}")
-
-        if model is not None and model.startswith(model_id):
-            model = model[len(model_id) :]
-
-        if unit_test:
-            _module_logger.debug(
-                "set_instrument(unit_test=True): instrument=%r instrument_file=%r model=%r kwargs=%r",
-                instrument,
-                instrument_file,
-                model,
-                kwargs,
-            )
-            return instrument, instrument_file, model, kwargs
-
-        self._set_instrument(
-            instrument, instrument_file=instrument_file, model=model, **kwargs
-        )
-
-    @staticmethod
-    def _parse_instrument_str(instrument, custom_instrument_splitter="::"):
-        if not instrument:
-            return None, None
-        try:
-            _instrument = instrument.split(custom_instrument_splitter)
-            if len(_instrument) < 2:
-                return instrument, None
-            else:
-                return _instrument
-        except AttributeError:
-            return str(instrument), None
 
     # ----------------- Instrument handling finished -----------------
 
@@ -1476,373 +1361,15 @@ class CellpyCell:
                 data_point[1] (use None for infinite). NOT IMPLEMENTED YET.
 
         """
-        if file_names:
-            self.file_names = file_names
-
-        if not isinstance(self.file_names, (list, tuple)):
-            self.file_names = [file_names]
-
-        # file_type = self.tester
-        instrument = kwargs.pop("instrument", None)
-        instrument_file = kwargs.pop("instrument_file", None)
-        if instrument_file:
-            _module_logger.info("Setting custom instrument")
-            _module_logger.info(f"-> {instrument}")
-            _module_logger.info(f"-> instrument file: {instrument_file}")
-            self.set_instrument(instrument="custom", instrument_file=instrument_file)
-        elif instrument:
-            _module_logger.info("Setting custom instrument")
-            _module_logger.info(f"-> {instrument}")
-            self.set_instrument(instrument)
-
-        raw_file_loader = self.loader
-        try:
-            self.tester = self.loader_class.instrument_name
-        except AttributeError:
-            _module_logger.debug("could not set instrument name")
-
-        max_raw_files_to_merge = config.reader.max_raw_files_to_merge
-        if len(self.file_names) > max_raw_files_to_merge:
-            _module_logger.debug("ERROR? Too many files to merge")
-            raise ValueError(
-                f"Too many raw files to merge in memory ({len(self.file_names)}; max allowed is"
-                f" {max_raw_files_to_merge}, see config.reader.max_raw_files_to_merge). For many"
-                f" files, write a .cellpy file with cellpy.readers.streaming.build_cellpy_file"
-                f" instead (bounded memory, no file limit)"
-            )
-
-        _module_logger.debug("start iterating through file(s)")
-        recalc = kwargs.pop("recalc", True)
-
-        from cellpy.readers.instruments.binding import ContractLoaderBinding
-
-        ported = isinstance(self.loader_class, ContractLoaderBinding)
-        if ported and not self.native_schema:
-            # A ported loader (Stage 6 P2) has one path; translate its native
-            # frames for the legacy schema afterwards.
-            from cellpycore.config import default_schema
-
-            from cellpy import legacy
-
-            self._from_raw_native(
-                pre_processor_hook=pre_processor_hook,
-                post_processor_hook=post_processor_hook,
-                is_a_file=is_a_file,
-                refuse_copying=refuse_copying,
-                recalc=recalc,
-                **kwargs,
-            )
-            legacy.to_legacy(self.data)
-            # Native-only raw columns have no legacy name; the legacy loaders
-            # never produced them, so drop them for the legacy schema.
-            native_only = [
-                c
-                for c in (default_schema().raw.epoch_time_utc, default_schema().raw.mask)
-                if c in self.data.raw.columns
-            ]
-            if native_only:
-                self.data.raw = self.data.raw.drop(columns=native_only)
-            return self
-        if ported or (self.native_schema and getattr(config.reader, "use_harmonized_raw", True)):
-            # Stage 6 P1 (#1366): every raw file, single or multi-file, goes
-            # through the loader contract and arrives in native names.
-            return self._from_raw_native(
-                pre_processor_hook=pre_processor_hook,
-                post_processor_hook=post_processor_hook,
-                is_a_file=is_a_file,
-                refuse_copying=refuse_copying,
-                recalc=recalc,
-                **kwargs,
-            )
-
-        # Legacy path: native_schema=False (v1.x frames, until the sunset) or
-        # the emergency off-switch config.reader.use_harmonized_raw = False.
-        if self.loader_class is not None:
-            self.loader_class._harmonized_prefetch_ok = False
-        # Collect the (offset) raw frames and concat once after the loop: a
-        # concat per file re-copies the growing frame (O(N^2) for N files).
-        data = None
-        raw_frames = []
-        last_data_point = last_cycle = None
-        for file_name in self.file_names:
-            _module_logger.debug("loading raw file:")
-            _module_logger.debug(f"{file_name}")
-            if is_a_file:
-                file_name = internals.OtherPath(file_name)
-                # A remote raw file is about to be copied (or opened) by the
-                # loader, and that step raises if it is missing - so skip the
-                # extra pre-copy STAT, which pays an SSH handshake per cell
-                # (#901). Local paths are cheap to check and give a clearer
-                # error than the loader would.
-                if not file_name.is_external and not file_name.is_file():
-                    raise NoDataFound(f"Could not find the file {file_name}")
-
-            new_data = raw_file_loader(
-                file_name,
-                pre_processor_hook=pre_processor_hook,
-                refuse_copying=refuse_copying,
-                **kwargs,
-            )  # list of tests
-
-            if new_data is None:
-                raise EmptyRawFile(
-                    f"Could not read {file_name}. Loader returned None. Aborting."
-                )
-            if not new_data.has_data:
-                raise EmptyRawFile(f"Could not read any data from {file_name}. Aborting.")
-
-            if post_processor_hook is not None:
-                # REMARK! this needs to be changed if we stop returning the datasets in a list
-                # (i.e. if we chose to remove option for having more than one test pr instance)
-                new_data = post_processor_hook(new_data)
-
-            # pre-boundary: frames still carry legacy names here.
-            if data is None:
-                _module_logger.debug("getting data from first file")
-                data = new_data
-            else:
-                _module_logger.debug("continuing reading files...")
-                if recalc:
-                    merger.shift_continuation_raw(
-                        new_data.raw,
-                        last_data_point=last_data_point,
-                        last_cycle=last_cycle,
-                        diff_time=merger.continuation_time_shift(
-                            data.meta_common.start_datetime,
-                            new_data.meta_common.start_datetime,
-                            tester=self.tester,
-                        ),
-                        data_point_col=headers_normal.data_point_txt,
-                        cycle_col=headers_normal.cycle_index_txt,
-                        test_time_col=headers_normal.test_time_txt,
-                    )
-                if not isinstance(data.loaded_from, (list, tuple)):
-                    data.loaded_from = [data.loaded_from]
-                data.loaded_from.append(new_data.loaded_from)
-                data.raw_data_files.extend(new_data.raw_data_files)
-                data.raw_data_files_length.extend(new_data.raw_data_files_length)
-            raw_frames.append(new_data.raw)
-            last_data_point = merger.max_or(new_data.raw, headers_normal.data_point_txt, last_data_point)
-            last_cycle = merger.max_or(new_data.raw, headers_normal.cycle_index_txt, last_cycle)
-
-        if len(raw_frames) > 1:
-            data.raw = externals.pandas.concat(raw_frames, ignore_index=True)
-        del raw_frames
-        _module_logger.debug("finished loading the raw-files")
-
-        if not config.reader.sorted_data:
-            _module_logger.debug("sorting data")
-            data = self._sort_data(data)
-
-        data.raw_units = self._set_raw_units()
-        self._record_raw_limits(data, self._instrument_raw_limits)
-
-        # issue #508 (V2-05/06): finalize per-test metadata on the loaded object.
-        # - route loader-parsed orphan attributes into the meta boxes
-        # - stamp the compact test_id grouping key onto raw (0 for a single,
-        #   unmerged test; tester-assigned ids remain as provenance in
-        #   meta_test_dependent.test_ID) - must run after the loader's own
-        #   intra-file merging (e.g. arbin_res) and the continuation folds
-        # - record load provenance for the derived TestMeta record
-        self._route_loader_meta_to_boxes(data)
-        # pre-boundary (frames still legacy until to_native below); use the
-        # legacy header singleton.
-        data.raw[headers_normal.test_id_txt] = data.active_test_id
-        data._provenance = {
-            "uuid": str(uuid.uuid4()),
-            "source_kind": "db" if self.tester in DB_READER_INSTRUMENTS else "file",
-            "source_type": self.tester,
-            "source_uri": str(data.loaded_from),
-            "raw_file_names": [f.name for f in data.raw_data_files],
-            "loaded_datetime": datetime.datetime.now().isoformat(),
-        }
-
-        self.data = data
-        if self.native_schema:
-            from cellpy.readers.cellpy_file import translate as cellpy_file_translate
-
-            cellpy_file_translate.to_native(self.data)
-        self._invent_a_cell_name(self.file_names)  # TODO (v1.0.0): fix me
-        self.last_uploaded_from = "raw"
-        self.last_uploaded_at = datetime.datetime.now()
-        return self
-
-    def _from_raw_native(
-        self,
-        *,
-        pre_processor_hook=None,
-        post_processor_hook=None,
-        is_a_file=True,
-        refuse_copying=False,
-        recalc=True,
-        **kwargs,
-    ):
-        """`from_raw` through the loader contract (Stage 6 P1, #1366).
-
-        Each file is read by `legacy_adapter.read_legacy` with the loader that
-        `set_instrument` configured: the raw frame is ``harmonize(parse())`` in
-        native names, and the legacy ``loader()`` shell supplies the
-        ``FileID``, the vendor summary and the metadata boxes. Continuation
-        files are offset on native names and concatenated (columns a file
-        lacks become nulls), so one file and several files give the same raw
-        dialect.
-        """
-        from cellpy.readers.cellpy_file import translate as cellpy_file_translate
-        from cellpycore.config import default_schema
-
-        # Native names, whatever core is injected: harmonize always emits them.
-        s = default_schema().raw
-        data = None
-        raw_frames = []
-        last_data_point = last_cycle = None
-        for file_name in self.file_names:
-            _module_logger.debug(f"loading raw file: {file_name}")
-            if is_a_file:
-                file_name = internals.OtherPath(file_name)
-                # Remote files: skip the pre-copy STAT (an SSH handshake per
-                # cell, #901); the loader raises if the file is missing.
-                if not file_name.is_external and not file_name.is_file():
-                    raise NoDataFound(f"Could not find the file {file_name}")
-
-            tests = self._read_raw_tests(
-                file_name,
-                refuse_copying=refuse_copying,
-                pre_processor_hook=pre_processor_hook,
-                **kwargs,
-            )
-
-            # Several tests in one file are joined like continuation files
-            # (#1367): data points, cycles and test time continue.
-            for position, (result, new_data) in enumerate(tests):
-                if post_processor_hook is not None:
-                    new_data = post_processor_hook(new_data)
-
-                raw = result.raw.to_pandas()
-                if data is None:
-                    data = new_data
-                else:
-                    if recalc:
-                        merger.shift_continuation_raw(
-                            raw,
-                            last_data_point=last_data_point,
-                            last_cycle=last_cycle,
-                            diff_time=merger.continuation_time_shift(
-                                data.meta_common.start_datetime,
-                                new_data.meta_common.start_datetime,
-                                tester=self.tester,
-                            ),
-                            data_point_col=s.datapoint_num,
-                            cycle_col=s.cycle_num,
-                            test_time_col=s.test_time,
-                        )
-                    if position == 0:  # a new file, not another test in the same one
-                        if not isinstance(data.loaded_from, (list, tuple)):
-                            data.loaded_from = [data.loaded_from]
-                        data.loaded_from.append(new_data.loaded_from)
-                        data.raw_data_files.extend(new_data.raw_data_files)
-                        data.raw_data_files_length.extend(new_data.raw_data_files_length)
-                    else:
-                        data.raw_data_files_length[-1] += len(raw)
-                raw_frames.append(raw)
-                last_data_point = merger.max_or(raw, s.datapoint_num, last_data_point)
-                last_cycle = merger.max_or(raw, s.cycle_num, last_cycle)
-
-        if len(raw_frames) > 1:
-            raw = externals.pandas.concat(raw_frames, ignore_index=True)
-        else:
-            raw = raw_frames[0]
-        del raw_frames
-        if not config.reader.sorted_data and s.datapoint_num in raw.columns:
-            raw = raw.sort_values(s.datapoint_num).reset_index(drop=True)
-
-        data.raw_units = self._set_raw_units()
-        self._record_raw_limits(data, self._instrument_raw_limits)
-        # Route loader-parsed attributes into the meta boxes and stamp the
-        # compact test_id grouping key (0 for a single, unmerged test).
-        self._route_loader_meta_to_boxes(data)
-        raw[cellpy_file_translate._TEST_ID] = data.active_test_id
-        data.raw = raw
-        data._provenance = {
-            "uuid": str(uuid.uuid4()),
-            "source_kind": "db" if self.tester in DB_READER_INSTRUMENTS else "file",
-            "source_type": self.tester,
-            "source_uri": str(data.loaded_from),
-            "raw_file_names": [f.name for f in data.raw_data_files],
-            "loaded_datetime": datetime.datetime.now().isoformat(),
-        }
-        # The vendor summary / steps tables from the shell are still in
-        # legacy names.
-        if getattr(data, "steps", None) is not None and len(data.steps.columns):
-            steps = cellpy_file_translate.steps_to_native(data.steps)
-            if cellpy_file_translate._TEST_ID not in steps.columns:
-                steps = steps.assign(**{cellpy_file_translate._TEST_ID: 0})
-            data.steps = steps
-        if getattr(data, "summary", None) is not None and len(data.summary.columns):
-            summary = cellpy_file_translate.summary_to_native(data.summary)
-            if cellpy_file_translate._TEST_ID not in summary.columns:
-                summary = summary.assign(**{cellpy_file_translate._TEST_ID: 0})
-            data.summary = summary
-
-        self.data = data
-        _module_logger.debug(f"raw read through the loader contract ({len(raw.columns)} columns)")
-        self._invent_a_cell_name(self.file_names)  # TODO (v1.0.0): fix me
-        self.last_uploaded_from = "raw"
-        self.last_uploaded_at = datetime.datetime.now()
-        return self
-
-    def _read_raw_tests(self, file_name, *, refuse_copying=False, pre_processor_hook=None, **kwargs) -> list:
-        """Read one raw file through the loader contract (Stage 6, #1366/#1371).
-
-        The one place `from_raw` and `append_raw` read a raw file, so both
-        give the same raw dialect. A ported loader (`ContractLoaderBinding`)
-        gives one result per test in the file; a legacy loader goes through
-        `legacy_adapter.read_legacy` (one test).
-
-        Returns:
-            list of ``(LoaderResult, Data)`` pairs, in the loader's order.
-        """
-        from cellpy.readers.instruments.binding import ContractLoaderBinding
-        from cellpy.readers.instruments.harmonize import ResetGranularityWarning
-        from cellpy.readers.instruments.legacy_adapter import read_legacy
-        from cellpy.readers.thread_warnings import capture
-
-        # Vendor parse warnings stay silent, as before, but a rebase or a
-        # suspicious reset declaration must reach the user (#989, #1290).
-        with capture(record=True) as caught:
-            if isinstance(self.loader_class, ContractLoaderBinding):
-                results, shells = self.loader_class.read(
-                    file_name,
-                    refuse_copying=refuse_copying,
-                    pre_processor_hook=pre_processor_hook,
-                    **kwargs,
-                )
-                tests = list(zip(results, shells))
-            else:
-                tests = [
-                    read_legacy(
-                        self.loader_class,
-                        file_name,
-                        refuse_copying=refuse_copying,
-                        pre_processor_hook=pre_processor_hook,
-                        wrap_errors=False,
-                        **kwargs,
-                    )
-                ]
-        for item in caught:
-            if issubclass(item.category, ResetGranularityWarning):
-                warnings.warn(item.message, stacklevel=3)
-        if not tests:
-            raise EmptyRawFile(f"Could not read any data from {file_name}. Aborting.")
-        # Several tests of one file are joined as one cell; several *cells*
-        # (a multi-cell export, #827) must not be.
-        cell_names = [getattr(result.test_meta, "cell_name", None) for result, _ in tests]
-        if len(set(name for name in cell_names if name is not None)) > 1:
-            raise ValueError(
-                f"{file_name} holds {len(tests)} cells ({', '.join(map(str, cell_names))}); "
-                "load one of them with cell=<name or position from 0>, or all of them with "
-                "cellpy.readers.instruments.pec_csv.load_pec_csv_cells for PEC exports"
-            )
-        return tests
+        return raw_loading.from_raw(
+            self,
+            file_names=file_names,
+            pre_processor_hook=pre_processor_hook,
+            post_processor_hook=post_processor_hook,
+            is_a_file=is_a_file,
+            refuse_copying=refuse_copying,
+            **kwargs,
+        )
 
     def _validate_cell(self, level=0):
         _module_logger.debug("validating test")
@@ -1928,7 +1455,7 @@ class CellpyCell:
                 )
 
                 cellpy_file_translate.to_native(self.data)
-            self._restore_raw_limits()
+            raw_loading.restore_raw_limits(self)
             self.limit_loaded_cycles = limits.limit_loaded_cycles
             self.limit_data_points = limits.limit_data_points
             # cellpy_units lives on the cell. v9 meta.json has the mapping;
@@ -2188,7 +1715,7 @@ class CellpyCell:
             _module_logger.info("update: raw source(s) unchanged")
             return False
 
-        self._ensure_loader_for_update(**loader_kwargs)
+        raw_loading.ensure_loader(self, **loader_kwargs)
 
         from cellpy.readers.instruments.contract import SupportsIncrementalLoad
 
@@ -2266,21 +1793,6 @@ class CellpyCell:
             return True
         base = _uri_basename(ref.uri)
         return any(_uri_basename(name) == base for name in full_names)
-
-    def _ensure_loader_for_update(self, **loader_kwargs):
-        """Recreate the loader from stored provenance when the tester changed.
-
-        A cell loaded from a cellpy-file carries the default instrument, not
-        the one that read the raw file; ``_provenance['source_type']``
-        remembers it.
-        """
-        provenance = getattr(self.data, "_provenance", None) or {}
-        source_type = provenance.get("source_type")
-        if loader_kwargs or (source_type and source_type != self.tester):
-            instrument = source_type or self.tester
-            _module_logger.debug(f"update: setting instrument {instrument} ({loader_kwargs})")
-            self.set_instrument(instrument=instrument, **loader_kwargs)
-            self.tester = instrument
 
     def _marker_from_raw(self):
         """Derive a `LoadMarker` from the loaded raw when none is stored.
@@ -2501,7 +2013,7 @@ class CellpyCell:
             self.data._provenance["uuid"] = keep_uuid
         if keep_raw_limits is not None:
             # from_raw recorded the instrument's limits; the user may have set others (#1446)
-            self._record_raw_limits(self.data, keep_raw_limits)
+            raw_loading.record_raw_limits(self.data, keep_raw_limits)
         if keep_cycle_mode is not None:
             self.cycle_mode = keep_cycle_mode
         self.cycle_opening = keep_cycle_opening
@@ -2578,7 +2090,7 @@ class CellpyCell:
                 f" cellpy.readers.streaming.append_to_cellpy_file instead (bounded memory, no file limit)"
             )
 
-        self._ensure_loader_for_update(**loader_kwargs)
+        raw_loading.ensure_loader(self, **loader_kwargs)
         find_ir = self._summary_has_ir()
         appended = []
         for file_name in new_files:
@@ -2655,7 +2167,7 @@ class CellpyCell:
     def _continuation_raw(self, file_name, **parse_kwargs):
         """Read one raw file and offset it to continue this cell's raw (native names).
 
-        The file is read like any `from_raw` file (`_read_raw_tests`, #1371),
+        The file is read like any `from_raw` file (`raw_loading.read_raw_tests`, #1371),
         so appended rows have the same raw dialect as a multi-file
         ``cellpy.get``. Several tests in the file are joined like
         continuation files. With the emergency off-switch
@@ -2681,7 +2193,7 @@ class CellpyCell:
                 raise EmptyRawFile(f"Could not read any data from {file_name}. Aborting.")
             tests = [(None, new_data)]
         else:
-            tests = self._read_raw_tests(file_name, **parse_kwargs)
+            tests = raw_loading.read_raw_tests(self, file_name, **parse_kwargs)
 
         first_data = tests[0][1]
         last_data_point = merger.max_or(data.raw, s.datapoint_num, None)
@@ -3200,18 +2712,6 @@ class CellpyCell:
             raise IOError
 
         self.make_step_table(step_specifications=step_specs, short=short)
-
-    def _sort_data(self, dataset):
-        # TODO: [# index]
-        # pre-boundary (frames still legacy until to_native); use the legacy
-        # header singleton.
-        if headers_normal.data_point_txt in dataset.raw.columns:
-            dataset.raw = dataset.raw.sort_values(
-                headers_normal.data_point_txt
-            ).reset_index()
-            return dataset
-
-        _module_logger.debug("_sort_data: no datapoint header to sort by")
 
     def make_step_table(
         self,
