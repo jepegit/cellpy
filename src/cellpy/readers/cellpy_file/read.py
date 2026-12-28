@@ -83,7 +83,7 @@ def _read_local_table(resolved: Path, table_name: str, *, max_cycle: int | None 
     store_key = parent_level + table_dir
 
     try:
-        with externals.pandas.HDFStore(resolved) as store:
+        with externals.pandas.HDFStore(resolved, mode="r") as store:
             if max_cycle is not None and table_dir == fmt.step_dir:
                 data = ds.Data()
                 limits = extract_summary_from_cellpy_file(
@@ -345,7 +345,7 @@ def load_current_version(
     _module_logger.debug(f"filename: {filename}")
     _module_logger.debug(f"selector: {selector}")
     limits = LoadLimits()
-    with externals.pandas.HDFStore(filename) as store:
+    with externals.pandas.HDFStore(filename, mode="r") as store:
         (
             data,
             meta_table,
