@@ -1,5 +1,16 @@
 # History
 
+## [2.4.3] - 2026-12-28
+
+<!-- changelog-ids: 7c2e5a90d1b4 -->
+
+Bug fix only. Depends on `cellpycore==0.2.9`. The bug is also in 2.4.2.
+
+### Fixes
+
+- Raw Arbin `.h5` files (`arbin_sql_h5`) and HDF5 cellpy-files (v8 and older)
+  load without write access to the file. (#1457)
+
 ## [2.4.2] - 2026-12-27
 
 <!-- changelog-ids: ce61a070b240 d6fdd67217f1 -->
