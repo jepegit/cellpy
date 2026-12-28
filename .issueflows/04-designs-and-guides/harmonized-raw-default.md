@@ -7,7 +7,7 @@ regressions that blocked default-on, then flips the default.
 
 **Decision.** Single-file raw loads use `harmonize(parse())` by default
 (`use_harmonized_raw=True`). Set `False` for the emergency `loader()+to_native`
-fallback. Multi-file merges still use legacy `_append` + `to_native` (follow-up).
+fallback. Merges work on native names since #1429 (`readers/merger.py`).
 
 **Load ordering (no double vendor read).** `from_raw` runs
 `harmonize(parse())` **before** the legacy loader for single-file + flip-on.

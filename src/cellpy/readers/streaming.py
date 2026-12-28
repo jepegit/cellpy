@@ -597,9 +597,9 @@ def _fold_chunks(cell, chunks, spool: _RawSpool, shift: dict = None) -> None:
     the cell keeps the last row of each step. One chunk is in memory at a
     time, and a chunk costs the same wherever in the file it is. ``shift``
     holds the offsets that continue the cell's earlier files
-    (``_shift_continuation_raw`` keywords).
+    (``merger.shift_continuation_raw`` keywords).
     """
-    from cellpy.readers.cellreader import _shift_continuation_raw
+    from cellpy.readers.merger import shift_continuation_raw
 
     if shift is None and getattr(chunks, "polars_fold", False):
         return _fold_polars_chunks(cell, chunks, spool)
@@ -613,7 +613,7 @@ def _fold_chunks(cell, chunks, spool: _RawSpool, shift: dict = None) -> None:
             raw = native.to_pandas()
             del native
             if shift is not None:
-                _shift_continuation_raw(raw, **shift)
+                shift_continuation_raw(raw, **shift)
             raw[s.test_id] = cell.data.active_test_id
             if list(raw.columns) != list(cell.data.raw.columns):
                 raw = cell._union_raw_columns(raw, chunks.loader.name)

@@ -162,8 +162,9 @@ not a grown one. Reads only files not yet in `data.raw_data_files`.
   other stats raises `ValueError` (the history changed; rebuild, or
   `update()` for a growing last file). Same name in another folder is a new
   file.
-- **Offsets** are the multi-file `from_raw` ones (`_shift_continuation_raw`
-  + `_continuation_time_shift`, shared with `_append`): data points and
+- **Offsets** are the multi-file `from_raw` ones (`shift_continuation_raw`
+  + `continuation_time_shift` in `readers/merger.py`, shared with
+  `merge(mode="continuation")`): data points and
   cycles continue from the cell's max, test time shifts by the start-time
   difference. `start_datetime` coming back from a cellpy-file as an ISO
   string is parsed.
