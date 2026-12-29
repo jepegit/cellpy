@@ -478,3 +478,11 @@ def test_visits_stay_in_order_without_datapoint_numbers():
     trace = _cell(steps, raw).get_first_rest()
     assert trace["potential"].tolist() == [3.0, 3.1, 3.2, 3.3]
     assert trace["visit"].tolist() == [1, 1, 2, 2]
+
+
+def test_two_step_rows_can_share_raw_rows():
+    """No data point numbers and no test time: nothing tells the two steps apart."""
+    steps = {"cycle_num": [1, 1], "step_num": [4, 4], "step_type": ["rest", "rest"]}
+    raw = {"cycle_num": [1, 1], "step_num": [4, 4], "step_time": [0.0, 1.0], "potential": [3.0, 3.1]}
+    trace = _cell(steps, raw).get_first_rest(all_steps=True)
+    assert trace["step_order"].tolist() == [1, 1, 2, 2]

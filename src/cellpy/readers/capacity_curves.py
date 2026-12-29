@@ -888,9 +888,9 @@ def get_first_rest(
             continue
         # A jump in the raw row number means that the tester did another step
         # in between.
-        visit = (trace.pop("visit").diff() > 1).cumsum() + 1
+        visit = (trace["visit"].diff() > 1).cumsum() + 1
         traces.append(
-            trace.assign(step_type=step[type_col], step_order=len(traces) + 1, visit=visit)
+            trace.drop(columns="visit").assign(step_type=step[type_col], step_order=len(traces) + 1, visit=visit)
         )
     if not traces:
         return _empty_rest_trace()
