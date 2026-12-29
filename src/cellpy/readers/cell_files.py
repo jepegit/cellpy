@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 import cellpy.internals.connections as internals
 from cellpy.parameters.internal_settings import PICKLE_PROTOCOL
 from cellpy.readers import data_structures as ds
-from cellpy.readers import raw_loading
+from cellpy.readers import cell_metadata, raw_loading
 from cellpy.readers.cellpy_file import fids as cellpy_file_fids
 from cellpy.readers.cellpy_file import read as cellpy_file_read
 from cellpy.readers.cellpy_file import write as cellpy_file_write
@@ -87,7 +87,7 @@ def load(
         logger.warning("Could not load")
         logger.warning(str(cellpy_file))
 
-    cell._invent_a_cell_name(cellpy_file)
+    cell_metadata.invent_a_cell_name(cell, cellpy_file)
     cell.last_uploaded_from = cellpy_file
     cell.cellpy_file_name = cellpy_file
     cell.last_uploaded_at = datetime.datetime.now()

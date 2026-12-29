@@ -14,7 +14,7 @@ import warnings
 from typing import TYPE_CHECKING
 
 import cellpy.config as config
-from cellpy.readers import externals, summaries
+from cellpy.readers import cell_metadata, externals, summaries
 
 if TYPE_CHECKING:
     from cellpy.readers.cellreader import CellpyCell
@@ -45,7 +45,7 @@ def make_step_table(
         warnings.warn("all_steps will be deprecated, use usteps instead", FutureWarning, stacklevel=3)
         usteps = True
 
-    cell._guard_mixed_cycle_modes()
+    cell_metadata.guard_mixed_cycle_modes(cell)
 
     time_00 = time.time()
 

@@ -21,7 +21,7 @@ from cellpycore import units as core_units
 
 import cellpy.config as config
 from cellpy.exceptions import NoDataFound
-from cellpy.readers import summary_extras
+from cellpy.readers import cell_metadata, summary_extras
 
 if TYPE_CHECKING:
     from cellpy.readers.cellreader import CellpyCell
@@ -167,7 +167,7 @@ def make_summary(
         logger.info("Empty test (no data found)")
         return
 
-    cell._guard_mixed_cycle_modes()
+    cell_metadata.guard_mixed_cycle_modes(cell)
 
     if isinstance(test.loaded_from, (list, tuple)):
         for f in test.loaded_from:
@@ -431,7 +431,7 @@ def refresh_scaled_summary_columns(
     refresh_soc=True,
 ):
     """Recompute meta-dependent summary columns in place."""
-    cell._guard_mixed_cycle_modes()
+    cell_metadata.guard_mixed_cycle_modes(cell)
     data = cell.data
     specifics = ["gravimetric", "areal", "absolute"]
     nom_cap_abs = absolute_nominal_capacity(cell, data, nom_cap=nom_cap, nom_cap_specifics=nom_cap_specifics)
@@ -1005,3 +1005,19 @@ def drop_step_ir(steps):
     if steps is None:
         return None
     return steps.drop(columns=list(STEP_IR_COLUMNS), errors="ignore")
+
+
+def set_col_first(df, col_names):
+    """See ``CellpyCell.set_col_first``."""
+    column_headings = df.columns
+    column_headings = column_headings.tolist()
+    try:
+        for col_name in col_names:
+            _ = column_headings.index(col_name)
+            column_headings.pop(column_headings.index(col_name))
+            column_headings.insert(0, col_name)
+
+    finally:
+        df = df.reindex(columns=column_headings)
+
+    return df
