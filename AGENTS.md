@@ -251,6 +251,11 @@ Quick facts:
   → one row per rest-then-pulse step: `r_first`, `r_<t>s`, `censored_<t>s`
   (pulse ended or went CV before t), `r_end`, `v_rest_end`, `i_pulse`, in Ω
   from the rest-end voltage. Raw-row based; `add_step_ir` is step-table based.
+- GITT: `from cellpy import gitt` then `gitt.pulses(c, cycles=5,
+  radius=1.8e-6)` (radius in m) → one row per pulse: `capacity` (Ah), `v_eq`
+  (last rest voltage before it), `diffusivity` (m²/s), `d_over_r2` (also
+  without `radius`), quality columns `t_over_tau`, `r_squared`, `n_fit`,
+  `rest_drift`. Current-based, needs rests ≥ `min_rest` (300 s) on both sides.
 - Clean raw data (#1436): `c.clean.remove_spikes(threshold=0.05, column=None,
   window=5)`, `c.clean.interpolate(every=10)`, `c.clean.downsample(every=60)`
   (seconds) each return a **new** cell with remade steps/summary; the original
