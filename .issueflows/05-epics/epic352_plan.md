@@ -2,7 +2,7 @@
 
 Anchor: https://github.com/jepegit/cellpy/issues/352
 Status: confirmed (Jan, 2026-12-06)
-Milestone: `v.2.2` (do not move). Ship slices in 2.2.1 or 2.2.2.
+Milestone: `v.2.5` (moved from `v.2.2` by Jan). Slice 1 shipped in 2.2.1.
 
 ## Goal
 
@@ -59,8 +59,10 @@ Done when:
   `rest`, so slice 1 call sites keep working. First step of that type only.
   Same plot. Covers precharge (`charge`) and a drifting hold
   (`ocvrlx_up` / `ocvrlx_down`).
+  Several types can be given; the earliest step of any of them is the first
+  one. `"ocv"` means both `ocvrlx` types, as in `get_step_numbers`.
 - Depends on: slice 1
-- Published: not yet
+- Published: one pull request with slice 3 (2026-12-29)
 
 ## Stage 3 — every step of that type
 
@@ -68,5 +70,6 @@ Done when:
 
 - Spec: an option to return every step of the chosen type, for one cell and
   for a batch. Default stays "first rest, one curve per cell".
+  `all_steps=True`; `step_order` numbers the steps of a cell from 1.
 - Depends on: slice 2
-- Published: not yet
+- Published: one pull request with slice 2 (2026-12-29)

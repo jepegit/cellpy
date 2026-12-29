@@ -328,6 +328,12 @@ Quick facts:
   `cellpy[plotting-mpl]`; the plotly default needs `cellpy[batch]`. A cell
   with no rest is skipped and named in a `UserWarning`
   (`meta.cells_skipped`). One cell: `c.get_first_rest()`.
+  Any step type: `step_type_collector(b, step_type="charge").plot()`. It and
+  `get_first_rest` take `step_type=` (a type in `c.list_of_step_types`, several, or
+  `"ocv"` = both `ocvrlx_*`; the earliest of them is the first) and
+  `all_steps=True` (every such step, numbered in `step_order`).
+  `step_type=("rest", "ocv")` = first hold whatever its label;
+  `plot(color="cycle_num")` colours by cycle.
   `mark_as_bad` is a session flag (unknown cell name → `ValueError`); `drop` /
   `drop_cells_marked_bad` remove now
   (plot/summaries work without `update()`). `save()` then next `load` (default

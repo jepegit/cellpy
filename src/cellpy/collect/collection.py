@@ -106,7 +106,8 @@ class Collection:
 
         A ``first_rest`` collection draws one line per cell
         (`plot_first_rest`). ``x`` defaults to the collected option
-        (``step_time`` unless ``x=`` was set on the collector).
+        (``step_time`` unless ``x=`` was set on the collector). ``color``
+        is the column that sets the colours (default ``cell``).
         ``backend="matplotlib"`` needs the ``plotting-mpl`` extra.
         ``backend="plotly"`` needs the ``batch`` extra.
         """
