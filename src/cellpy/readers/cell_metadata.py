@@ -7,8 +7,11 @@ units are in ``cellpycore.units``.
 """
 
 import copy
+import datetime
 import logging
 import numbers
+import pathlib
+from dataclasses import replace
 from typing import TYPE_CHECKING, Optional
 
 import numpy as np
@@ -149,8 +152,6 @@ def apply_meta_record(cell: "CellpyCell", record, files=()) -> tuple:
     if "cell_name" in applied and test_record.cell_name:
         cell._cell_name = test_record.cell_name
     link = record.link(files=files)
-    from dataclasses import replace
-
     if not files:
         # A re-fetch on a loaded cell: keep only the refs that point at
         # the raw files this cell was read from, so they can serve as
@@ -167,6 +168,105 @@ def apply_meta_record(cell: "CellpyCell", record, files=()) -> tuple:
         f"(external_id={record.external_id!r}): {', '.join(applied) or '-'}"
     )
     return applied
+
+
+def push_meta(cell: "CellpyCell", /, source: str, external_id: Optional[str] = None, *, dry_run: bool = False):
+    """See ``CellpyCell.push_meta``."""
+    from cellpy.readers import metadata_sources
+
+    # Checked first, so that a dry run fails in the same way as the push would.
+    source_name = metadata_sources.get_push_source(source).name
+    link = (cell.data.external_links or {}).get(source_name)
+    record = metadata_sources.MetaRecord(
+        source_name=source_name,
+        external_id=external_id or (link.external_id if link else None),
+        source_uri=link.source_uri if link else None,
+        test={"cell_name": cell.cell_name} if cell.cell_name else {},
+        files=_loaded_files(cell, link),
+    )
+    if not record.files:
+        raise NoDataFound(f"push_meta: no file is recorded for {cell.cell_name!r}, so there is nothing to send")
+    if dry_run:
+        return metadata_sources.validate_record(record, source="push_meta")
+
+    record = metadata_sources.push_meta(source, record)
+    logger.info(f"push_meta: sent {len(record.files)} file pointer(s) to {source_name!r} ({record.external_id=})")
+    if record.external_id and (link is None or link.external_id is None):
+        link = link or metadata_sources.ExternalLink(source_name)
+        cell.data.external_links[source_name] = replace(link, external_id=record.external_id)
+    return record
+
+
+def _loaded_files(cell: "CellpyCell", link) -> tuple:
+    """`FileRef`s for the raw files of the cell and the cellpy-file it was opened from.
+
+    ``link`` is the `ExternalLink` to the source, or None. A file that the
+    source pointed at keeps the source's own URI for it.
+    """
+    from cellpy.readers import updating  # here, since it uses modules that import this one
+    from cellpy.readers.metadata_sources import FileRef
+
+    known_uris = [*link.files, *(ref.uri for ref in link.file_refs)] if link else []
+
+    def source_uri(path):
+        return next((uri for uri in known_uris if updating.uri_is_path(uri, path)), None)
+
+    def file_ref(kind, fid, **options):
+        return FileRef(
+            kind=kind,
+            uri=source_uri(fid.full_name) or _absolute_path(fid),
+            size=int(fid.size) if isinstance(fid.size, numbers.Real) and fid.size > 0 else None,
+            mtime=_iso_time(fid.last_modified),
+            **options,
+        )
+
+    refs = {}
+    for fid in cell.data.raw_data_files or []:
+        if fid is None or not fid.full_name:
+            continue
+        # Only the name is known per test, and in a merged cell two tests can have files with the same name.
+        tests = [test for test in cell.data.tests if fid.name in (test.raw_file_names or ())]
+        if fid.is_db or (tests and all(test.source_kind == "db" for test in tests)):
+            continue  # a test in a database, not a file
+        loaders = {test.source_type for test in tests}
+        ref = file_ref("raw", fid, order=len(refs), loader=loaders.pop() if len(loaders) == 1 else None)
+        if ref.uri in refs:  # recorded twice: the last one has the newest size and time
+            ref = replace(ref, order=refs[ref.uri].order)
+        refs[ref.uri] = ref
+
+    if cell.last_uploaded_from not in (None, "raw"):
+        path = internals.OtherPath(cell.last_uploaded_from)
+        if path.is_external:  # sent without size and time, which would need a connection
+            ref = FileRef("cellpy", source_uri(path.full_path) or path.full_path)
+            refs[ref.uri] = ref
+        # Not there for a raw file read in chunks, which goes through a temporary cellpy-file.
+        elif path.is_file():
+            ref = file_ref("cellpy", ds.FileID(path))
+            refs[ref.uri] = ref
+    return tuple(refs.values())
+
+
+def _absolute_path(fid) -> str:
+    """The absolute path of a file, or the path as it was recorded if that cannot be found."""
+    if fid.absolute_path:
+        return fid.absolute_path
+    # Read from a cellpy-file, which has only the path that was used when the raw file was loaded.
+    path = str(fid.full_name)
+    is_absolute = pathlib.PurePosixPath(path).is_absolute() or pathlib.PureWindowsPath(path).is_absolute()
+    if "://" in path or is_absolute:
+        return path
+    here = ds.FileID(path)
+    if here.name is not None and (here.size, here.last_modified) == (fid.size, fid.last_modified):
+        return here.absolute_path
+    logger.warning(f"push_meta: {path!r} is a relative path, and the loaded file is not found from this folder")
+    return path
+
+
+def _iso_time(timestamp) -> Optional[str]:
+    """A modification time (seconds since 1970) as ISO-8601 in UTC, or None."""
+    if not isinstance(timestamp, numbers.Real) or not np.isfinite(timestamp):
+        return None
+    return datetime.datetime.fromtimestamp(float(timestamp), datetime.timezone.utc).isoformat()
 
 
 def guard_mixed_cycle_modes(cell: "CellpyCell"):

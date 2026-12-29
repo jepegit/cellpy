@@ -90,7 +90,7 @@ def load(
         logger.warning(str(cellpy_file))
 
     cell_metadata.invent_a_cell_name(cell, cellpy_file)
-    cell.last_uploaded_from = cellpy_file
+    cell.last_uploaded_from = ds.absolute_path(cellpy_file)
     cell.cellpy_file_name = cellpy_file
     cell.last_uploaded_at = datetime.datetime.now()
 
@@ -264,7 +264,7 @@ def _raw_file_ids(cell: "CellpyCell", file_names, abort_on_missing=False):
                 sys.exit(-1)
         else:
             if strip_file_names:
-                name = f.name
+                name = internals.OtherPath(f).name
             else:
                 name = f
             if check_on == "size":

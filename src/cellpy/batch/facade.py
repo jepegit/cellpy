@@ -366,6 +366,52 @@ class Batch:
             except Exception as exc:  # noqa: BLE001 - never fail a load over a link
                 _log.debug("from_source: could not stamp link on %r: %s", label, exc)
 
+    def push_meta(self, source: str, labels: Sequence[str] | None = None, *, dry_run: bool = False) -> dict[str, Any]:
+        """Tell an external source which files the cells were loaded from.
+
+        Calls ``CellpyCell.push_meta`` on each cell; see there for what is
+        sent. Nothing is sent unless you call this. One failing cell does not
+        stop the others, but a source that is unknown, cannot receive
+        metadata or refuses the credentials raises at once.
+
+        Args:
+            source: registered source name (``"batbase"``).
+            labels: which cells (default: every loaded cell; cells of the
+                journal that did not load are named in a warning).
+            dry_run: only return what would be sent.
+
+        Returns:
+            ``{label: MetaRecord}`` with what was sent (or would be), or the
+            exception object for a cell that failed.
+
+        Raises:
+            ValueError: a label is not a loaded cell.
+        """
+        from cellpy.readers.metadata_sources import MetadataSourceAuthError, get_push_source
+
+        get_push_source(source)
+        if labels is None:
+            labels = list(self._store)
+            not_loaded = [name for name in self.cell_names if name not in self._store]
+            if not_loaded:
+                _log.warning("push_meta: left out cells that are not loaded: %s", ", ".join(not_loaded))
+        else:
+            labels = [labels] if isinstance(labels, str) else list(labels)
+            unknown = [label for label in labels if label not in self._store]
+            if unknown:
+                raise ValueError(f"push_meta: not loaded: {unknown}. {_known_cells_hint(list(self._store))}")
+
+        outcome: dict[str, Any] = {}
+        for label in labels:
+            try:
+                outcome[label] = self._store[label].push_meta(source, dry_run=dry_run)
+            except MetadataSourceAuthError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - reported per cell
+                _log.error("push_meta: %s failed (%s)", label, exc)
+                outcome[label] = exc
+        return outcome
+
     def load(self, **overrides) -> BatchResult:
         """Load cells (alias of `update`, kept for the legacy surface).
 

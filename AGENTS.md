@@ -201,6 +201,10 @@ Quick facts:
   Raw pointers with `size`/`mtime` stay on `external_links[src].file_refs`;
   `update()` / `refresh()` skip the remote `stat` while they match what was
   loaded (`force=True` or a differing value → stat/reload as usual).
+  Other way (#1438): `c.push_meta("batbase", dry_run=True)` shows, and without
+  `dry_run` sends, which files the cell was loaded from; only on this call.
+  `b.push_meta("batbase")` → `{label: MetaRecord | exception}`. A source
+  without `register(record)` ⇒ `MetadataPushNotSupported` (BatBase today).
  Stored share URIs (`smb://…`) → local mount per machine:
  `CELLPY_URI_MAP="smb://lab-share/pec=/mnt/pec;…"` (or `config.paths.uri_map`;
  env wins, longest whole-segment prefix). Opens the mapped path; `files`
