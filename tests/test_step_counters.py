@@ -123,7 +123,7 @@ def test_harmonize_per_step_uses_the_helper_for_capacity_and_energy(values):
 @pytest.mark.essential
 def test_per_cycle_declaration_on_a_per_step_counter_warns():
     frame = _frame(PER_STEP)
-    with pytest.warns(ResetGranularityWarning, match="drops back inside 1 of 1 cycles"):
+    with pytest.warns(ResetGranularityWarning, match="restart inside 1 of 1 cycles: cycle 1 "):
         out = normalize_reset_granularity(frame, _declarations(ResetGranularity.PER_CYCLE))
     # The values are left as they are; the declaration needs fixing.
     assert out[SCHEMA.cumulative_charge_capacity].to_list() == PER_STEP
@@ -189,5 +189,5 @@ def test_cellpy_get_shows_the_reset_warning(parameters, monkeypatch):
         return original(*args, **kwargs)
 
     monkeypatch.setattr(neware_nda, "split_to_charge_discharge", without_cumulate)
-    with pytest.warns(ResetGranularityWarning, match="drops back inside"):
+    with pytest.warns(ResetGranularityWarning, match="restart inside .* at data point"):
         cellpy.get(parameters.nw_nda_file_path, instrument="neware_nda")
