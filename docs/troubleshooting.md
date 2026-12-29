@@ -329,11 +329,36 @@ declares such a counter as per cycle, the summary keeps only the last step's
 share. cellpy then warns:
 
 ```text
-ResetGranularityWarning: charge_capacity drops back inside 1 of 1 cycles.
-The tester seems to restart this counter inside a cycle (per step?), ...
+ResetGranularityWarning: Capacity or energy counters restart inside 1 of 1 cycles:
+cycle 1 at data point 81 (cumulative_charge_capacity). ...
 ```
 
 Report it with the loader name: the loader's declaration needs fixing.
+
+### A cycle holds two rounds, and the summary shows only the last
+
+Some tests run two rounds with the same cycle number and set the capacity
+counters back to 0 between them. The summary reads the cycle's last row, so the
+first round is missing from it. The raw data has both. cellpy gives the
+same warning, with the data point where the counters restarted:
+
+```text
+ResetGranularityWarning: Capacity or energy counters restart inside 1 of 3 cycles:
+cycle 1 at data point 201 (cumulative_charge_capacity, cumulative_discharge_capacity, ...). ...
+```
+
+cellpy does not split the cycle on its own, because that changes the cycle
+numbers. Split it at that data point:
+
+```python
+c.mod_raw_split_cycle([201])
+c.make_step_table()
+c.make_summary()
+```
+
+The second round becomes cycle 2, and later cycles move up by one. If the cell
+was loaded from several raw files, the warning gives the data point in its own
+file: look up the row in `c.data.raw` first.
 
 ### A cycle with a pulse loop has a capacity far above nominal
 
