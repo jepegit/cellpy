@@ -72,4 +72,6 @@ post_processors = {
     "remove_last_if_bad": True,
     "set_cycle_number_not_zero": True,
     "convert_date_time_to_datetime": True,
+    # TestTime and StepTime are in minutes in these files
+    "convert_minutes_to_seconds": True,
 }
