@@ -444,6 +444,16 @@ Useful methods on `CellpyCell` (non-exhaustive):
   The mapped path is opened; `external_links[source].files` keeps the stored
   URI. An unmapped unsupported scheme raises `ValueError` naming the setting.
   Helper: `metadata_sources.local_path(uri)`.
+- `push_meta(source, external_id=None, dry_run=False)` — tell the source which
+  files the cell was loaded from (path, size, modification time and loader per
+  raw file, and the `.cellpy` file if one was opened). Use `dry_run=True` first
+  and show the user the returned `MetaRecord`; the real call writes to a shared
+  database, so make it only when the user asks. Loading and saving never push.
+  Every failure raises: `MetadataPushNotSupported` when the source can only be
+  read (the BatBase adapter, so far), `MetadataSourceAuthError`,
+  `UnknownMetadataSource`. Batch: `b.push_meta(source, labels=None,
+  dry_run=False)` returns `{label: MetaRecord}`, with the exception object for
+  a cell that failed.
 - `save` / `to_csv` / Excel helpers — persist for the user's workflow
 
 Deeper shape docs: [Data structure](../fundamentals/data_structure.md).

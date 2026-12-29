@@ -18,7 +18,7 @@ capacity, project without cellpy depending on one lab's API.
 | Topic | Decision |
 | --- | --- |
 | Package | `cellpy/readers/metadata_sources/` — `contract.py`, `registry.py`, `testing.py`; re-exported from the package |
-| Contract | `MetadataSource` Protocol: `name: ClassVar[str]`, `fetch(MetaQuery) -> tuple[MetaRecord, ...]`. Structural, `runtime_checkable`; no base class. `SupportsMetadataPush.register(record) -> str` declared, unused (M3). |
+| Contract | `MetadataSource` Protocol: `name: ClassVar[str]`, `fetch(MetaQuery) -> tuple[MetaRecord, ...]`. Structural, `runtime_checkable`; no base class. `SupportsMetadataPush.register(record) -> str` is optional; see "Push" below (M3, #1438). |
 | Shapes | `MetaQuery(key, kind="cell_name", project, extra)`; `MetaRecord(source_name, external_id, source_uri, cell={CellMeta field: value}, test={TestMeta field: value}, fetched_at, raw)`; `ExternalLink` = persisted back-link |
 | Validation | `validate_record`: unknown field names, pre-filled provenance (`uuid`, `source_*`, …) and `None` values are errors — a typo in an adapter's field map fails its conformance test rather than losing a mass |
 | Registry | `cellpy.metadata_sources` entry-point group; lazy discovery; entry may be a class (instantiated once, no args) or a zero-arg factory; broken plugins skipped with a warning; `register()` for tests/notebooks and pre-configured instances |
@@ -26,7 +26,7 @@ capacity, project without cellpy depending on one lab's API.
 | Resolver | `MetaResolver.resolve(external=…)`: records join the **journal/db layer below the journal row** (kwargs > journal row > external sources (priority order) > raw file > defaults). `Resolution.origins[field]` names the contributor (`"batbase"`, `"journal"`); `origin_of()`, `fields_from_origin()`, `explain()` show it. Old provenance shape unchanged when no externals are given. |
 | Cell surface | `CellpyCell.fetch_meta(source, key=None, *, kind, project, apply=True, strict=False, **extra)`; `key` defaults to `cell_name`. Applies the **first** record (warns if several) through `resolve_*_meta(external=record)` → `test_meta.apply_test_meta_to_legacy` so the engine's live legacy boxes are updated; `external_links[source] = ExternalLink(fields=applied)`. Returns all records. |
 | Persistence | `Data.external_links: dict[str, ExternalLink]`; v9 `meta.json` key `"external_links"` (omitted when empty); copied by `CellpyCell.from_cell` clone; `apply_meta_document` restores. `raw` payloads are never persisted. |
-| Not done here | `CellMeta.uuid` (lives in cellpy-core → core-first issue), multi-source priority config, cache/TTL, push, BattINFO vocabulary map |
+| Not done here | `CellMeta.uuid` (lives in cellpy-core → core-first issue), multi-source priority config, cache/TTL, BattINFO vocabulary map |
 
 ## File pointers (M4, #1107)
 
@@ -62,8 +62,19 @@ Alternatives rejected: a new `Layer` for "source files" (files are not metadata;
 | --- | --- |
 | Setting | `CELLPY_URI_MAP` (read at call time, wins) else `config.paths.uri_map` (`str`, default `""`; also `[paths] uri_map` in `cellpy.toml`, `CELLPY_PATHS__URI_MAP`, legacy `prms.Paths.uri_map`). Syntax `prefix=local;prefix=local`, first `=` splits, longest prefix first — same as cellpy-connectors `CELLPY_BATBASE_PATH_MAP`, so connectors can call `metadata_sources.local_path` instead. Default `""` not `None`: the legacy YAML writer `str()`s path values, and `"None"` would not parse back. |
 | Matching | Whole path segments only (`smb://s/pec` does not match `smb://s/pec2/…`); the rest is percent-decoded, `\` → `/`, joined to the local folder with `/` (string join, so a local folder may itself be an `ssh://` URI). Containment (security review on PR #1232): after decoding, any `..` segment (also double-encoded `%252e%252e`) raises `ValueError`, and the result's normalized path segments must start with the root's (segment compare, not string `startswith`, so roots `/`, `.`, `C:/` work — Bugbot on PR #1232); `.` and empty segments are dropped. Symlinks inside the mount are not resolved (the share's own permissions apply). Unmapped: `file://` → `url2pathname(path)`; plain paths, drive letters and `ssh`/`sftp`/`scp` pass through; any other scheme raises `ValueError` naming the setting. |
-| Where | `_resolve_from_source` (cell path) and `pages_from_records` (journal `raw_file_names` / `cellpy_file_name`). `ExternalLink.files` / `file_refs` keep the **stored** URI so a link reads the same on every machine; `_uri_is_path` also compares `local_path(uri)` so the #1124 hint lookup still finds the ref. |
+| Where | `_resolve_from_source` (cell path) and `pages_from_records` (journal `raw_file_names` / `cellpy_file_name`). `ExternalLink.files` / `file_refs` keep the **stored** URI so a link reads the same on every machine; `uri_is_path` also compares `local_path(uri)` so the #1124 hint lookup still finds the ref. |
 | Not done | Mapping for plain `cellpy.get("smb://…")` (no source): only source records store machine-independent URIs. |
+
+## Push (M3, #1438)
+
+| Topic | Decision |
+| --- | --- |
+| Surface | `CellpyCell.push_meta(source, external_id=None, *, dry_run=False) -> MetaRecord`; `Batch.push_meta(source, labels=None, *, dry_run=False) -> {label: MetaRecord or exception}`. Nothing else in cellpy calls `register`. |
+| Content | `files` (raw files in load order, plus the opened cellpy-file), `test["cell_name"]` and `external_id` to say which entity they belong to. No mass or other metadata: those often come from the source itself or are placeholders. |
+| URIs | A file the source pointed at keeps the source's stored URI, so a mapped mount path (`CELLPY_URI_MAP`) never replaces `smb://…`. A relative path is made absolute while the file can be found, else sent as it is with a warning. |
+| Errors | All raise, unlike `fetch_meta`: a user who asked for a push must know that it did not happen. No `register` ⇒ `MetadataPushNotSupported`, also in a dry run. In a batch, support and credentials stop the whole call; other errors are kept per cell. |
+| Back-link | The answered id is stored in `external_links` only when none was known, so a second push updates the same entity. |
+| Not done | `register` in the cellpy-connectors BatBase adapter (needs `write` scope); sending cell metadata or the cellpy uuid (`PROVENANCE_FIELDS` forbids it in a record). |
 
 ## Precedence rationale
 

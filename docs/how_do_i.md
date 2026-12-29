@@ -174,6 +174,15 @@ c.refresh_after()
 
 → [Pull cell metadata from a lab database](guides/metadata_sources.md)
 
+**…tell our lab database which files I loaded?**
+
+```python
+c.push_meta("batbase", dry_run=True)   # look at it first; nothing is sent
+c.push_meta("batbase")                 # needs a connector that can receive it
+```
+
+→ [Send the file list back](guides/metadata_sources.md#6-send-the-file-list-back)
+
 ---
 
 ## Find the numbers

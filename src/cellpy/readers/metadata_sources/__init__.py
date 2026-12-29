@@ -5,8 +5,9 @@ Public surface::
     from cellpy.readers.metadata_sources import (
         MetadataSource, SupportsMetadataPush,   # the Protocols
         MetaQuery, MetaRecord, ExternalLink, FileRef,  # the data shapes
-        fetch_meta, get_source, register, names,
+        fetch_meta, push_meta, get_source, register, names,
         MetadataSourceError, MetadataSourceAuthError, UnknownMetadataSource,
+        MetadataPushNotSupported,
         local_path, parse_uri_map, URI_MAP_ENV,  # stored URI -> local path
     )
 
@@ -22,6 +23,7 @@ from cellpy.readers.metadata_sources.contract import (
     PROVENANCE_FIELDS,
     ExternalLink,
     FileRef,
+    MetadataPushNotSupported,
     MetadataSource,
     MetadataSourceAuthError,
     MetadataSourceError,
@@ -37,7 +39,9 @@ from cellpy.readers.metadata_sources.registry import (
     fetch_meta,
     get_registry,
     get_source,
+    get_push_source,
     names,
+    push_meta,
     register,
 )
 from cellpy.readers.metadata_sources.uri_map import (
@@ -55,6 +59,7 @@ __all__ = [
     "FileRef",
     "MetaQuery",
     "MetaRecord",
+    "MetadataPushNotSupported",
     "MetadataSource",
     "MetadataSourceAuthError",
     "MetadataSourceError",
@@ -64,11 +69,13 @@ __all__ = [
     "clear_registry",
     "configured_uri_map",
     "fetch_meta",
+    "get_push_source",
     "get_registry",
     "get_source",
     "local_path",
     "names",
     "parse_uri_map",
+    "push_meta",
     "register",
     "validate_record",
 ]
