@@ -14,7 +14,7 @@
 
 In this notebook we illustrate how to extract dQ/dV data for selected cycles.
 
-Use `from cellpy import ica` (`cellpy.utils.ica` is deprecated, removed in 2.5). The
+Use `from cellpy import ica` (`cellpy.utils.ica` was removed in 2.5). The
 sibling verb `ica.dvdq` does differential voltage analysis (dV/dQ). Short
 recipe: [Compute ICA / DVA](../guides/ica.md).
 

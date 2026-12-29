@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import warnings
-
 import pytest
 
 from tests.test_batch import (  # noqa: F401
@@ -13,8 +11,6 @@ from tests.test_batch import (  # noqa: F401
 )
 
 from cellpy import ica
-from cellpy._deprecation import _WARNED_SITES
-from cellpy.collect import IcaOptions as CollectIcaOptions
 from cellpy.collect import collect_dva, collect_ica
 
 
@@ -77,37 +73,6 @@ def test_collect_dva_keeps_dva_defaults_when_no_recipe(populated_batch, monkeypa
     assert recipe.capacity_resolution == 0.01
     assert recipe.normalize is False
     assert "voltage_resolution" not in captured
-
-
-@pytest.mark.essential
-def test_legacy_collect_ica_options_still_works(populated_batch):
-    _WARNED_SITES.clear()
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always", DeprecationWarning)
-        col = collect_ica(
-            populated_batch,
-            options=CollectIcaOptions(cycles=(1,), voltage_resolution=0.01),
-        )
-    assert col.kind == "ica"
-    assert col.data.height > 0
-    assert col.meta.options["voltage_resolution"] == 0.01
-    messages = [str(w.message) for w in caught if issubclass(w.category, DeprecationWarning)]
-    assert any("cellpy.collect.IcaOptions" in m for m in messages)
-
-
-@pytest.mark.essential
-def test_legacy_collect_dva_options_still_works(populated_batch):
-    _WARNED_SITES.clear()
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always", DeprecationWarning)
-        col = collect_dva(
-            populated_batch,
-            options=CollectIcaOptions(cycles=(1,), capacity_resolution=0.01),
-        )
-    assert col.kind == "dva"
-    assert col.meta.options["capacity_resolution"] == 0.01
-    messages = [str(w.message) for w in caught if issubclass(w.category, DeprecationWarning)]
-    assert any("cellpy.collect.IcaOptions" in m for m in messages)
 
 
 @pytest.mark.essential
