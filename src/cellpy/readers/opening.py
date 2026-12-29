@@ -435,6 +435,9 @@ def get(
             if applied and summary is not None and not getattr(summary, "empty", False):
                 # a loaded .cellpy already has a summary: keep it consistent
                 cellpy_instance.refresh_after()
+        if opened_instead_of_raw:
+            # refresh_after has then used the source's values, which explicit keywords can undo
+            source_changed_settings = _summary_settings(cellpy_instance) != saved_settings
         stored_cycle_opening = cellpy_instance.cycle_opening
         cellpy_instance = _update_meta(
             cellpy_instance,
@@ -461,6 +464,7 @@ def get(
             if (
                 step_kwargs
                 or summary_options_given
+                or source_changed_settings
                 or _summary_settings(cellpy_instance) != saved_settings
                 or data.steps.empty
                 or data.summary.empty

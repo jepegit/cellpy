@@ -11,6 +11,8 @@ import cellpy
 from cellpy.batch.policy import CellSpec, LoadPolicy, SourcePreference
 from cellpy.batch.runner import load_cell
 from cellpy.readers.cellpy_file.fids import read_fid_table
+from cellpy.readers.metadata_sources import MetaRecord
+from cellpy.readers.metadata_sources.testing import DictMetadataSource
 
 pytestmark = pytest.mark.essential
 
@@ -159,3 +161,21 @@ def test_chunk_rows_is_not_needed_when_the_raw_file_is_unchanged(files):
     cell = cellpy.get(raw_file, cellpy_file=cellpy_file, chunk_rows=10_000, **OPTIONS)
 
     assert came_from_the_cellpy_file(cell)
+
+
+@pytest.mark.parametrize("files", [".cellpy"], indirect=True)
+@pytest.mark.parametrize("setting", [dict(), dict(mass=2.0), dict(mass=4.0)])
+def test_mass_from_a_source_gives_the_same_summary_as_reading_the_raw_file(files, setting):
+    """An explicit mass wins over the source, also when it is the saved mass (2.0)."""
+    raw_file, cellpy_file = files
+    record = MetaRecord("labdb", cell={"mass": 5.0}, test={"cell_name": "pec"})
+    labdb = DictMetadataSource({("cell_name", "pec"): record}, name="labdb")
+    setting = {"source": labdb, "key": "pec", **setting}
+
+    from_cellpy_file = cellpy.get(raw_file, cellpy_file=cellpy_file, **setting, **OPTIONS)
+    from_raw_file = cellpy.get(raw_file, **setting, **OPTIONS)
+
+    assert came_from_the_cellpy_file(from_cellpy_file)
+    column = "discharge_capacity_gravimetric"
+    actual, expected = from_cellpy_file.data.summary[column], from_raw_file.data.summary[column]
+    assert actual.tolist() == pytest.approx(expected.tolist())
