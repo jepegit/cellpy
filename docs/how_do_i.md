@@ -328,6 +328,17 @@ dva_frame = ica.dvdq(c, cycles=2, direction="charge")
 → [Compute ICA / DVA](guides/ica.md) ·
 [ICA tutorial](examples/04_incremental_capacity_analysis.md)
 
+**…find the peaks in dQ/dV?**
+
+```python
+from cellpy import ica
+
+fit = ica.fit_peaks(c, cycles=[2, 3, 4], direction="charge")  # needs cellpy[fit]
+fit.peaks[["cycle", "peak", "center", "area", "fwhm"]]
+```
+
+→ [Fit peaks](guides/ica.md#fit-peaks)
+
 **…pick out only the cycles run at a given C-rate?**
 
 ```python
