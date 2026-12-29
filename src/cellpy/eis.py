@@ -213,7 +213,7 @@ def _sweep_numbers(points: pd.DataFrame) -> np.ndarray:
     is_start = step.ne(step.shift()).any(axis=1).to_numpy().copy()
     frequency = points["frequency"].to_numpy()
     step_starts = np.flatnonzero(is_start)
-    for first, end in zip(step_starts, [*step_starts[1:], len(frequency)]):
+    for first, end in zip(step_starts, [*step_starts[1:], len(frequency)], strict=True):
         is_start[first + _sweep_starts_in_step(frequency[first:end])] = True
     return np.cumsum(is_start)
 
