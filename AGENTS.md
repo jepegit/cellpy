@@ -221,6 +221,9 @@ Quick facts:
   loader; a `UserWarning` names the columns and how many cycles carried over
   (#989). `.cellpy` files written by cellpy ≤ 2.1.5 keep the un-rebased raw;
   regenerate them from raw (`batch.load(..., force_raw_file=True)`).
+  A counter that the tester zeroes once inside a cycle and that counts nothing
+  more there keeps its value; if it counts on, cellpy only warns
+  (`ResetGranularityWarning` names cycle and data point). Not for PEC csv.
 - One step versus time: `c.get_step_data(cycle=1, step="charge", pick=0)` →
   `time` (from 0; `time_start=None` = raw test time), `potential`, `current`,
   `step_time`, `test_time`, ids. `step` = exact type, `"ocv"`, step number or

@@ -223,6 +223,9 @@ Useful methods on `CellpyCell` (non-exhaustive):
   a `UserWarning` names the columns and how many cycles carried over (#989).
   `.cellpy` files written by cellpy ≤ 2.1.5 keep the un-rebased raw —
   regenerate them from raw (`batch.load(..., force_raw_file=True)`).
+  A counter that the tester zeroes once inside a cycle and that counts nothing
+  more there keeps its value; if it counts on, cellpy only warns
+  (`ResetGranularityWarning` names cycle and data point). Not for PEC csv.
 - ICA / DVA — `from cellpy import ica` then `ica.dqdv(c)` / `ica.dvdq(c)`
   (see [Compute ICA / DVA](../guides/ica.md))
 - `make_step_table()` / `make_summary()` — usually already run by `get`

@@ -51,6 +51,10 @@ _NS_PER_SECOND = 1_000_000_000
 #: cycle (#989).
 CYCLE_START_RTOL = 1e-2
 
+#: A counter that restarts inside a cycle "counts nothing more" there when it
+#: stays under this share of the value it had before.
+COUNTS_NOTHING_RTOL = 1e-2
+
 #: How many restarts inside cycles a warning lists before it says "and N more".
 MAX_LISTED_RESTARTS = 5
 
@@ -121,7 +125,8 @@ def normalize_reset_granularity(
         boundary carries the previous cycle over. Any cycle whose first value
         exceeds ``CYCLE_START_RTOL`` of the column's largest magnitude is
         rebased to start at 0; cycles that already start at (or near) 0 are
-        left untouched.
+        left untouched. If the tester resets such a counter later in the cycle,
+        only the rows before that are rebased.
     ``PER_TEST``
         Never resets, so the whole history is baked in. Subtract the value the
         column held entering each cycle.
@@ -130,9 +135,11 @@ def normalize_reset_granularity(
         `cumulate_per_step`: each step that counts adds its final value; a
         step that only holds the previous value adds nothing (#1290). Silent.
 
-    A ``PER_CYCLE`` column that drops back inside a cycle restarted there (a new
-    round in the same cycle, or a per-step counter). One `ResetGranularityWarning`
-    names the cycles and data points, and the values are left alone.
+    A ``PER_CYCLE`` column that drops back inside a cycle restarted there. If it
+    does so once and counts nothing more in that cycle, it keeps the value from before the
+    restart (``LoaderDeclarations.keep_restarted_counters``). If it counts on or
+    restarts again (a new round in the same cycle, or a per-step counter), the
+    values are left alone. A `ResetGranularityWarning` names the cycles and data points.
 
     When a ``PER_CYCLE`` or ``PER_TEST`` rebase actually changes values, one
     `ResetGranularityWarning` (a ``UserWarning``) names the columns (and, for the forgotten-reset guard, how many cycles carried over).
@@ -170,6 +177,7 @@ def normalize_reset_granularity(
     state = declarations.reset_state
     out = raw
     rebased: list[str] = []
+    kept: list[pl.DataFrame] = []
     restarts: list[pl.DataFrame] = []
     # each cycle's first value of every per-cycle column, in one pass (a
     # column's rebase below changes only that column, so these stay valid)
@@ -186,8 +194,6 @@ def normalize_reset_granularity(
             if scale is None or scale <= 0:
                 continue
             threshold = CYCLE_START_RTOL * scale
-            if state is None or state.check_inside_cycles:
-                restarts.append(_restarts_inside_cycles(out, column, threshold))
             starts = cycle_starts.select(cycle_column, pl.col(column).alias("_start"))
             offset = pl.col(column).first().over(cycle_column)
             if state is not None and starts.height:
@@ -200,20 +206,29 @@ def normalize_reset_granularity(
                         pl.when(is_open).then(start).otherwise(pl.col("_start")).alias("_start")
                     )
                     offset = pl.when(is_open).then(start).otherwise(offset)
-                state.starts[column] = starts.row(-1)
             carried = starts.filter(pl.col("_start") > threshold).height
-            if not carried:
-                continue
-            out = out.with_columns(
-                (
-                    pl.col(column)
-                    - pl.when(offset > threshold).then(offset).otherwise(0.0)
-                ).alias(column)
-            )
-            rebased.append(
-                f"{column} ({carried} of {starts.height} cycles carried over "
-                f"from the previous cycle)"
-            )
+            carried_over = pl.when(offset > threshold).then(offset).otherwise(0.0)
+            # A counter that carries on never falls, so under half of the carried
+            # value the tester has set it back to 0: nothing left to subtract.
+            zeroed = (pl.col(column) < 0.5 * carried_over).fill_null(False).cum_max().over(cycle_column)
+            if state is not None and starts.height:
+                cycle, start = starts.row(-1)
+                if out.select(zeroed.last()).item():
+                    start = 0.0  # the next chunk's part of this cycle is not carried over
+                state.starts[column] = (cycle, start)
+            if carried:
+                out = out.with_columns(
+                    pl.when(zeroed).then(pl.col(column)).otherwise(pl.col(column) - carried_over).alias(column)
+                )
+                rebased.append(
+                    f"{column} ({carried} of {starts.height} cycles carried over "
+                    f"from the previous cycle)"
+                )
+            if state is None and declarations.keep_restarted_counters:
+                out, found = _keep_restarted(out, column, threshold)
+                kept.append(found)
+            if state is None or state.check_inside_cycles:
+                restarts.append(_restarts_inside_cycles(out, column, threshold))
             continue
 
         before = out.get_column(column)
@@ -252,6 +267,7 @@ def normalize_reset_granularity(
         if granularity is ResetGranularity.PER_TEST and not out.get_column(column).equals(before):
             rebased.append(f"{column} ({granularity})")
 
+    _warn_about_kept(kept)
     _warn_about_restarts(restarts, n_cycles=raw.get_column(cycle_column).n_unique())
     if rebased:
         warnings.warn(
@@ -263,6 +279,46 @@ def normalize_reset_granularity(
             stacklevel=2,
         )
     return out
+
+
+def _keep_restarted(frame: pl.DataFrame, column: str, threshold: float) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """Keep a counter's value when it restarts once and counts nothing more in the cycle.
+
+    Example: discharge, discharge counter set back to 0, charge. The cycle's
+    last row then reads 0 although the cell was discharged. From the restart
+    on, the value from just before it is added back. A counter that restarts
+    several times in a cycle has more than one possible total (it may be a
+    per-step counter, #1290) and is left alone.
+
+    Returns:
+        The new frame, and the restarts it corrected (as `_restarts_inside_cycles`).
+    """
+    cycle_column = default_schema().raw.cycle_num
+    restarts = _restarts_inside_cycles(frame, column, threshold)
+    if restarts.is_empty():
+        return frame, restarts
+    row = pl.col("_row")
+    single = restarts.group_by("cycle").agg(pl.col("row").first().alias("_restart"), pl.len()).filter(pl.col("len") == 1)
+    marked = (
+        frame.select(cycle_column, pl.col(column).alias("_value"))
+        .with_row_index("_row")
+        .join(single.drop("len"), left_on=cycle_column, right_on="cycle", how="left", maintain_order="left")
+        .with_columns(
+            pl.col("_value").filter(row < pl.col("_restart")).drop_nulls().last().over(cycle_column).alias("_before"),
+            pl.col("_value").filter(row >= pl.col("_restart")).max().over(cycle_column).alias("_counted_after"),
+        )
+        .with_columns(
+            (pl.col("_counted_after") <= COUNTS_NOTHING_RTOL * pl.col("_before")).fill_null(False).alias("_keep")
+        )
+    )
+    values = marked.select(
+        pl.when(pl.col("_keep") & (row >= pl.col("_restart")))
+        .then(pl.col("_value") + pl.col("_before"))
+        .otherwise(pl.col("_value"))
+        .alias(column)
+    ).to_series()
+    corrected = marked.filter(pl.col("_keep") & (row == pl.col("_restart"))).get_column("_row")
+    return frame.with_columns(values), restarts.filter(pl.col("row").is_in(corrected.implode()))
 
 
 def _restarts_inside_cycles(frame: pl.DataFrame, column: str, threshold: float) -> pl.DataFrame:
@@ -288,17 +344,11 @@ def _restarts_inside_cycles(frame: pl.DataFrame, column: str, threshold: float) 
     )
 
 
-def _warn_about_restarts(restarts: list[pl.DataFrame], n_cycles: int) -> None:
-    """One warning for all counters that restart inside a cycle.
-
-    The summary reads a cycle's last row, so it misses what a counter held
-    before the restart. The values are left alone: only the user knows if a
-    new round starts there (#1297), and a per-step counter needs another
-    loader declaration (#1290).
-    """
+def _list_restarts(restarts: list[pl.DataFrame]) -> tuple[str, int]:
+    """The restarts as text (the first ``MAX_LISTED_RESTARTS``), and in how many cycles they are."""
     found = pl.concat(restarts) if restarts else pl.DataFrame()
     if found.is_empty():
-        return
+        return "", 0
     places = found.group_by("row", "cycle", "point").agg(pl.col("counter")).sort("row")
     listed = [
         f"cycle {cycle}" + ("" if point is None else f" at data point {point}") + f" ({', '.join(counters)})"
@@ -306,9 +356,37 @@ def _warn_about_restarts(restarts: list[pl.DataFrame], n_cycles: int) -> None:
     ]
     if places.height > MAX_LISTED_RESTARTS:
         listed.append(f"and {places.height - MAX_LISTED_RESTARTS} more")
+    return "; ".join(listed), places["cycle"].n_unique()
+
+
+def _warn_about_kept(kept: list[pl.DataFrame]) -> None:
+    """One warning for all counters that `_keep_restarted` corrected."""
+    listed, n_cycles = _list_restarts(kept)
+    if not n_cycles:
+        return
     warnings.warn(
-        f"Capacity or energy counters restart inside {places['cycle'].n_unique()} of {n_cycles} cycles: "
-        + "; ".join(listed)
+        f"cellpy kept the value of capacity or energy counters that the tester set back to 0 inside {n_cycles} "
+        f"cycle(s): {listed}. They counted nothing more in the cycle, so its last row, which the summary "
+        "reads, would have shown 0.",
+        ResetGranularityWarning,
+        stacklevel=3,
+    )
+
+
+def _warn_about_restarts(restarts: list[pl.DataFrame], n_cycles: int) -> None:
+    """One warning for all counters that restart inside a cycle and count on.
+
+    The summary reads a cycle's last row, so it misses what a counter held
+    before the restart. The values are left alone: only the user knows if a
+    new round starts there (#1297), and a per-step counter needs another
+    loader declaration (#1290).
+    """
+    listed, n_flagged = _list_restarts(restarts)
+    if not n_flagged:
+        return
+    warnings.warn(
+        f"Capacity or energy counters restart inside {n_flagged} of {n_cycles} cycles: "
+        + listed
         + ". The summary reads each cycle's last row, so it misses what was counted before the restart. "
         "The raw data is unchanged. If a new round starts there, split the cycle with "
         "c.mod_raw_split_cycle([data_point]), then run c.make_step_table() and c.make_summary(). "
