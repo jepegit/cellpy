@@ -309,6 +309,18 @@ c.data.steps.query(f"{c.schema.steps.step_type}=='discharge'")
 
 → [Understand the step table](guides/step_table.md)
 
+**…get voltage and current versus time for one step?**
+
+```python
+c.get_step_data(cycle=1, step="charge", pick=0)               # first charge step, time from 0
+c.get_step_data(cycle=1, step=["charge", "cv_charge"])        # CC and CV part together
+c.get_step_data(cycle=[1, 2, 3], step="discharge", time_start=None)  # time as in the raw data
+```
+
+The columns are `time`, `potential` and `current`, plus the cycle, the step and
+the raw `step_time` and `test_time`. `pick=-1` gives the last such step in each
+cycle. `step` can also be a step number.
+
 ---
 
 ## Plot

@@ -10,6 +10,7 @@ import pytest
 
 import cellpy.readers.data_structures
 from cellpy import config, log, prms
+from cellpy.exporters import tabular
 from cellpy.exceptions import DeprecatedFeature, WrongFileVersion
 from cellpy.parameters.internal_settings import get_headers_normal, get_headers_summary
 from cellpy.internals.connections import OtherPath
@@ -187,7 +188,7 @@ def test_c_rate_calc(dataset):
 
 def test_cap_mod_summary(dataset):
     summary = dataset.data.summary
-    dataset._cap_mod_summary(summary, "reset")
+    tabular.cap_mod_summary(dataset, summary, "reset")
 
 
 def test_return_df_get_ccap(dataset):
@@ -205,11 +206,11 @@ def test_return_df_get_dcap(dataset):
 @pytest.mark.xfail(raises=NotImplementedError)
 def test_cap_mod_summary_fail(dataset):
     summary = dataset.data.summary
-    dataset._cap_mod_summary(summary, "fix")
+    tabular.cap_mod_summary(dataset, summary, "fix")
 
 
 def test_cap_mod_normal(dataset):
-    dataset._cap_mod_normal()
+    tabular.cap_mod_normal(dataset)
 
 
 def test_get_step_numbers(dataset):
