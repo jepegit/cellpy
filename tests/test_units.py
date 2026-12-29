@@ -239,7 +239,7 @@ def test_cellpy_units_constructor_seed():
 def test_get_units_kwarg_does_not_leak(dataset):
     """cellpy.get(units=...) updates only that instance (issue #427)."""
     from cellpy import cellreader
-    from cellpy.readers.cellreader import _update_meta
+    from cellpy.readers.opening import _update_meta
 
     _update_meta(dataset, units={"charge": "kAh"})
     assert dataset.cellpy_units["charge"] == "kAh"

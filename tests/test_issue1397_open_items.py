@@ -148,7 +148,7 @@ def test_bundled_default_conf_is_not_reported_as_legacy_user_config(caplog):
 
 
 def test_no_instrument_hint_names_a_loader():
-    from cellpy.readers.cellreader import _no_instrument_hint
+    from cellpy.readers.opening import _no_instrument_hint
 
     assert "biologics_mpr" in _no_instrument_hint("x.mpr", "arbin_res")
     assert "pec_csv" in _no_instrument_hint(["a.csv", "b.csv"], "arbin_res")
