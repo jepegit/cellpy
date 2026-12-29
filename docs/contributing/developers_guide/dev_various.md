@@ -14,6 +14,11 @@ Default `addopts` in `pyproject.toml` deselects several markers
 (`slowtest`, `smoketest`, `unimportant`, `unfinished`, `onlylocal`). Opt in
 explicitly when you need those, e.g. `uv run pytest -m onlylocal`.
 
+The tests ignore your own cellpy settings (`cellpy.toml`, `.env_cellpy` and
+`CELLPY_*` environment variables), so they give the same result on every
+computer. To run them with a config file of your choice, name the file in the
+environment variable `CELLPY_TEST_CONFIG`.
+
 Benchmarks are separate (`pytest -m benchmark` or the `benchmarks/` tree) —
 see [GitHub workflows](#github-workflows) below.
 

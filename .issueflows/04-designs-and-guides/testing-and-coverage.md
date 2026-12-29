@@ -46,6 +46,11 @@ uv run pytest tests/test_cellpy.py::test_load_and_save_res_file
 The default `addopts` in `pyproject.toml` deselects slow/local/unfinished tests:
 `-m "not slowtest and not smoketest and not unimportant and not unfinished and not onlylocal"`.
 
+### Settings
+The run ignores your own `cellpy.toml`, `.env_cellpy` and `CELLPY_*` variables (#242). Use
+`CELLPY_TEST_CONFIG=<file>` to run with a chosen config file. See
+[`tests/README.md`](../../tests/README.md#settings-used-by-the-tests).
+
 ### Marker policy
 - `slowtest` - benchmarks and network/GitHub/cookiecutter pulls; deselected by default.
 - `onlylocal` - needs local resources (Docker SFTP for `tests/test_otherpaths_sftp.py`, live SSH, etc.); deselected by default `addopts`.
