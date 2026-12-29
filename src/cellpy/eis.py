@@ -212,24 +212,46 @@ def _sweep_numbers(points: pd.DataFrame) -> np.ndarray:
     step = points[["cycle_num", "step_num"]]
     is_start = step.ne(step.shift()).any(axis=1).to_numpy().copy()
     frequency = points["frequency"].to_numpy()
-    direction = 0.0  # of the sweep so far: +1 rising, -1 falling
-    last_change = 0  # the last point whose frequency differs from the one before
-    for i in range(1, len(frequency)):
-        if is_start[i]:
-            direction, last_change = 0.0, i
-            continue
-        change = np.sign(frequency[i] - frequency[i - 1])
-        if change == 0:
-            continue
-        # A jump back to where a sweep starts is one change against the
-        # direction; the point after it goes on in the old direction and is
-        # not a start of its own.
-        if direction != 0 and change != direction and not is_start[i - 1]:
-            # A sweep that turns can measure the turning frequency twice: the
-            # second of those points opens the new sweep.
-            is_start[min(last_change + 1, i)] = True
-        direction, last_change = change, i
+    step_starts = np.flatnonzero(is_start)
+    for first, end in zip(step_starts, [*step_starts[1:], len(frequency)]):
+        is_start[first + _sweep_starts_in_step(frequency[first:end])] = True
     return np.cumsum(is_start)
+
+
+def _sweep_starts_in_step(frequency: np.ndarray) -> np.ndarray:
+    """Positions where a new sweep starts inside one step (not the first point).
+
+    A sweep runs one way. Two things end it:
+
+    - a jump back to the start frequency: one change against the direction,
+      followed by the old direction again. The new sweep starts at the jump.
+    - a turn: the frequency goes on in the new direction. The new sweep
+      starts after the turning point, or at its second measurement when the
+      turning frequency was measured twice.
+
+    A frequency that is measured several times in a row is one place in the
+    sweep: it starts no sweep of its own.
+    """
+    # runs of equal frequency: where each begins, and the direction into it
+    run_first = np.flatnonzero(np.r_[True, np.diff(frequency) != 0])
+    direction = np.sign(np.diff(frequency[run_first]))  # direction[j - 1]: into run j
+    run_length = np.diff(np.r_[run_first, len(frequency)])
+
+    starts = []
+    j = 2
+    while j < len(run_first):
+        if direction[j - 1] == direction[j - 2]:
+            j += 1
+            continue
+        is_jump_back = j + 1 < len(run_first) and direction[j] != direction[j - 1]
+        if is_jump_back:
+            starts.append(run_first[j])
+            j += 2  # the run after the jump goes on in the old direction
+        else:
+            turning_point_measured_twice = run_length[j - 1] > 1
+            starts.append(run_first[j - 1] + 1 if turning_point_measured_twice else run_first[j])
+            j += 1
+    return np.array(starts, dtype=int)
 
 
 def _describe_sweep(cell: "CellpyCell", raw: pd.DataFrame, sweep: pd.DataFrame) -> dict:

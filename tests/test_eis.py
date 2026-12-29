@@ -213,3 +213,23 @@ def test_step_types_given_by_the_caller_are_kept(eis_cell):
     # naming the eis step itself wins
     eis_cell.make_step_table(override_step_types={n: "rest" for n in eis_step_numbers})
     assert not (eis_cell.data.steps[steps_hdr.step_type] == eis.STEP_TYPE).any()
+
+
+@pytest.mark.parametrize(
+    "frequency, expected",
+    [
+        ([9, 7, 5, 3, 1], []),  # one sweep
+        ([9, 7, 5, 9, 7, 5], [3]),  # run again
+        ([9, 7, 5, 5, 9, 7, 5], [4]),  # the end measured twice, then run again
+        ([9, 7, 5, 9, 9, 7, 5], [3]),  # run again, the start measured twice
+        ([9, 7, 5, 5, 9, 9, 7, 5], [4]),  # both
+        ([9, 7, 5, 7, 9], [3]),  # down and back up
+        ([9, 7, 5, 5, 7, 9], [3]),  # down and back up, the turn measured twice
+        ([9, 7, 5, 9, 7, 5, 9, 7, 5], [3, 6]),  # three times
+        ([1, 3, 5, 1, 3, 5], [3]),  # rising sweeps
+        ([9, 9, 9], []),  # one frequency only
+        ([5], []),
+    ],
+)
+def test_sweep_starts_in_a_step(frequency, expected):
+    assert eis._sweep_starts_in_step(np.array(frequency, dtype=float)).tolist() == expected
