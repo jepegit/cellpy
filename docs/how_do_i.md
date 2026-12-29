@@ -289,6 +289,33 @@ One curve per cell: the earliest step whose type is exactly `rest`.
 skipped and named in a `UserWarning`. `backend="matplotlib"` needs
 `cellpy[plotting-mpl]`. One cell, no plot: `c.get_first_rest()`.
 
+A hold where the voltage drifts is labelled `ocvrlx_up` or `ocvrlx_down`, not
+`rest`. To get the first hold with either label, name both (`"ocv"` means the
+two `ocvrlx` types):
+
+```python
+from cellpy.collect import step_type_collector
+
+fig = step_type_collector(b, step_type=("rest", "ocv")).plot()
+```
+
+**…plot another type of step for a batch?**
+
+```python
+from cellpy.collect import step_type_collector
+
+# The first charge of each cell, for example a precharge
+fig = step_type_collector(b, step_type="charge").plot()
+
+# Every relaxation after a discharge, coloured by cycle
+fig = step_type_collector(b, step_type="ocvrlx_up", all_steps=True).plot(color="cycle_num")
+```
+
+The step types are listed in `c.list_of_step_types`; an unknown one raises
+`ValueError`. The line has a gap between two steps. One cell, no plot:
+`c.get_first_rest(step_type="charge", all_steps=True)`, where `step_order`
+counts the steps from 1 and `visit` counts the times a tester loop ran the step.
+
 **…compute dQ/dV or dV/dQ?**
 
 ```python

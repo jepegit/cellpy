@@ -101,14 +101,18 @@ class CurveOptions:
 
 @dataclass(frozen=True)
 class FirstRestOptions:
-    """Options for collecting each cell's first rest trace.
+    """Options for collecting each cell's first rest, or another step type.
 
-    ``x`` is the default horizontal column for `plot`. The frame always
+    ``step_type`` is one step type or several (``"ocv"`` means both
+    ``ocvrlx`` types). ``all_steps`` collects every step of that type, not
+    only the first. ``x`` is the default horizontal column for `plot`. The frame always
     keeps ``step_time`` and ``test_time``; ``plot(x=...)`` overrides this.
     """
 
     x: str = "step_time"
     transforms: tuple[Transform, ...] = ()
+    step_type: str | tuple[str, ...] = "rest"
+    all_steps: bool = False
 
     def replace(self, **changes) -> "FirstRestOptions":
         return replace(self, **changes)
