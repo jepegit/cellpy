@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+# Must come before anything that imports cellpy: it hides the user's own settings (#242).
+from tests import _isolated_config  # noqa: F401  isort: skip
+
 import platform
 import shutil
 import sys
