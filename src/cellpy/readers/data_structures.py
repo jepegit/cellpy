@@ -194,6 +194,12 @@ class BaseSimpleDbReader(metaclass=abc.ABCMeta):
         pass
 
 
+def absolute_path(filename: Union[str, OtherPath]) -> str:
+    """The full path of a file, seen from the current folder; a remote path is not changed."""
+    path = OtherPath(filename)
+    return path.full_path if path.is_external else str(pathlib.Path(path.full_path).absolute())
+
+
 class FileID:
     """class for storing information about the raw-data files.
 
@@ -211,6 +217,8 @@ class FileID:
         last_accessed (datetime): last time of access of the raw-data file.
         last_info_changed (datetime): st_ctime of the raw-data file.
         location (str): Location of the raw-data file.
+        absolute_path (str): ``full_name`` as an absolute path, found when the
+            file was read. In memory only: None after reading a cellpy-file.
 
     """
 
@@ -226,6 +234,7 @@ class FileID:
         self.last_accessed: Optional[int] = None
         self.last_info_changed: Optional[int] = None
         self.location: Optional[int] = None
+        self.absolute_path: Optional[str] = None
 
         if self.is_db:
             self._from_db(filename)
@@ -320,6 +329,7 @@ class FileID:
             self.last_accessed = fid_st.st_atime
             self.last_info_changed = fid_st.st_ctime
             self.location = str(filename.parent)
+            self.absolute_path = absolute_path(filename)
 
     def get_raw(self):
         """Get a list with information about the file.

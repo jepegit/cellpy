@@ -202,48 +202,56 @@ def _loaded_files(cell: "CellpyCell", link) -> tuple:
 
     known_uris = [*link.files, *(ref.uri for ref in link.file_refs)] if link else []
 
+    def source_uri(path):
+        return next((uri for uri in known_uris if updating.uri_is_path(uri, path)), None)
+
     def file_ref(kind, fid, **options):
-        uri = next((uri for uri in known_uris if updating.uri_is_path(uri, fid.full_name)), None)
         return FileRef(
             kind=kind,
-            uri=uri or _absolute_path(fid),
+            uri=source_uri(fid.full_name) or _absolute_path(fid),
             size=int(fid.size) if isinstance(fid.size, numbers.Real) and fid.size > 0 else None,
             mtime=_iso_time(fid.last_modified),
             **options,
         )
 
-    tests = {name: test for test in cell.data.tests for name in test.raw_file_names or ()}
     refs = {}
     for fid in cell.data.raw_data_files or []:
         if fid is None or not fid.full_name:
             continue
-        test = tests.get(fid.name)
-        if fid.is_db or (test and test.source_kind == "db"):
+        # Only the name is known per test, and in a merged cell two tests can have files with the same name.
+        tests = [test for test in cell.data.tests if fid.name in (test.raw_file_names or ())]
+        if fid.is_db or (tests and all(test.source_kind == "db" for test in tests)):
             continue  # a test in a database, not a file
-        ref = file_ref("raw", fid, order=len(refs), loader=test.source_type if test else None)
+        loaders = {test.source_type for test in tests}
+        ref = file_ref("raw", fid, order=len(refs), loader=loaders.pop() if len(loaders) == 1 else None)
         if ref.uri in refs:  # recorded twice: the last one has the newest size and time
             ref = replace(ref, order=refs[ref.uri].order)
         refs[ref.uri] = ref
 
     if cell.last_uploaded_from not in (None, "raw"):
         path = internals.OtherPath(cell.last_uploaded_from)
+        if path.is_external:  # sent without size and time, which would need a connection
+            ref = FileRef("cellpy", source_uri(path.full_path) or path.full_path)
+            refs[ref.uri] = ref
         # Not there for a raw file read in chunks, which goes through a temporary cellpy-file.
-        if path.is_external or path.is_file():
+        elif path.is_file():
             ref = file_ref("cellpy", ds.FileID(path))
             refs[ref.uri] = ref
     return tuple(refs.values())
 
 
 def _absolute_path(fid) -> str:
-    """The path of a raw file, made absolute when it is relative and the file is still there."""
+    """The absolute path of a file, or the path as it was recorded if that cannot be found."""
+    if fid.absolute_path:
+        return fid.absolute_path
+    # Read from a cellpy-file, which has only the path that was used when the raw file was loaded.
     path = str(fid.full_name)
     is_absolute = pathlib.PurePosixPath(path).is_absolute() or pathlib.PureWindowsPath(path).is_absolute()
     if "://" in path or is_absolute:
         return path
-    current = ds.FileID(path)
-    # The file of a running test grows after it was loaded; a smaller one is another file with that name.
-    if current.name is not None and current.size >= (fid.size or 0):
-        return str(pathlib.Path(path).resolve())
+    here = ds.FileID(path)
+    if here.name is not None and (here.size, here.last_modified) == (fid.size, fid.last_modified):
+        return here.absolute_path
     logger.warning(f"push_meta: {path!r} is a relative path, and the loaded file is not found from this folder")
     return path
 

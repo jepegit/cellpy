@@ -71,7 +71,7 @@ Alternatives rejected: a new `Layer` for "source files" (files are not metadata;
 | --- | --- |
 | Surface | `CellpyCell.push_meta(source, external_id=None, *, dry_run=False) -> MetaRecord`; `Batch.push_meta(source, labels=None, *, dry_run=False) -> {label: MetaRecord or exception}`. Nothing else in cellpy calls `register`. |
 | Content | `files` (raw files in load order, plus the opened cellpy-file), `test["cell_name"]` and `external_id` to say which entity they belong to. No mass or other metadata: those often come from the source itself or are placeholders. |
-| URIs | A file the source pointed at keeps the source's stored URI, so a mapped mount path (`CELLPY_URI_MAP`) never replaces `smb://…`. A relative path is made absolute while the file can be found, else sent as it is with a warning. |
+| URIs | A file the source pointed at keeps the source's stored URI, so a mapped mount path (`CELLPY_URI_MAP`) never replaces `smb://…`. Paths are made absolute when a file is read (`FileID.absolute_path`, in memory). A relative raw path in a reopened cellpy-file is made absolute only if the file there has the same size and time, else sent as it is with a warning. |
 | Errors | All raise, unlike `fetch_meta`: a user who asked for a push must know that it did not happen. No `register` ⇒ `MetadataPushNotSupported`, also in a dry run. In a batch, support and credentials stop the whole call; other errors are kept per cell. |
 | Back-link | The answered id is stored in `external_links` only when none was known, so a second push updates the same entity. |
 | Not done | `register` in the cellpy-connectors BatBase adapter (needs `write` scope); sending cell metadata or the cellpy uuid (`PROVENANCE_FIELDS` forbids it in a record). |

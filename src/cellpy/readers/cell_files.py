@@ -90,7 +90,7 @@ def load(
         logger.warning(str(cellpy_file))
 
     cell_metadata.invent_a_cell_name(cell, cellpy_file)
-    cell.last_uploaded_from = cellpy_file
+    cell.last_uploaded_from = ds.absolute_path(cellpy_file)
     cell.cellpy_file_name = cellpy_file
     cell.last_uploaded_at = datetime.datetime.now()
 

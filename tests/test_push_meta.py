@@ -10,6 +10,7 @@ import pathlib
 import shutil
 
 import pytest
+from cellpycore.metadata.models import TestMeta
 
 import cellpy
 from cellpy import batch as batch_api
@@ -111,22 +112,51 @@ def test_files_are_sent_in_load_order_and_once(pec_cell, labdb):
     assert [(ref.uri, ref.order) for ref in refs] == [(first.full_name, 0), (second.full_name, 1)]
 
 
-def test_a_relative_path_is_sent_as_an_absolute_path(raw_file, labdb, monkeypatch, caplog):
+@pytest.fixture
+def other_folder(raw_file):
+    """A folder with another, bigger file with the same name as the raw file."""
+    folder = raw_file.parent / "other"
+    folder.mkdir()
+    (folder / raw_file.name).write_bytes(raw_file.read_bytes() * 2)
+    return folder
+
+
+def test_a_relative_path_is_sent_as_an_absolute_path(raw_file, other_folder, labdb, monkeypatch):
     monkeypatch.chdir(raw_file.parent)
     c = cellpy.get(raw_file.name, instrument="pec_csv", mass=1.0, testing=True)
-    assert c.push_meta("labdb", dry_run=True).files[0].uri == str(raw_file.resolve())
-
     with raw_file.open("a") as fh:  # the test is still running
         fh.write("\n")
-    assert c.push_meta("labdb", dry_run=True).files[0].uri == str(raw_file.resolve())
+    assert c.push_meta("labdb", dry_run=True).files[0].uri == str(raw_file)
 
-    (raw_file.parent / "other").mkdir()
-    monkeypatch.chdir(raw_file.parent / "other")
-    assert c.push_meta("labdb", dry_run=True).files[0].uri == raw_file.name
+    monkeypatch.chdir(other_folder)
+    assert c.push_meta("labdb", dry_run=True).files[0].uri == str(raw_file)
+
+
+def test_a_relative_path_in_a_cellpy_file(raw_file, other_folder, labdb, monkeypatch, caplog):
+    monkeypatch.chdir(raw_file.parent)
+    cellpy.get(raw_file.name, instrument="pec_csv", mass=1.0, testing=True).save("T1.cellpy")
+    reopened = cellpy.get("T1.cellpy")
+    cellpy_file = str(raw_file.parent / "T1.cellpy")
+    assert [ref.uri for ref in reopened.push_meta("labdb", dry_run=True).files] == [str(raw_file), cellpy_file]
+    assert "relative path" not in caplog.text
+
+    monkeypatch.chdir(other_folder)  # the raw file cannot be told from the other one any more
+    assert [ref.uri for ref in reopened.push_meta("labdb", dry_run=True).files] == [raw_file.name, cellpy_file]
     assert "relative path" in caplog.text
 
-    pathlib.Path(raw_file.name).write_text("another file with the same name")
-    assert c.push_meta("labdb", dry_run=True).files[0].uri == raw_file.name
+
+def test_a_remote_cellpy_file_is_sent_without_a_connection(pec_cell, labdb, monkeypatch):
+    remote = "ssh://user@nowhere.invalid/data/T1.cellpy"
+    pec_cell.last_uploaded_from = remote
+    monkeypatch.setattr(cellpy.internals.otherpath.OtherPath, "is_file", lambda self: pytest.fail("no lookup"))
+    assert pec_cell.push_meta("labdb", dry_run=True).cellpy_file() == FileRef("cellpy", remote)
+
+
+def test_the_loader_is_left_out_when_two_tests_have_files_with_the_same_name(pec_cell, labdb):
+    pec_cell.data._extra_tests[1] = TestMeta(
+        test_id=1, source_type="other", source_kind="db", raw_file_names=["T1.csv"]
+    )
+    assert [ref.loader for ref in pec_cell.push_meta("labdb", dry_run=True).files] == [None]
 
 
 def test_a_file_the_source_pointed_at_keeps_the_uri_of_the_source(raw_file, clean_registry, monkeypatch):
