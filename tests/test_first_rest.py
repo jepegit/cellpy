@@ -441,7 +441,9 @@ def test_first_rest_of_an_old_hdf5_file(parameters):
     assert cell.get_first_rest(all_steps=True)["step_order"].max() == 20
 
 
-def test_gap_when_a_loop_visits_the_same_step_again():
+@pytest.mark.parametrize("step_time", [[0.0, 1.0, 0.0, 0.0, 1.0], [0.0, 1.0, 2.0, 3.0, 4.0]])
+def test_gap_when_a_loop_visits_the_same_step_again(step_time):
+    """Also when the step time does not start again, as in a Biologic file."""
     pytest.importorskip("plotly")
     steps = {
         "cycle_num": [1],
@@ -453,10 +455,12 @@ def test_gap_when_a_loop_visits_the_same_step_again():
     raw = {
         "cycle_num": [1, 1, 1, 1, 1],
         "step_num": [4, 4, 5, 4, 4],
-        "step_time": [0.0, 1.0, 0.0, 0.0, 1.0],
+        "step_time": step_time,
         "test_time": [0.0, 1.0, 2.0, 3.0, 4.0],
         "potential": [3.0, 3.1, 3.9, 3.2, 3.3],
         "datapoint_num": [1, 2, 3, 4, 5],
     }
-    (line,) = collect_first_rest(from_cells({"loop": _cell(steps, raw)})).plot().data
+    collected = collect_first_rest(from_cells({"loop": _cell(steps, raw)}))
+    assert collected.data["visit"].to_list() == [1, 1, 2, 2]
+    (line,) = collected.plot().data
     assert _y_values(line) == [3.0, 3.1, None, 3.2, 3.3]

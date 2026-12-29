@@ -749,6 +749,7 @@ def _empty_rest_trace() -> "externals.pandas.DataFrame":
             "potential",
             "step_type",
             "step_order",
+            "visit",
         ]
     )
 
@@ -800,8 +801,10 @@ def get_first_rest(
 
     Returns:
         A frame with stable names (``cycle_num``, ``step_num``,
-        ``step_time``, ``test_time``, ``potential``), then ``step_type`` and
-        ``step_order`` (1 for the first matching step, 2 for the next).
+        ``step_time``, ``test_time``, ``potential``), then ``step_type``,
+        ``step_order`` (1 for the first matching step, 2 for the next) and
+        ``visit``. A tester loop can run one step of the step table many times
+        in a cycle; ``visit`` counts those times from 1.
         ``datapoint_num`` and ``test_id`` come along when the raw frame has
         them. Empty when no step matches or the steps have no raw rows. A
         cell that holds several tests is treated as one.
@@ -864,26 +867,31 @@ def get_first_rest(
 
     # Group the raw rows once: a mask over the whole raw frame for every step
     # is slow when a long test has thousands of steps.
-    candidates = raw.loc[
-        raw[raw_cycle].isin(selected[cycle_col]) & raw[raw_step].isin(selected[step_col]),
-        wanted,
-    ].rename(columns=rename)
-    rows_of_step = candidates.groupby(["cycle_num", "step_num"]).indices
+    is_candidate = raw[raw_cycle].isin(selected[cycle_col]) & raw[raw_step].isin(selected[step_col])
+    candidates = raw.loc[is_candidate, wanted].rename(columns=rename)
+    # The row number in raw, used to count the visits below.
+    candidates["visit"] = externals.numpy.flatnonzero(is_candidate)
+    rows_of_step = dict(list(candidates.groupby(["cycle_num", "step_num"])))
 
     traces = []
     for step in selected.to_dict("records"):
-        positions = rows_of_step.get((step[cycle_col], step[step_col]))
-        if positions is None:
+        rows = rows_of_step.get((step[cycle_col], step[step_col]))
+        if rows is None:
             continue
         trace = _rows_inside_step(
-            candidates.iloc[positions],
+            rows,
             test_id=step.get(step_test),
             first=step.get(point_first),
             last=step.get(point_last),
         )
         if trace.empty:
             continue
-        traces.append(trace.assign(step_type=step[type_col], step_order=len(traces) + 1))
+        # A jump in the raw row number means that the tester did another step
+        # in between.
+        visit = (trace.pop("visit").diff() > 1).cumsum() + 1
+        traces.append(
+            trace.assign(step_type=step[type_col], step_order=len(traces) + 1, visit=visit)
+        )
     if not traces:
         return _empty_rest_trace()
     return externals.pandas.concat(traces, ignore_index=True)

@@ -285,7 +285,7 @@ fig = first_rest_collector(b, step_type="ocvrlx_up", all_steps=True).plot(color=
 The step types are listed in `c.list_of_step_types`; an unknown one raises
 `ValueError`. The line has a gap between two steps. One cell, no plot:
 `c.get_first_rest(step_type="charge", all_steps=True)`, where `step_order`
-counts the steps from 1.
+counts the steps from 1 and `visit` counts the times a tester loop ran the step.
 
 **…compute dQ/dV or dV/dQ?**
 

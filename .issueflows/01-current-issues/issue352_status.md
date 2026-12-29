@@ -23,7 +23,7 @@
 - Slice 1 is merged (#1281) and shipped in 2.2.1.
 - Slices 2 and 3: `step_type=` and `all_steps=` on `CellpyCell.get_first_rest`,
   `collect_first_rest` and `first_rest_collector`; `color=` on `plot()`.
-  The frame has two new columns, `step_type` and `step_order`.
+  The frame has three new columns, `step_type`, `step_order` and `visit`.
 - Fixed on the way: a single cell from an old HDF5 file gave no first rest,
   because `test_id` is 0 in its steps and the tester's id in its raw rows.
 

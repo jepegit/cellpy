@@ -2829,9 +2829,10 @@ class CellpyCell:
 
         Returns:
             ``pandas.DataFrame`` with ``cycle_num``, ``step_num``,
-            ``step_time``, ``test_time``, ``potential``, ``step_type`` and
-            ``step_order`` (1 for the first matching step). Empty when the
-            cell has no such step.
+            ``step_time``, ``test_time``, ``potential``, ``step_type``,
+            ``step_order`` (1 for the first matching step) and ``visit``
+            (counts the times a tester loop ran that step in the cycle).
+            Empty when the cell has no such step.
 
         Raises:
             ValueError: ``step_type`` is not a known step type.

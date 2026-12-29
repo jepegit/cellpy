@@ -86,18 +86,16 @@ def _break_line_between_steps(frame, y: str, color: str | None):
     """Put a row without a ``y`` value before each step that continues a line.
 
     The line then has a gap between two steps. One line with gaps is much
-    faster to draw than one line per step when a test has many steps. A
-    tester loop can visit one step many times in a cycle; the step time then
-    starts again, and there is a gap there too.
+    faster to draw than one line per step when a test has many steps. There
+    is also a gap where a tester loop comes back to the same step.
     """
     # Compare each row with the one above it; the first row starts a line anyway.
     above = frame.shift()
     new_cell = frame["cell"] != above["cell"] if "cell" in frame.columns else False
     starts = pd.Series(new_cell, index=frame.index)
-    if "step_order" in frame.columns:
-        starts |= frame["step_order"] != above["step_order"]
-    if "step_time" in frame.columns:
-        starts |= frame["step_time"] < above["step_time"]
+    for name in ("step_order", "visit"):
+        if name in frame.columns:
+            starts |= frame[name] != above[name]
     needs_gap = starts.copy()
     if color == "cell":
         # Each cell has its own line, so there is nothing to break at its first row.
