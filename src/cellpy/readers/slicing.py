@@ -11,6 +11,7 @@ subclass dispatch exactly as before the move.
 import logging
 from typing import TYPE_CHECKING, List, Optional, Union
 
+from cellpy.readers import curation
 from cellpy.readers import data_structures as ds
 from cellpy.readers import externals
 
@@ -23,6 +24,14 @@ if TYPE_CHECKING:
 def mod_raw_split_cycle(cell: "CellpyCell", data_points: List) -> None:
     """Split cycle(s) into several cycles.
 
+    Each new cycle starts at 0: a capacity or energy counter that carries on
+    across the split has its value before the split subtracted. A counter that
+    the tester restarted itself is kept as it is from the restart on.
+
+    Later cycles in the cell move up by one for each split. Run
+    ``make_step_table`` and ``make_summary`` afterwards. The split is not
+    stored: ``update`` on a file that has grown can undo it.
+
     Args:
         cell: the CellpyCell instance.
         data_points: list of the first data point(s) for additional cycle(s).
@@ -30,13 +39,14 @@ def mod_raw_split_cycle(cell: "CellpyCell", data_points: List) -> None:
     """
     logger.info(f"splitting cycles at {data_points}")
     for data_point in data_points:
-        cell._mod_raw_split_cycle(data_point)
+        _mod_raw_split_cycle(cell, data_point)
     logger.warning(
         f"splitting cycles at {data_points} -re-run make_step_table and make_summary to propagate change!"
     )
 
 
 def _mod_raw_split_cycle(cell: "CellpyCell", data_point: int) -> None:
+    curation.refuse_cleaned(cell.data, "splitting a cycle in the raw data")
     r = cell.data.raw
 
     hdr_data_point = cell.schema.raw.datapoint_num
@@ -50,18 +60,24 @@ def _mod_raw_split_cycle(cell: "CellpyCell", data_point: int) -> None:
     c_mask = r[hdr_data_point] >= data_point
     r.loc[c_mask, hdr_cycle] = r.loc[c_mask, hdr_cycle] + 1
 
-    # resetting capacities
-    initial_values = r.loc[r[hdr_data_point] == data_point - 1, :]
+    # the new cycle's counters start at 0
+    before_split = r.loc[r[hdr_data_point] < data_point].iloc[-1]
     cycle = r.loc[r[hdr_data_point] == data_point, hdr_cycle].values[0]
-
-    c_cap, d_cap, c_energy, d_energy = initial_values[
-        [hdr_c_cap, hdr_d_cap, hdr_c_energy, hdr_d_energy]
-    ].values[0]
     cycle_mask = r[hdr_cycle] == cycle
-    r.loc[cycle_mask, hdr_c_cap] = r.loc[cycle_mask, hdr_c_cap] - c_cap
-    r.loc[cycle_mask, hdr_d_cap] = r.loc[cycle_mask, hdr_d_cap] - d_cap
-    r.loc[cycle_mask, hdr_c_energy] = r.loc[cycle_mask, hdr_c_energy] - c_energy
-    r.loc[cycle_mask, hdr_d_energy] = r.loc[cycle_mask, hdr_d_energy] - d_energy
+    for column in (hdr_c_cap, hdr_d_cap, hdr_c_energy, hdr_d_energy):
+        if column in r.columns:
+            r.loc[cycle_mask, column] = _remove_carried_over(r.loc[cycle_mask, column], before_split[column])
+
+
+def _remove_carried_over(values, carried_over):
+    """Subtract ``carried_over`` from a counter, up to where the counter restarted.
+
+    A counter that carries on never falls, so a value under half of
+    ``carried_over`` means that the tester set it back to 0. From that row on it
+    no longer holds the old value.
+    """
+    restarted = (values < 0.5 * carried_over).cummax()
+    return values.where(restarted, values - carried_over)
 
 
 def split(cell: "CellpyCell", cycle=None):
@@ -142,6 +158,7 @@ def split_many(
     steptable = dataset.steps
     data = dataset.raw
     summary = dataset.summary
+    original = dataset._original_raw  # None unless the cell is cleaned
 
     # In case Cycle_Index has been promoted to index [#index]
     if h_summary_index not in summary.columns:
@@ -156,6 +173,12 @@ def split_many(
             data[data[h_raw_index] < b_cycle],
             data[data[h_raw_index] >= b_cycle],
         ]
+        original0 = None
+        if original is not None:
+            original0, original = [
+                original[original[h_raw_index] < b_cycle],
+                original[original[h_raw_index] >= b_cycle],
+            ]
         summary0, summary = [
             summary[summary[h_summary_index] < b_cycle],
             summary[summary[h_summary_index] >= b_cycle],
@@ -171,11 +194,13 @@ def split_many(
 
         new_cell.data.steps = steptable0
         new_cell.data.raw = data0
+        new_cell.data._original_raw = original0
         new_cell.data.summary = summary0
         new_cell.data = ds.identify_last_data_point(new_cell.data)
 
         old_cell.data.steps = steptable
         old_cell.data.raw = data
+        old_cell.data._original_raw = original
         old_cell.data.summary = summary
         old_cell.data = ds.identify_last_data_point(old_cell.data)
 
@@ -210,6 +235,7 @@ def with_cycles(cell: "CellpyCell", cycles: Union[int, List[int]]) -> "CellpyCel
     steptable = dataset.steps
     data = dataset.raw
     summary = dataset.summary
+    original = dataset._original_raw  # None unless the cell is cleaned
 
     # In case Cycle_Index has been promoted to index [#index]
     if h_summary_index not in summary.columns:
@@ -224,6 +250,8 @@ def with_cycles(cell: "CellpyCell", cycles: Union[int, List[int]]) -> "CellpyCel
     new_cell = cell.vacant(cell=cell)
     new_cell.data.steps = new_steptable
     new_cell.data.raw = new_data
+    if original is not None:
+        new_cell.data._original_raw = original[original[h_raw_index].isin(cycles)]
     new_cell.data.summary = new_summary
     new_cell.data = ds.identify_last_data_point(new_cell.data)
 

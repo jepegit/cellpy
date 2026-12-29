@@ -167,7 +167,7 @@ Instrument settings (legacy capitalized instrument keys preserved).
 
 | Setting | Type | Default |
 | --- | --- | --- |
-| `tester` | `str | None` | — |
+| `tester` | `str | None` | `arbin_res` |
 | `custom_instrument_definitions_file` | `str | None` | — |
 | `Arbin` | `ArbinConfig` | — |
 | `Maccor` | `MaccorConfig` | — |

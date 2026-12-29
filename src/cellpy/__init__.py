@@ -109,7 +109,7 @@ def read_frames(path, *, frames=("summary",), columns=None, cycles=None):
     ``cycle_num``). ``cycles`` keeps matching ``cycle_num`` rows. See
     ``cellpy.readers.cellpy_file.v9.read_frames``.
     """
-    from cellpy.readers import cell_metadata, raw_loading
+    from cellpy.readers import cell_metadata, data_structures, raw_loading
     from cellpy.readers.cellpy_file import read_frames as _read_frames
     from cellpy.readers.cellreader import CellpyCell
 
@@ -124,7 +124,7 @@ def read_frames(path, *, frames=("summary",), columns=None, cycles=None):
     if result.cellpy_units:
         cell.cellpy_units.update(result.cellpy_units)
     cell_metadata.invent_a_cell_name(cell, path)
-    cell.last_uploaded_from = path
+    cell.last_uploaded_from = data_structures.absolute_path(path)
     cell.cellpy_file_name = path
     return cell
 

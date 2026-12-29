@@ -180,6 +180,25 @@ c.refresh_after()
 
 → [Pull cell metadata from a lab database](guides/metadata_sources.md)
 
+**…tell our lab database which files I loaded?**
+
+```python
+c.push_meta("batbase", dry_run=True)   # look at it first; nothing is sent
+c.push_meta("batbase")                 # needs a connector that can receive it
+```
+
+→ [Send the file list back](guides/metadata_sources.md#6-send-the-file-list-back)
+
+**…remove spikes from the raw data, or make it smaller?**
+
+```python
+cleaned = c.clean.remove_spikes(threshold=0.05)   # volt
+smaller = c.clean.downsample(every=60)            # seconds
+original = cleaned.revert_to_original()
+```
+
+`c` itself is not changed. → [Clean raw data](guides/cleaning.md)
+
 ---
 
 ## Find the numbers
@@ -270,6 +289,33 @@ One curve per cell: the earliest step whose type is exactly `rest`.
 skipped and named in a `UserWarning`. `backend="matplotlib"` needs
 `cellpy[plotting-mpl]`. One cell, no plot: `c.get_first_rest()`.
 
+A hold where the voltage drifts is labelled `ocvrlx_up` or `ocvrlx_down`, not
+`rest`. To get the first hold with either label, name both (`"ocv"` means the
+two `ocvrlx` types):
+
+```python
+from cellpy.collect import step_type_collector
+
+fig = step_type_collector(b, step_type=("rest", "ocv")).plot()
+```
+
+**…plot another type of step for a batch?**
+
+```python
+from cellpy.collect import step_type_collector
+
+# The first charge of each cell, for example a precharge
+fig = step_type_collector(b, step_type="charge").plot()
+
+# Every relaxation after a discharge, coloured by cycle
+fig = step_type_collector(b, step_type="ocvrlx_up", all_steps=True).plot(color="cycle_num")
+```
+
+The step types are listed in `c.list_of_step_types`; an unknown one raises
+`ValueError`. The line has a gap between two steps. One cell, no plot:
+`c.get_first_rest(step_type="charge", all_steps=True)`, where `step_order`
+counts the steps from 1 and `visit` counts the times a tester loop ran the step.
+
 **…compute dQ/dV or dV/dQ?**
 
 ```python
@@ -298,6 +344,18 @@ c.data.steps.query(f"{c.schema.steps.step_type}=='discharge'")
 ```
 
 → [Understand the step table](guides/step_table.md)
+
+**…get voltage and current versus time for one step?**
+
+```python
+c.get_step_data(cycle=1, step="charge", pick=0)               # first charge step, time from 0
+c.get_step_data(cycle=1, step=["charge", "cv_charge"])        # CC and CV part together
+c.get_step_data(cycle=[1, 2, 3], step="discharge", time_start=None)  # time as in the raw data
+```
+
+The columns are `time`, `potential` and `current`, plus the cycle, the step and
+the raw `step_time` and `test_time`. `pick=-1` gives the last such step in each
+cycle. `step` can also be a step number.
 
 ---
 

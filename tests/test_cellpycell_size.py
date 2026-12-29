@@ -16,7 +16,7 @@ pytestmark = pytest.mark.essential
 
 # Lower these in every pull request that moves code out of the class.
 MAX_CODE_LINES = 565
-MAX_METHODS = 104
+MAX_METHODS = 103
 
 HOW_TO_FIX = (
     "Put new code in a function that takes the cell (see readers/slicing.py) and call it from a "

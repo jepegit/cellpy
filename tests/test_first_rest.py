@@ -1,11 +1,12 @@
-"""First rest trace: one curve per cell, earliest ``rest`` step only (#352)."""
+"""Voltage traces of one step type: first rest by default, any type, all steps (#352)."""
 
 import warnings
 
 import pandas as pd
 import pytest
 
-from cellpy.collect import collect_first_rest, first_rest_collector, from_cells
+import cellpy
+from cellpy.collect import collect_first_rest, first_rest_collector, from_cells, step_type_collector
 from cellpy.readers.cellreader import CellpyCell
 
 
@@ -289,3 +290,206 @@ def test_empty_collection_plot_raises():
         collected = collect_first_rest(batch)
     with pytest.raises(ValueError, match="empty"):
         collected.plot()
+
+
+# --- other step types, and every step of a type -----------------------------
+
+
+@pytest.mark.essential
+def test_first_step_of_a_named_type():
+    trace = _wetting_cell().get_first_rest(step_type="charge")
+    assert trace["step_num"].tolist() == [2]
+    assert trace["step_type"].tolist() == ["charge"]
+
+
+@pytest.mark.essential
+def test_first_of_several_types_is_the_earliest_of_them():
+    """A drifting hold is ``ocvrlx_*``, a flat one is ``rest``: take what comes first."""
+    cell = _wetting_cell()
+    assert cell.get_first_rest(step_type=("rest", "ocv"))["step_num"].tolist() == [1]
+    assert cell.get_first_rest(step_type="ocv")["step_type"].tolist() == ["ocvrlx_up"]
+
+
+@pytest.mark.essential
+def test_all_steps_are_numbered_in_time_order():
+    trace = _wetting_cell().get_first_rest(all_steps=True)
+    assert trace["step_num"].tolist() == [3, 3, 4, 4]
+    assert trace["step_order"].tolist() == [1, 1, 2, 2]
+    assert trace["potential"].tolist() == [3.2, 3.25, 3.0, 2.9]
+
+
+@pytest.mark.essential
+def test_all_steps_separates_usteps_with_the_same_step_number():
+    steps = {
+        "cycle_num": [1, 1, 1],
+        "step_num": [1, 1, 1],
+        "step_type": ["rest", "charge", "rest"],
+        "datapoint_num_first": [1, 3, 5],
+        "datapoint_num_last": [2, 4, 6],
+        "test_id": [1, 1, 1],
+    }
+    raw = {
+        "cycle_num": [1] * 6,
+        "step_num": [1] * 6,
+        "step_time": [0.0, 1.0] * 3,
+        "test_time": [0.0, 1.0, 2.0, 3.0, 4.0, 5.0],
+        "potential": [3.2, 3.25, 3.8, 3.9, 3.7, 3.6],
+        "datapoint_num": [1, 2, 3, 4, 5, 6],
+        "test_id": [1] * 6,
+    }
+    trace = _cell(steps, raw).get_first_rest(all_steps=True)
+    assert trace["datapoint_num"].tolist() == [1, 2, 5, 6]
+    assert trace["step_order"].tolist() == [1, 1, 2, 2]
+
+
+@pytest.mark.parametrize("step_type", ["ocvrlx", ("rest", "wetting"), ()])
+def test_unknown_or_missing_step_type_raises(step_type):
+    with pytest.raises(ValueError, match="step_type|step type"):
+        _wetting_cell().get_first_rest(step_type=step_type)
+
+
+@pytest.mark.essential
+def test_collect_all_steps_of_a_type(tmp_path):
+    batch = from_cells({"a": _wetting_cell(), "b": _wetting_cell()}, name="demo")
+    collected = step_type_collector(batch, step_type="rest", all_steps=True).collection
+    assert collected.meta.options["step_type"] == ["rest"]
+    assert collected.meta.options["all_steps"] is True
+    assert collected.data.group_by("cell").n_unique().sort("cell")["step_order"].to_list() == [2, 2]
+    assert collected.name == "demo_all_rest"
+    assert collect_first_rest(batch).name == "demo_first_rest"
+
+
+def test_a_skipped_cell_warning_names_the_type_and_hints_at_ocvrlx():
+    steps = {
+        "cycle_num": [1],
+        "step_num": [1],
+        "step_type": ["ocvrlx_down"],
+        "datapoint_num_first": [1],
+    }
+    raw = {
+        "cycle_num": [1, 1],
+        "step_num": [1, 1],
+        "step_time": [0.0, 1.0],
+        "test_time": [0.0, 1.0],
+        "potential": [3.0, 2.9],
+        "datapoint_num": [1, 2],
+    }
+    batch = from_cells({"drifting": _cell(steps, raw)})
+    with pytest.warns(UserWarning, match=r"no rest step.*drifting.*'rest', 'ocv'"):
+        collect_first_rest(batch)
+    with pytest.warns(UserWarning, match="no charge step"):
+        collect_first_rest(batch, step_type="charge")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        assert collect_first_rest(batch, step_type=("rest", "ocv")).data.height == 2
+
+
+def _y_values(line):
+    return [None if pd.isna(value) else value for value in line.y]
+
+
+def test_plotly_line_has_a_gap_between_steps():
+    pytest.importorskip("plotly")
+    batch = from_cells({"a": _wetting_cell(), "b": _wetting_cell()})
+    fig = first_rest_collector(batch, all_steps=True).plot()
+    assert [line.name for line in fig.data] == ["a", "b"]
+    for line in fig.data:
+        assert _y_values(line) == [3.2, 3.25, None, 3.0, 2.9]
+
+
+def test_one_step_per_cell_is_drawn_without_extra_points():
+    pytest.importorskip("plotly")
+    batch = from_cells({"a": _wetting_cell(), "b": _wetting_cell()})
+    for line in first_rest_collector(batch).plot().data:
+        assert _y_values(line) == [3.2, 3.25]
+
+
+def test_color_by_another_column():
+    pytest.importorskip("plotly")
+    batch = from_cells({"a": _wetting_cell(), "b": _wetting_cell()})
+    collected = collect_first_rest(batch, all_steps=True)
+    fig = collected.plot(color="step_num")
+    assert [line.name for line in fig.data] == ["3", "4"]
+    # Two cells share each line, so there is a gap between the cells as well.
+    assert _y_values(fig.data[1])[1:] == [3.0, 2.9, None, 3.0, 2.9]
+    with pytest.raises(ValueError, match="has no column"):
+        collected.plot(color="nope")
+
+
+def test_matplotlib_line_has_a_gap_between_steps():
+    plt = pytest.importorskip("matplotlib.pyplot")
+    batch = from_cells({"a": _wetting_cell()})
+    fig = collect_first_rest(batch, all_steps=True).plot(backend="matplotlib")
+    (line,) = fig.axes[0].lines
+    assert pd.isna(line.get_ydata()).tolist() == [False, False, True, False, False]
+    plt.close(fig)
+
+
+@pytest.mark.essential
+def test_one_test_with_another_id_in_the_raw_rows_is_found():
+    """Old HDF5 files: ``test_id`` is 0 in the steps and the tester's id in raw."""
+    cell = _wetting_cell()
+    cell.data.steps["test_id"] = 0
+    cell.data.raw["test_id"] = 1370
+    assert cell.get_first_rest()["potential"].tolist() == [3.2, 3.25]
+
+
+def test_first_rest_of_an_old_hdf5_file(parameters):
+    cell = cellpy.get(parameters.gitt_file_path)
+    trace = cell.get_first_rest()
+    assert len(trace) == 4314
+    assert cell.get_first_rest(all_steps=True)["step_order"].max() == 20
+
+
+@pytest.mark.parametrize("step_time", [[0.0, 1.0, 0.0, 0.0, 1.0], [0.0, 1.0, 2.0, 3.0, 4.0]])
+def test_gap_when_a_loop_visits_the_same_step_again(step_time):
+    """Also when the step time does not start again, as in a Biologic file."""
+    pytest.importorskip("plotly")
+    steps = {
+        "cycle_num": [1],
+        "step_num": [4],
+        "step_type": ["rest"],
+        "datapoint_num_first": [1],
+        "datapoint_num_last": [5],
+    }
+    raw = {
+        "cycle_num": [1, 1, 1, 1, 1],
+        "step_num": [4, 4, 5, 4, 4],
+        "step_time": step_time,
+        "test_time": [0.0, 1.0, 2.0, 3.0, 4.0],
+        "potential": [3.0, 3.1, 3.9, 3.2, 3.3],
+        "datapoint_num": [1, 2, 3, 4, 5],
+    }
+    collected = collect_first_rest(from_cells({"loop": _cell(steps, raw)}))
+    assert collected.data["visit"].to_list() == [1, 1, 2, 2]
+    (line,) = collected.plot().data
+    assert _y_values(line) == [3.0, 3.1, None, 3.2, 3.3]
+
+
+def test_visits_stay_in_order_without_datapoint_numbers():
+    steps = {"cycle_num": [1], "step_num": [4], "step_type": ["rest"]}
+    raw = {
+        "cycle_num": [1, 1, 1, 1, 1],
+        "step_num": [4, 4, 5, 4, 4],
+        "step_time": [0.0, 1.0, 0.0, 0.0, 1.0],
+        "test_time": [0.0, 1.0, 2.0, 3.0, 4.0],
+        "potential": [3.0, 3.1, 3.9, 3.2, 3.3],
+    }
+    trace = _cell(steps, raw).get_first_rest()
+    assert trace["potential"].tolist() == [3.0, 3.1, 3.2, 3.3]
+    assert trace["visit"].tolist() == [1, 1, 2, 2]
+
+
+def test_two_step_rows_can_share_raw_rows():
+    """No data point numbers and no test time: nothing tells the two steps apart."""
+    steps = {"cycle_num": [1, 1], "step_num": [4, 4], "step_type": ["rest", "rest"]}
+    raw = {"cycle_num": [1, 1], "step_num": [4, 4], "step_time": [0.0, 1.0], "potential": [3.0, 3.1]}
+    trace = _cell(steps, raw).get_first_rest(all_steps=True)
+    assert trace["step_order"].tolist() == [1, 1, 2, 2]
+
+
+@pytest.mark.essential
+def test_step_type_collector_and_the_first_rest_name():
+    batch = from_cells({"a": _wetting_cell()})
+    assert step_type_collector(batch, step_type="charge").data["step_num"].to_list() == [2]
+    assert first_rest_collector(batch).data.equals(step_type_collector(batch, step_type="rest").data)

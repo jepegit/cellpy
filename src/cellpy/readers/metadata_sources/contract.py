@@ -63,6 +63,10 @@ class UnknownMetadataSource(MetadataSourceError):
     """No registered source has that name."""
 
 
+class MetadataPushNotSupported(MetadataSourceError):
+    """The source can be read, but cannot take a record back."""
+
+
 @dataclass(frozen=True)
 class MetaQuery:
     """What to look up.
@@ -322,13 +326,22 @@ class MetadataSource(Protocol):
 class SupportsMetadataPush(Protocol):
     """Optional: a source that can take a record back. Explicit opt-in only.
 
-    Declared here so the shape is pinned; nothing in cellpy calls it yet
-    (Epic M stage M3). A push is side-effecting and must only ever happen on
-    an explicit user call, never as part of a load.
+    A push is side-effecting and only ever happens on an explicit user call
+    (``CellpyCell.push_meta`` / ``Batch.push_meta``), never as part of a load
+    or a save.
+
+    cellpy sends the files it loaded in ``record.files``.
+    ``record.external_id`` (the source's own id) and
+    ``record.test["cell_name"]`` say which entity they belong to;
+    ``external_id`` is None when cellpy does not know it.
     """
 
     def register(self, record: MetaRecord) -> str:
-        """Push ``record`` to the source and return the source's id for it."""
+        """Push ``record`` to the source and return the source's id for it.
+
+        Pushing the same record twice should not create a second entity. May
+        raise `MetadataSourceError` or `MetadataSourceAuthError`.
+        """
         ...
 
 

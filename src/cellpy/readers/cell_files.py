@@ -16,7 +16,7 @@ import cellpy.internals.connections as internals
 from cellpy import legacy
 from cellpy.parameters.internal_settings import PICKLE_PROTOCOL
 from cellpy.readers import data_structures as ds
-from cellpy.readers import cell_metadata, raw_loading
+from cellpy.readers import cell_metadata, curation, raw_loading
 from cellpy.readers.cellpy_file import fids as cellpy_file_fids
 from cellpy.readers.cellpy_file import read as cellpy_file_read
 from cellpy.readers.cellpy_file import write as cellpy_file_write
@@ -90,7 +90,7 @@ def load(
         logger.warning(str(cellpy_file))
 
     cell_metadata.invent_a_cell_name(cell, cellpy_file)
-    cell.last_uploaded_from = cellpy_file
+    cell.last_uploaded_from = ds.absolute_path(cellpy_file)
     cell.cellpy_file_name = cellpy_file
     cell.last_uploaded_at = datetime.datetime.now()
 
@@ -107,9 +107,12 @@ def save(
     ensure_step_table=None,
     ensure_summary_table=None,
     cellpy_file_format=None,
+    only_processed=False,
 ):
     """See ``CellpyCell.save``."""
     from cellpy.readers.cellpy_file import v9 as cellpy_file_v9
+
+    curation.check_save(cell, only_processed)
 
     logger.debug(f"Trying to save cellpy-file to {filename}")
     logger.info(f" -> {filename}")
@@ -166,6 +169,7 @@ def save(
         logger.critical("File exists - did not save")
         logger.info(outfile_all)
         return
+    curation.check_target(cell, outfile_all, fmt)
 
     if ensure_step_table:
         logger.debug("ensure_step_table is on")
@@ -260,7 +264,7 @@ def _raw_file_ids(cell: "CellpyCell", file_names, abort_on_missing=False):
                 sys.exit(-1)
         else:
             if strip_file_names:
-                name = f.name
+                name = internals.OtherPath(f).name
             else:
                 name = f
             if check_on == "size":

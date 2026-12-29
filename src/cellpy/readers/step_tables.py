@@ -79,10 +79,16 @@ def make_step_table(
     )
     if usteps and cell.cycle_opening is not None:
         raise ValueError("cycle_opening does not support usteps=True")
+    earlier_steps = cell.data.steps
     result = cell.core.make_core_step_table(cell.data, **core_kwargs)
 
     if from_data_point is None and cell.cycle_opening is not None:
-        if _renumber_cycles(cell, cell.cycle_opening):
+        try:
+            renumbered = _renumber_cycles(cell, cell.cycle_opening)
+        except ValueError:  # refused: leave the cell as it was
+            cell.data.steps = earlier_steps
+            raise
+        if renumbered:
             cell.core.make_core_step_table(cell.data, **core_kwargs)
 
     logger.debug(f"(dt: {(time.time() - time_00):4.2f}s)")
@@ -106,6 +112,7 @@ def _renumber_cycles(cell: "CellpyCell", opening: str) -> bool:
     from cellpycore import renumber_cycles
     from cellpycore.cell_core import Data as CoreData
 
+    from cellpy.readers import curation
     from cellpy.readers.native_core import _core_raw
 
     if not cell.native_schema:
@@ -120,6 +127,7 @@ def _renumber_cycles(cell: "CellpyCell", opening: str) -> bool:
     cycle_col = schema.raw.cycle_num
     if (new_raw[cycle_col].to_numpy() == raw[cycle_col].to_numpy()).all():
         return False
+    curation.refuse_cleaned(cell.data, "renumbering the cycles (cycle_opening)")
     columns = [
         cycle_col,
         schema.raw.cumulative_charge_capacity,

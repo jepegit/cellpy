@@ -104,9 +104,10 @@ again = cellpy.get("my_cell.cellpy", units={"charge": "kAh"})  # that key wins
 ```
 
 `units=` is applied after the restore and only changes the keys you pass.
-`raw_units` is a separate block and still round-trips on its own. A summary
-built after reopen uses the restored units. Rebuild it (`make_summary` /
-`refresh_after`) if you then change them.
+The summary follows them, as it does a new `mass`, `area` or
+`nominal_capacity`. `raw_units` is a separate block and still round-trips on
+its own. Rebuild the summary (`make_summary` / `refresh_after`) if you change
+the units after opening.
 
 ### Changing units on a cell that is already loaded
 
