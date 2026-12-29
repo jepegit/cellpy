@@ -45,7 +45,14 @@ Partly done or changed on the way:
 - **6.2** Not merged: `contributing.md` is a single-source include of
   `CONTRIBUTING.md`, which is worth keeping.
 
-Not done: 7.1 (version banner: check RTD addons in the admin), §8 P2/P3.
+Done 2026-12-29: §8 P2 (the weekly CI run executes all tutorial notebooks; the
+old job pointed to a folder that no longer exists and could not fail), §8 P3
+(docs checklist in `dev_docs.md`, as the repository has no PR template), the page for experienced
+Python users (`guides/python_projects.md`), and the 2.4 `cycle_mode` defaults in
+the newcomer pages. Text that
+had been typed straight into two rendered tutorial pages is now in the notebooks.
+
+Not done: 7.1 (version banner). It is a setting in the Read the Docs admin.
 
 Done in iteration 16: 7.4 page feedback. `extra.analytics.feedback` adds
 "Was this page helpful?" on every page. The form stays hidden unless

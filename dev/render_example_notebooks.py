@@ -159,7 +159,7 @@ TUTORIALS: dict[str, dict[str, object]] = {
             "load a BatMo BDF CSV file with the `batmo_bdf` loader",
             "inspect it, plot voltage–capacity curves and export it",
         ],
-        "data": "`batmo_bdf.csv` from the cellpy test data (`cellpy pull --tests`)",
+        "data": "`batmo_bdf.csv`, in the examples' `data/` folder",
     },
     "09_loading_pec_data.ipynb": {
         "learn": [
