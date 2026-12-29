@@ -563,10 +563,6 @@ class CellpyCell:
         """Split cycle(s) into several cycles. See `cellpy.readers.slicing.mod_raw_split_cycle`."""
         return slicing.mod_raw_split_cycle(self, data_points)
 
-    def _mod_raw_split_cycle(self, data_point: int) -> None:
-        """See `cellpy.readers.slicing._mod_raw_split_cycle`."""
-        return slicing._mod_raw_split_cycle(self, data_point)
-
     def split(self, cycle=None):
         """Split experiment into two sub-experiments. See `cellpy.readers.slicing.split`."""
         return slicing.split(self, cycle=cycle)
@@ -1142,7 +1138,7 @@ class CellpyCell:
 
         Each value is an ``ExternalLink`` (``external_id``, ``source_uri``,
         ``fetched_at``, ``fields`` supplied). Empty until `fetch_meta` has
-        applied a record; survives ``save()`` / load of v9 cellpy-files.
+        applied a record or `push_meta` has sent one; survives ``save()`` / load of v9 cellpy-files.
         """
         return dict(getattr(self.data, "external_links", None) or {})
 
@@ -1196,6 +1192,39 @@ class CellpyCell:
             strict=strict,
             **extra,
         )
+
+    def push_meta(self, source: str, external_id: Optional[str] = None, *, dry_run: bool = False):
+        """Tell an external source which files this cell was loaded from.
+
+        Nothing is sent unless you call this; loading and saving never do.
+        The record holds the cell name, the source's own id for the cell when
+        it is known, and one file pointer (path, size, modification time and
+        loader) per raw file, plus the ``.cellpy`` file if one was opened. No
+        masses or other metadata are sent.
+
+        Args:
+            source: registered source name (``"batbase"``); see
+                ``cellpy.readers.metadata_sources.names()``.
+            external_id: the source's id for this cell. Defaults to the one in
+                `external_links`, which `fetch_meta` fills.
+            dry_run: only return what would be sent.
+
+        Returns:
+            The ``MetaRecord`` that was sent (or would be). After a push, its
+            ``external_id`` is the id the source answered with; it is also
+            kept in `external_links` if no id was known there.
+
+        Raises:
+            MetadataPushNotSupported: the source cannot receive metadata
+                (also with ``dry_run=True``).
+            MetadataSourceError: the source is unknown, or the push failed.
+            NoDataFound: this cell has no record of the files it came from.
+
+        Examples:
+            >>> c.push_meta("batbase", dry_run=True).files
+            >>> c.push_meta("batbase")
+        """
+        return cell_metadata.push_meta(self, source=source, external_id=external_id, dry_run=dry_run)
 
     def merge(self, cells, mode="campaign", renumber_cycles=True, **kwargs):
         """Merge other cells/datasets into this one.

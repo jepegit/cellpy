@@ -174,7 +174,7 @@ def _source_file_hint(cell: "CellpyCell", fid):
     by_name = []
     for source_name, link in links.items():
         for ref in getattr(link, "file_refs", ()) or ():
-            if _uri_is_path(ref.uri, fid.full_name):
+            if uri_is_path(ref.uri, fid.full_name):
                 return source_name, ref
             if fid.name and _uri_basename(ref.uri) == fid.name:
                 by_name.append((source_name, ref))
@@ -184,7 +184,7 @@ def _source_file_hint(cell: "CellpyCell", fid):
 
 
 def ref_points_at(ref, full_names) -> bool:
-    if any(_uri_is_path(ref.uri, name) for name in full_names):
+    if any(uri_is_path(ref.uri, name) for name in full_names):
         return True
     base = _uri_basename(ref.uri)
     return any(_uri_basename(name) == base for name in full_names)
@@ -643,7 +643,7 @@ def _uri_basename(uri) -> str:
     return str(uri).replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
 
 
-def _uri_is_path(uri, full_name) -> bool:
+def uri_is_path(uri, full_name) -> bool:
     """Does a `FileRef.uri` name the same file as a `FileID.full_name`?
 
     The URI is also tried through `local_path` (``CELLPY_URI_MAP``, #1222),

@@ -31,7 +31,7 @@ def mod_raw_split_cycle(cell: "CellpyCell", data_points: List) -> None:
     """
     logger.info(f"splitting cycles at {data_points}")
     for data_point in data_points:
-        cell._mod_raw_split_cycle(data_point)
+        _mod_raw_split_cycle(cell, data_point)
     logger.warning(
         f"splitting cycles at {data_points} -re-run make_step_table and make_summary to propagate change!"
     )

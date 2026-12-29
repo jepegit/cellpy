@@ -19,7 +19,7 @@ from cellpy.batch.source import pages_from_records
 from cellpy.config import get_config
 from cellpy.parameters.internal_settings import get_headers_journal
 from cellpy.readers import metadata_sources as ms
-from cellpy.readers.updating import _uri_is_path
+from cellpy.readers.updating import uri_is_path
 from cellpy.readers.metadata_sources import URI_MAP_ENV, FileRef, MetaRecord, local_path, parse_uri_map
 from cellpy.readers.metadata_sources import registry as registry_module
 from cellpy.readers.metadata_sources.testing import DictMetadataSource
@@ -170,7 +170,7 @@ def test_get_from_source_opens_the_mapped_path_and_keeps_the_stored_uri(labdb, m
     assert link.files == (SMB_URI,)
     # the stat hint survives: the stored URI is matched through the map
     assert [ref.uri for ref in link.file_refs] == [SMB_URI]
-    assert _uri_is_path(SMB_URI, c.data.raw_data_files[0].full_name)
+    assert uri_is_path(SMB_URI, c.data.raw_data_files[0].full_name)
     assert c.update() is False
 
 

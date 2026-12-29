@@ -23,15 +23,18 @@ from __future__ import annotations
 
 import datetime
 import logging
+from dataclasses import replace
 from importlib.metadata import EntryPoint, entry_points
 from typing import Any, Callable, Iterable
 
 from cellpy.readers.metadata_sources.contract import (
+    MetadataPushNotSupported,
     MetadataSource,
     MetadataSourceAuthError,
     MetadataSourceError,
     MetaQuery,
     MetaRecord,
+    SupportsMetadataPush,
     UnknownMetadataSource,
     validate_record,
 )
@@ -225,11 +228,55 @@ def fetch_meta(
             logger.warning("%s; dropping the record", exc)
             continue
         if record.fetched_at is None:
-            from dataclasses import replace
-
             record = replace(record, fetched_at=now)
         records.append(record)
     logger.debug(
         "metadata source %r answered %s with %d record(s)", label, query.describe(), len(records)
     )
     return tuple(records)
+
+
+def get_push_source(source: str | MetadataSource) -> SupportsMetadataPush:
+    """The source, if it can take records back.
+
+    Args:
+        source: a registered name or a source object.
+
+    Raises:
+        UnknownMetadataSource: nothing is registered under that name.
+        MetadataPushNotSupported: the source has no ``register(record)``.
+    """
+    obj = get_source(source) if isinstance(source, str) else source
+    if not isinstance(obj, SupportsMetadataPush):
+        raise MetadataPushNotSupported(
+            f"metadata source {getattr(obj, 'name', obj)!r} cannot receive metadata: "
+            "it has no register(record) method. Nothing was sent. "
+            "A newer version of the adapter package may support it."
+        )
+    return obj
+
+
+def push_meta(source: str | MetadataSource, record: MetaRecord) -> MetaRecord:
+    """Send one record to a source. Every failure raises, unlike `fetch_meta`.
+
+    Args:
+        source: a registered name or a source object.
+        record: what to send.
+
+    Returns:
+        The record with ``external_id`` set to the id the source answered with.
+    """
+    obj = get_push_source(source)
+    label = getattr(obj, "name", repr(obj))
+    validate_record(record, source=f"push to metadata source {label!r}")
+    try:
+        external_id = obj.register(record)
+    except MetadataSourceError:
+        raise
+    except Exception as exc:
+        raise MetadataSourceError(f"push to metadata source {label!r} failed: {exc}") from exc
+    if external_id is None or not str(external_id):
+        # The record is already sent, so this is not an error.
+        logger.warning("metadata source %r took the record but gave no id for it", label)
+        return record
+    return replace(record, external_id=str(external_id))
