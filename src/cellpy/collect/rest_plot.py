@@ -62,15 +62,15 @@ def plot_first_rest(
     if missing:
         raise ValueError(f"first-rest frame has no column {missing[0]!r} (columns: {list(frame.columns)})")
 
-    if color not in frame.columns:
-        color = None
-    frame = _break_line_between_steps(frame.reset_index(drop=True), y, color)
+    # A frame of one cell can come without a ``cell`` column; then there is one line.
+    color_column = color if color in frame.columns else None
+    frame = _break_line_between_steps(frame.reset_index(drop=True), y, color_column)
 
     key = (backend or "plotly").strip().lower()
     if key in ("matplotlib", "seaborn"):
-        return _plot_matplotlib(frame, x=x, y=y, color=color)
+        return _plot_matplotlib(frame, x=x, y=y, color=color_column)
     if key == "plotly":
-        return _plot_plotly(frame, x=x, y=y, color=color, height=height, width=width)
+        return _plot_plotly(frame, x=x, y=y, color=color_column, height=height, width=width)
     raise ValueError(f"unknown first-rest backend {backend!r} (known: plotly, matplotlib, seaborn)")
 
 
