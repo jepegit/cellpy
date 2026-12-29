@@ -51,6 +51,9 @@ _NS_PER_SECOND = 1_000_000_000
 #: cycle (#989).
 CYCLE_START_RTOL = 1e-2
 
+#: How many restarts inside cycles a warning lists before it says "and N more".
+MAX_LISTED_RESTARTS = 5
+
 
 class ResetGranularityWarning(UserWarning):
     """A cumulative column was rebased, or looks declared with the wrong reset.
@@ -127,8 +130,9 @@ def normalize_reset_granularity(
         `cumulate_per_step`: each step that counts adds its final value; a
         step that only holds the previous value adds nothing (#1290). Silent.
 
-    A ``PER_CYCLE`` column that drops back inside a cycle looks per-step; a `ResetGranularityWarning` says so, and the
-    values are left alone.
+    A ``PER_CYCLE`` column that drops back inside a cycle restarted there (a new
+    round in the same cycle, or a per-step counter). One `ResetGranularityWarning`
+    names the cycles and data points, and the values are left alone.
 
     When a ``PER_CYCLE`` or ``PER_TEST`` rebase actually changes values, one
     `ResetGranularityWarning` (a ``UserWarning``) names the columns (and, for the forgotten-reset guard, how many cycles carried over).
@@ -166,6 +170,7 @@ def normalize_reset_granularity(
     state = declarations.reset_state
     out = raw
     rebased: list[str] = []
+    restarts: list[pl.DataFrame] = []
     # each cycle's first value of every per-cycle column, in one pass (a
     # column's rebase below changes only that column, so these stay valid)
     per_cycle = [column for column, granularity in granularities.items() if granularity is ResetGranularity.PER_CYCLE]
@@ -182,7 +187,7 @@ def normalize_reset_granularity(
                 continue
             threshold = CYCLE_START_RTOL * scale
             if state is None or state.check_inside_cycles:
-                _warn_if_resets_inside_cycles(out, column, cycle_column, threshold)
+                restarts.append(_restarts_inside_cycles(out, column, threshold))
             starts = cycle_starts.select(cycle_column, pl.col(column).alias("_start"))
             offset = pl.col(column).first().over(cycle_column)
             if state is not None and starts.height:
@@ -247,6 +252,7 @@ def normalize_reset_granularity(
         if granularity is ResetGranularity.PER_TEST and not out.get_column(column).equals(before):
             rebased.append(f"{column} ({granularity})")
 
+    _warn_about_restarts(restarts, n_cycles=raw.get_column(cycle_column).n_unique())
     if rebased:
         warnings.warn(
             "cellpy rebased vendor capacity/energy so each cycle starts at 0: "
@@ -259,30 +265,58 @@ def normalize_reset_granularity(
     return out
 
 
-def _warn_if_resets_inside_cycles(frame: pl.DataFrame, column: str, cycle_column: str, threshold: float) -> None:
-    """Warn when a ``PER_CYCLE`` column drops back inside a cycle.
+def _restarts_inside_cycles(frame: pl.DataFrame, column: str, threshold: float) -> pl.DataFrame:
+    """The rows where a ``PER_CYCLE`` column restarts inside a cycle.
 
-    A cycle-cumulative counter never falls inside a cycle. When it falls by
-    more than ``threshold``, the counter restarted inside the cycle (most
-    likely per step), and the summary, which reads the cycle's last value,
-    keeps only the last step's share. The values are left alone: the
-    loader's declaration is what needs fixing (#1290).
+    A cycle-cumulative counter never falls inside a cycle, so a fall of more
+    than ``threshold`` is a restart. Returns the columns ``row``, ``cycle``,
+    ``point`` (null without a data point column) and ``counter``.
     """
-    drops = frame.select(
-        pl.col(cycle_column),
-        pl.col(column).forward_fill().diff().over(cycle_column).alias("_step"),
-    )
-    flagged = drops.filter(pl.col("_step") < -threshold).get_column(cycle_column).n_unique()
-    if flagged:
-        total = frame.get_column(cycle_column).n_unique()
-        warnings.warn(
-            f"{column} drops back inside {flagged} of {total} cycles. The tester "
-            f"seems to restart this counter inside a cycle (per step?), but the "
-            f"loader declares it per cycle, so those cycles' summary totals keep "
-            f"only the last step (#1290).",
-            ResetGranularityWarning,
-            stacklevel=3,
+    schema = default_schema().raw
+    cycle = pl.col(schema.cycle_num)
+    has_points = schema.datapoint_num in frame.columns
+    change = pl.col(column).forward_fill().diff().over(schema.cycle_num)
+    return (
+        frame.with_row_index("row")
+        .filter(change < -threshold)
+        .select(
+            "row",
+            cycle.alias("cycle"),
+            (pl.col(schema.datapoint_num) if has_points else pl.lit(None)).cast(pl.Int64).alias("point"),
+            pl.lit(column).alias("counter"),
         )
+    )
+
+
+def _warn_about_restarts(restarts: list[pl.DataFrame], n_cycles: int) -> None:
+    """One warning for all counters that restart inside a cycle.
+
+    The summary reads a cycle's last row, so it misses what a counter held
+    before the restart. The values are left alone: only the user knows if a
+    new round starts there (#1297), and a per-step counter needs another
+    loader declaration (#1290).
+    """
+    found = pl.concat(restarts) if restarts else pl.DataFrame()
+    if found.is_empty():
+        return
+    places = found.group_by("row", "cycle", "point").agg(pl.col("counter")).sort("row")
+    listed = [
+        f"cycle {cycle}" + ("" if point is None else f" at data point {point}") + f" ({', '.join(counters)})"
+        for _, cycle, point, counters in places.head(MAX_LISTED_RESTARTS).iter_rows()
+    ]
+    if places.height > MAX_LISTED_RESTARTS:
+        listed.append(f"and {places.height - MAX_LISTED_RESTARTS} more")
+    warnings.warn(
+        f"Capacity or energy counters restart inside {places['cycle'].n_unique()} of {n_cycles} cycles: "
+        + "; ".join(listed)
+        + ". The summary reads each cycle's last row, so it misses what was counted before the restart. "
+        "The raw data is unchanged. If a new round starts there, split the cycle with "
+        "c.mod_raw_split_cycle([data_point]), then run c.make_step_table() and c.make_summary(). "
+        "If the tester restarts the counter at every step, the loader should declare it per step: "
+        "please report it with the loader name (#1290).",
+        ResetGranularityWarning,
+        stacklevel=3,
+    )
 
 
 #: Excel serials count days from 1899-12-30 (the Lotus-1900 epoch Excel uses).
