@@ -182,3 +182,21 @@ def test_real_file_gives_the_same_as_the_sget_methods():
     assert data["potential"].tolist() == cell.sget_voltage(2, step).tolist()
     assert data["current"].tolist() == cell.sget_current(2, step).tolist()
     assert data["test_time"].tolist() == cell.sget_timestamp(2, step).tolist()
+
+
+@pytest.mark.filterwarnings("ignore:.*native_schema=False")
+def test_cell_with_the_old_column_names():
+    """The old runtime names the columns differently, also those that the schema does not know."""
+    cell = CellpyCell(initialize=True, native_schema=False)
+    native = make_cell()
+    raw, steps = cell.schema.raw, cell.schema.steps
+    raw_names = ["cycle_num", "step_num", "datapoint_num", "step_time", "test_time", "potential", "current"]
+    cell.data.raw = native.data.raw[raw_names].rename(columns={name: getattr(raw, name) for name in raw_names})
+    old_names = {name: getattr(steps, name) for name in ("cycle_num", "step_num", "step_type")}
+    old_names |= {"datapoint_num_first": "point_first", "datapoint_num_last": "point_last"}
+    cell.data.steps = native.data.steps[list(old_names)].rename(columns=old_names)
+
+    data = cell.get_step_data(1, "charge", pick=-1)
+
+    assert data[raw.potential].tolist() == native.get_step_data(1, "charge", pick=-1)["potential"].tolist()
+    assert data["time"].tolist() == [0.0, 20.0]
