@@ -19,6 +19,7 @@ import cellpy.config as config
 
 from . import externals as externals
 from cellpy.readers import data_structures as ds
+from cellpy.readers import queries
 from cellpy.exceptions import NullData
 
 logger = logging.getLogger(__name__)
@@ -217,7 +218,7 @@ def get_cap(
             return 0.0
 
     if usteps is None:
-        usteps = cell._using_usteps()
+        usteps = queries.has_usteps(cell)
         logger.debug(
             f"Since usteps is None, it is set automatically (usteps={usteps})"
         )
@@ -560,8 +561,8 @@ def _get_cap(
             raise ValueError("You have duplicate step numbers!")
 
         if usteps:
-            selected = cell._select_usteps(cycle, steps)
-            if not cell._is_empty_array(selected):
+            selected = queries.select_usteps(cell, cycle, steps)
+            if not queries.is_empty_array(selected):
                 _v.append(selected[cell.schema.raw.potential])
                 _c.append(selected[column_txt] * converter)
                 if detailed:
@@ -571,8 +572,8 @@ def _get_cap(
                 logger.debug(f"Steps {steps} is empty")
         else:
             for step in sorted(steps):
-                selected_step = cell._select_step(cycle, step)
-                if not cell._is_empty_array(selected_step):
+                selected_step = queries.select_step(cell, cycle, step)
+                if not queries.is_empty_array(selected_step):
                     _v.append(selected_step[cell.schema.raw.potential])
                     _c.append(selected_step[column_txt] * converter)
                     if detailed:
