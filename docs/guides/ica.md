@@ -117,9 +117,63 @@ ica_coll = collect_ica(batch, cycles=(2, 3), voltage_resolution=0.005)
 [`IcaOptions`][cellpy.ica.IcaOptions]. The old `cellpy.collect.IcaOptions`
 was removed in 2.5.
 
+## Fit peaks
+
+`ica.fit_peaks` finds the peaks in dQ/dV and gives their centre, area and
+width with standard errors. It needs `lmfit` (`pip install cellpy[fit]`).
+
+```python
+from cellpy import ica
+
+fit = ica.fit_peaks(c, cycles=range(2, 18), direction="charge", reference_cycle=2)
+
+fit.peaks    # cycle, direction, peak, center, area, fwhm (+ standard errors)
+fit.report   # per half-cycle: peak count, residual, identifiable, restarted
+fit.curves   # model, background and each peak as dQ/dV against voltage
+```
+
+The model is a constant background plus pseudo-Voigt peaks. How it works:
+
+- **No differentiation by default.** A peak in dQ/dV is a step in Q(V), so the
+  integrated model is fitted to the measured capacity curve
+  (`domain="capacity"`). Nothing is smoothed, and the standard errors are
+  realistic. `domain="dqdv"` fits the curve from `ica.dqdv` instead; its
+  standard errors come out too small because smoothing ties neighbouring
+  points together.
+- **The number of peaks is found for you.** Peaks are added one at a time
+  where the residual is tallest. A peak is kept only if the fit improves
+  clearly and every peak area is still well determined
+  (`max_relative_area_error`, default 30 %). Pass `n_peaks=2` to fix the
+  number.
+- **Cycles are followed.** The peaks are found on `reference_cycle` (default:
+  the first cycle you ask for). Every other cycle starts from its
+  neighbour's result with the same number of peaks, so peak 1 is the same
+  peak in every cycle. `track=False` fits each half-cycle on its own.
+
+Read `report` before `peaks`. `identifiable=False` means the peaks in that
+half-cycle mostly describe each other, however small the residual is.
+`restarted=True` means the neighbour's result was a poor start and the fit
+was redone. A half-cycle with too few points has `n_peaks` 0 and a `message`.
+
+Units follow the capacity curve: with gravimetric capacity in mAh/g, `area`
+is in mAh/g and the curves in mAh/g per volt. `area_in_window` is the part of
+the peak inside the measured voltage window; use it when a broad peak runs
+past a cut-off voltage. Peak areas are empirical: they are not phase
+fractions.
+
+To draw the fit over the data, compute dQ/dV in the same units:
+
+```python
+data = ica.dqdv(c, cycles=5, direction="charge", normalize=False)
+model = fit.curves[(fit.curves.cycle == 5) & (fit.curves.component == "model")]
+```
+
+One half-cycle as arrays, without a cell:
+[`fit_half_cycle`][cellpy.ica_fit.fit_half_cycle]`(voltage, capacity)`.
+
 ## See also
 
 - [Tutorial notebook](../examples/04_incremental_capacity_analysis.md)
-- [ICA / DVA API](../api/ica.md)
+- [ICA / DVA API](../api/ica.md) — includes peak fitting
 - [Collect](../api/collect.md) — `collect_ica` / `collect_dva`
 - [2.0 → 2.1 migration](../getting_started/migration_v2.0_to_2.1.md) — removed 1.x helpers

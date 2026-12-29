@@ -7,6 +7,7 @@ from cellpy import ica
 
 frame = ica.dqdv(c)                       # cycle, direction, voltage, capacity, dqdv
 frame = ica.dvdq(c, direction="charge")   # cycle, direction, capacity, voltage, dvdq
+fit = ica.fit_peaks(c, cycles=[2, 3])     # peaks in dQ/dV (see cellpy.ica_fit)
 ```
 
 Both are thin wrappers over stateless transform functions
@@ -64,6 +65,7 @@ __all__ = [
     "IcaOptions",
     "dqdv",
     "dvdq",
+    "fit_peaks",
     "index_bounds",
     "to_wide",
     "transform_half_cycle",
@@ -872,6 +874,22 @@ def dvdq(
         number_of_points,
         overrides,
     )
+
+
+def fit_peaks(source, cycles=None, direction: str = CHARGE, options=None, **kwargs):
+    """Fit peaks to the incremental capacity of one or more cycles.
+
+    A shortcut to [`cellpy.ica_fit.fit_peaks`][cellpy.ica_fit.fit_peaks], where
+    the arguments and the result are described. Needs `lmfit`
+    (`pip install cellpy[fit]`).
+
+    Examples:
+        >>> fit = fit_peaks(c, cycles=[2, 3, 4], direction="charge")
+        >>> fit.peaks[["cycle", "peak", "center", "area", "fwhm"]]
+    """
+    from cellpy import ica_fit  # imported late: ica_fit imports this module
+
+    return ica_fit.fit_peaks(source, cycles, direction, options, **kwargs)
 
 
 def to_wide(frame: pd.DataFrame) -> pd.DataFrame:

@@ -621,6 +621,14 @@ fig = ica_plot(c, cycles=[1, 2], options=opts)
 [Compute ICA / DVA](../guides/ica.md).
 
 Multi-cell: `cellpy.collect.collect_ica(batch, options=opts, cycles=(1, 2))`.
+
+Peaks in dQ/dV: `fit = ica.fit_peaks(c, cycles=[2, 3, 4], direction="charge")`
+(needs `cellpy[fit]`). `fit.peaks` has one row per peak (`center`, `area`,
+`fwhm`, each with `_se`), `fit.report` one row per half-cycle (`n_peaks`,
+`identifiable`, `restarted`, `message`), `fit.curves` the model to plot. The
+default fits the measured Q(V) curve, not the smoothed dQ/dV. Check
+`identifiable` before quoting a peak. Recipe:
+[Fit peaks](../guides/ica.md#fit-peaks).
 Worked notebook: [Incremental capacity analysis](../examples/04_incremental_capacity_analysis.md).
 API: [ICA and DVA](../api/ica.md).
 
