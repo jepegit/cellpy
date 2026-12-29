@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+import os
 import warnings
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,7 +11,9 @@ from typing import Dict, Set, Tuple
 
 CallSite = Tuple[str, str, int]
 
-_PACKAGE_DIR = str(Path(__file__).resolve().parent)
+# The import path as is (not resolved), since it is compared with the file names
+# of stack frames. The separator keeps packages like cellpy_mcp out.
+_PACKAGE_DIR = os.path.join(os.path.dirname(__file__), "")
 
 
 @dataclass(frozen=True)
