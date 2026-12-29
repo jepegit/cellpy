@@ -82,3 +82,15 @@ def test_new_rows_get_the_unit_of_the_whole_file(tmp_path, in_seconds):
 
     assert full["test_time"][-1] == pytest.approx(228591, abs=60)
     assert tail["test_time"].to_list() == pytest.approx(full["test_time"].to_list()[-1:])
+
+
+def test_new_rows_of_a_file_without_time_stamps_are_in_minutes(tmp_path):
+    text = open(fdv.mcc_file_path2, encoding="latin-1", newline="").read()
+    path = tmp_path / "maccor.txt"
+    path.write_text(text.replace("DPT Time", "Something"), encoding="latin-1", newline="")
+
+    loader = maccor_txt.LOADER(instrument_config={"model": "two"})
+    full = loader.load_since(path).new_raw
+    tail = loader.load_since(path, LoadMarker(row_count=full.height - 1)).new_raw
+    assert tail["test_time"].to_list() == pytest.approx(full["test_time"].to_list()[-1:])
+    assert full["test_time"][-1] == pytest.approx(228591, abs=60)

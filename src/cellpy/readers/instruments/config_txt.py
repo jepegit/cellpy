@@ -413,11 +413,12 @@ class ConfigTxtLoader:
         if len(vendor) == 0:
             return IncrementalChunk(new_raw=pl.DataFrame(), marker=marker)
         vendor_pl = pl.from_pandas(vendor)
-        if start and params.post_processors.get("convert_minutes_to_seconds"):
+        names = params.normal_headers_renaming_dict
+        clock = names.get("datetime_txt")
+        if start and params.post_processors.get("convert_minutes_to_seconds") and clock in vendor_pl.columns:
             # The new rows can be too few to tell the unit: ask the whole file, as a full load does.
             whole = pl.from_pandas(self._read(source, {})[0])
-            names = params.normal_headers_renaming_dict
-            if is_in_seconds(whole[names["test_time_txt"]], whole[names["datetime_txt"]]):
+            if is_in_seconds(whole[names["test_time_txt"]], whole[clock]):
                 params.post_processors["convert_minutes_to_seconds"] = False
         declarations = declarations_from_configuration(params)
         new_raw = harmonize(vendor_pl, declarations, strict=False)
