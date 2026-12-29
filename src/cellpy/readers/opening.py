@@ -9,12 +9,12 @@ import logging
 import numbers
 import warnings
 from pathlib import Path
-from typing import Optional, Union
+from typing import NamedTuple, Optional, Union
 
 import cellpy.config as config
 import cellpy.internals.connections as internals
-from cellpy.exceptions import EmptyRawFile, LoaderError, NoDataFound
-from cellpy.readers import cell_metadata
+from cellpy.exceptions import EmptyRawFile, LoaderError, MixedCycleModesError, NoDataFound
+from cellpy.readers import cell_metadata, summaries, summary_extras
 from cellpy.readers.raw_loading import DB_READER_INSTRUMENTS
 
 logger = logging.getLogger(__name__)
@@ -209,7 +209,10 @@ def get(
         auto_pick_cellpy_format (bool): decide if it is a cellpy-file based on suffix.
             For ``.h5`` / ``.hdf5``, a set ``instrument=`` wins over suffix auto-pick
             (raw loader path). ``.cellpy`` / ``.cpy`` still auto-pick when enabled.
-        auto_summary (bool): (re-) create summary.
+        auto_summary (bool): (re-) create summary. For a cellpy-file, the saved summary
+            is brought in line with ``mass``, ``area``, ``nominal_capacity``,
+            ``nom_cap_specifics``, ``cycle_mode`` and ``units`` if they differ from
+            the saved ones (the saved step table is kept).
         units (dict): update cellpy units after the file is loaded (and after
             a v9 file's stored ``cellpy_units`` are restored). Only the keys
             you pass are changed. Used when creating the summary.
@@ -423,10 +426,10 @@ def get(
             )
 
         cellpy_instance.load(filename, selector=selector, **kwargs)
-        if opened_instead_of_raw:
-            saved_settings = _summary_settings(cellpy_instance)
-            if nom_cap_specifics is None:  # the "old" way to give it, as for a raw file
-                nom_cap_specifics = summary_kwargs.pop("nom_cap_specifics", None)
+        saved_settings = _summary_settings(cellpy_instance)
+        if opened_instead_of_raw and nom_cap_specifics is None:
+            # the "old" way to give it, as for a raw file
+            nom_cap_specifics = summary_kwargs.pop("nom_cap_specifics", None)
         if source_record is not None:
             applied = cell_metadata.apply_meta_record(
                 cellpy_instance, source_record, files=source_files
@@ -435,9 +438,8 @@ def get(
             if applied and summary is not None and not getattr(summary, "empty", False):
                 # a loaded .cellpy already has a summary: keep it consistent
                 cellpy_instance.refresh_after()
-        if opened_instead_of_raw:
-            # refresh_after has then used the source's values, which explicit keywords can undo
-            source_changed_settings = _summary_settings(cellpy_instance) != saved_settings
+        # refresh_after has then used the source's values, which explicit keywords can undo
+        source_changed_settings = _summary_settings(cellpy_instance) != saved_settings
         stored_cycle_opening = cellpy_instance.cycle_opening
         cellpy_instance = _update_meta(
             cellpy_instance,
@@ -459,17 +461,22 @@ def get(
                 )
             cellpy_instance.make_step_table(**step_kwargs)
             cellpy_instance.make_summary(**summary_kwargs)
-        elif opened_instead_of_raw and auto_summary:
+        elif auto_summary and saved_settings is not None:
             data = cellpy_instance.data
-            if (
-                step_kwargs
-                or summary_options_given
-                or source_changed_settings
-                or _summary_settings(cellpy_instance) != saved_settings
-                or data.steps.empty
-                or data.summary.empty
-            ):
-                _remake_steps_and_summary(cellpy_instance, step_kwargs, summary_kwargs)
+            settings_changed = source_changed_settings or _summary_settings(cellpy_instance) != saved_settings
+            if opened_instead_of_raw:
+                if (
+                    settings_changed
+                    or step_kwargs
+                    or summary_options_given
+                    or data.steps.empty
+                    or data.summary.empty
+                ):
+                    _remake_steps_and_summary(cellpy_instance, step_kwargs, summary_kwargs)
+            elif settings_changed and not data.summary.empty:
+                _refresh_saved_summary(
+                    cellpy_instance, cycle_mode_changed=cellpy_instance.cycle_mode != saved_settings.cycle_mode
+                )
         return _store_requested_cell_name(cellpy_instance, cell_name)
 
     auto_chunked = False
@@ -616,17 +623,53 @@ def get(
     return _store_requested_cell_name(cellpy_instance, cell_name)
 
 
-def _summary_settings(cell):
+class _SummarySettings(NamedTuple):
     """The settings that the numbers in the summary depend on."""
-    data = cell.data
-    return (
-        data.mass,
-        data.active_electrode_area,
-        data.nom_cap,
-        cell.nom_cap_specifics,
-        cell.cycle_mode,
-        cell.cellpy_units.to_frame()["value"].to_dict(),
+
+    mass: float
+    area: float
+    nom_cap: float
+    nom_cap_specifics: str
+    cycle_mode: str
+    units: dict
+
+
+def _summary_settings(cell):
+    """The current settings, or None if nothing was loaded."""
+    try:
+        data = cell.data
+    except NoDataFound:
+        return None
+    return _SummarySettings(
+        mass=data.mass,
+        area=data.active_electrode_area,
+        nom_cap=data.nom_cap,
+        nom_cap_specifics=cell.nom_cap_specifics,
+        cycle_mode=cell.cycle_mode,
+        units=cell.cellpy_units.to_frame()["value"].to_dict(),
     )
+
+
+def _can_make_summary(cell):
+    """False, with a warning, if the summary has to stay as it was saved."""
+    unit = cell.cellpy_units.nominal_capacity
+    try:
+        cell_metadata.guard_mixed_cycle_modes(cell)
+    except MixedCycleModesError as error:
+        reason = str(error)
+    else:
+        if cell_metadata.nom_cap_specifics_from_unit(unit) == cell.nom_cap_specifics:
+            return True
+        # An HDF5 cellpy file does not store the units.
+        reason = (
+            f"the unit of the nominal capacity ({unit}) does not fit a cell with "
+            f"nom_cap_specifics={cell.nom_cap_specifics!r}. Read the raw file alone (without cellpy_file=) "
+            "to get a new summary, and save the cell as a .cellpy file."
+        )
+    warnings.warn(
+        f"The summary is the saved one, made with the old settings: {reason}", UserWarning, stacklevel=4
+    )
+    return False
 
 
 def _remake_steps_and_summary(cell, step_kwargs, summary_kwargs):
@@ -638,19 +681,33 @@ def _remake_steps_and_summary(cell, step_kwargs, summary_kwargs):
         logger.warning("no raw rows were loaded: only the columns that need none are updated in the summary")
         cell.refresh_after()
         return
-    unit = cell.cellpy_units.nominal_capacity
-    if cell_metadata.nom_cap_specifics_from_unit(unit) != cell.nom_cap_specifics:
-        # An HDF5 cellpy file does not store the units.
+    if _can_make_summary(cell):
+        cell.make_step_table(**step_kwargs)
+        cell.make_summary(**summary_kwargs)
+
+
+def _refresh_saved_summary(cell, cycle_mode_changed):
+    """Bring the summary of an opened cellpy file in line with new settings.
+
+    The steps (which may be corrected by hand) and the optional summary
+    columns are kept.
+    """
+    if not _can_make_summary(cell):
+        return
+    cell.refresh_after()
+    if not cycle_mode_changed:
+        return
+    if cell.data.raw.empty:
         warnings.warn(
-            f"The summary is the saved one, made with the old settings: the unit of the nominal capacity ({unit}) "
-            f"does not fit a cell with nom_cap_specifics={cell.nom_cap_specifics!r}. Read the raw file alone "
-            "(without cellpy_file=) to get a new summary, and save the cell as a .cellpy file.",
+            "The coulombic efficiency and difference in the summary are for the saved cycle_mode: "
+            "no raw rows were loaded to make them again.",
             UserWarning,
             stacklevel=3,
         )
         return
-    cell.make_step_table(**step_kwargs)
-    cell.make_summary(**summary_kwargs)
+    extras = summary_extras.optional_summary_columns(cell)
+    cell.make_summary(find_ir=summaries.summary_has_ir(cell), calculate_ir=summaries.has_step_ir(cell))
+    summary_extras.remake_optional_summary_columns(cell, extras)
 
 
 def _resolve_from_source(
