@@ -229,6 +229,10 @@ Columns from the raw frame, for a whole test or one cycle/step (the `sget_` vari
     options:
       heading_level: 3
 
+::: cellpy.readers.cellreader.CellpyCell.get_step_data
+    options:
+      heading_level: 3
+
 ::: cellpy.readers.cellreader.CellpyCell.sget_voltage
     options:
       heading_level: 3

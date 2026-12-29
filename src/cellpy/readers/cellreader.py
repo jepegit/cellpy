@@ -1560,20 +1560,6 @@ class CellpyCell:
         )
 
     # --------------helper-functions--------------------------------------------
-    # near-dead, test-pinned only; moved to cellpy.exporters.tabular (#518),
-    # removal decision deferred to the DI pass (#520)
-    def _cap_mod_summary(self, summary, capacity_modifier="reset"):
-        """See `cellpy.exporters.tabular.cap_mod_summary`."""
-        return exporters_tabular.cap_mod_summary(
-            self, summary, capacity_modifier=capacity_modifier
-        )
-
-    def _cap_mod_normal(self, capacity_modifier="reset", allctypes=True):
-        """See `cellpy.exporters.tabular.cap_mod_normal`."""
-        return exporters_tabular.cap_mod_normal(
-            self, capacity_modifier=capacity_modifier, allctypes=allctypes
-        )
-
     def get_mass(self):
         """Returns the mass of the active material (in mg).
 
@@ -1773,6 +1759,39 @@ class CellpyCell:
             ``pandas.Series``
         """
         return queries.sget_step_numbers(self, cycle=cycle, step=step)
+
+    def get_step_data(self, cycle=None, step="charge", pick=None, time_start=0.0):
+        """Returns voltage and current versus time for selected steps (in raw units).
+
+        Args:
+            cycle: cycle number, or several (all cycles if None).
+            step: step type (one of ``c.list_of_step_types``, or "ocv" for both
+                ``ocvrlx_up`` and ``ocvrlx_down``), step number, or a list of
+                these. Types must match exactly: "charge" does not include
+                ``cv_charge``; use ``["charge", "cv_charge"]`` to get both.
+            pick (int): return only one of the selected steps in each cycle:
+                0 is the first, 1 the second and -1 the last. A cycle without
+                that step gives no rows. All selected steps if None.
+            time_start (float): value of ``time`` at the first returned row of
+                each cycle. If None, ``time`` is the test time in the raw data.
+
+        Returns:
+            ``pandas.DataFrame`` with ``test_id``, ``cycle_num``, ``step_num``,
+            ``step_type``, ``time``, ``step_time``, ``test_time``, ``potential``
+            and ``current``. ``time`` runs on from step to step, also over steps
+            that were not selected; ``step_time`` is as in the raw data. Empty
+            if there are no such steps.
+
+        Raises:
+            ValueError: unknown step type, or the cell has no step table.
+
+        Examples:
+            ```python
+            first_charge = c.get_step_data(cycle=1, step="charge", pick=0)
+            first_charge.plot(x="time", y=["potential", "current"], subplots=True)
+            ```
+        """
+        return queries.get_step_data(self, cycle=cycle, step=step, pick=pick, time_start=time_start)
 
     # The capacity/curve getters live in cellpy.readers.capacity_curves
     # (issue #509); these delegates keep the public API and subclass

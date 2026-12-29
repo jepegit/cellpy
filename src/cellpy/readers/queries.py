@@ -322,6 +322,72 @@ def _sget(cell: "CellpyCell", cycle, step, header):
     ].reset_index(drop=True)
 
 
+def get_step_data(
+    cell: "CellpyCell",
+    cycle: Optional[Union[Iterable, int]] = None,
+    step: Union[str, int, Iterable] = "charge",
+    pick: Optional[int] = None,
+    time_start: Optional[float] = 0.0,
+) -> "externals.pandas.DataFrame":
+    """See ``CellpyCell.get_step_data``."""
+    if not cell.data.has_steps:
+        raise ValueError("the cell has no step table; run make_step_table() first")
+
+    raw, steps = cell.data.raw, cell.data.steps
+    raw_hdr, steps_hdr = cell.schema.raw, cell.schema.steps
+
+    # With one test there is nothing to keep apart, and a cell from an old HDF5
+    # file can have different test ids in the raw data and in the step table.
+    has_several_tests = steps_hdr.test_id in steps.columns and steps[steps_hdr.test_id].nunique() > 1
+
+    step_types, step_numbers = _split_step_selection(cell, step)
+    is_wanted = steps[steps_hdr.step_type].isin(step_types) | steps[steps_hdr.step_num].isin(step_numbers)
+    if cycle is not None:
+        cycles = cycle if isinstance(cycle, collections.abc.Iterable) else [cycle]
+        is_wanted &= steps[steps_hdr.cycle_num].isin(list(cycles))
+    selected = steps.loc[is_wanted].sort_values(steps_hdr.datapoint_num_first)
+
+    if pick is not None:
+        per_cycle = [steps_hdr.test_id, steps_hdr.cycle_num] if has_several_tests else [steps_hdr.cycle_num]
+        selected = selected.groupby(per_cycle).nth(pick)
+
+    # Names for the step table that match the raw data, so that they can be joined.
+    keys = {steps_hdr.cycle_num: raw_hdr.cycle_num, steps_hdr.step_num: raw_hdr.step_num}
+    if has_several_tests:
+        keys[steps_hdr.test_id] = raw_hdr.test_id
+    window = [steps_hdr.datapoint_num_first, steps_hdr.datapoint_num_last]
+    selected = selected[[*keys, steps_hdr.step_type, *window]].rename(columns=keys)
+
+    measured = [raw_hdr.step_time, raw_hdr.test_time, raw_hdr.potential, raw_hdr.current]
+    ids = [name for name in (raw_hdr.test_id, raw_hdr.cycle_num, raw_hdr.step_num) if name in raw.columns]
+    data = raw[[*ids, raw_hdr.datapoint_num, *measured]].merge(selected, on=list(keys.values()))
+
+    # The same step number can be run again later in the cycle, as another step.
+    first, last = (data[name] for name in window)
+    data = data.loc[data[raw_hdr.datapoint_num].between(first, last)].reset_index(drop=True)
+
+    time = data[raw_hdr.test_time]
+    if time_start is not None:
+        per_cycle = [raw_hdr.test_id, raw_hdr.cycle_num] if has_several_tests else [raw_hdr.cycle_num]
+        time = time - data.groupby(per_cycle)[raw_hdr.test_time].transform("first") + time_start
+    return data.assign(time=time)[[*ids, steps_hdr.step_type, "time", *measured]]
+
+
+def _split_step_selection(cell: "CellpyCell", step: Union[str, int, Iterable]) -> tuple:
+    """The step types and the step numbers in a selection of steps."""
+    step_types, step_numbers = [], []
+    for item in [step] if isinstance(step, (str, int, np.integer)) else step:
+        if not isinstance(item, str):
+            step_numbers.append(item)
+        elif item == "ocv":
+            step_types += ["ocvrlx_up", "ocvrlx_down"]
+        elif item in cell.list_of_step_types:
+            step_types.append(item)
+        else:
+            raise ValueError(f"unknown step type {item!r}; use 'ocv' or one of {cell.list_of_step_types}")
+    return step_types, step_numbers
+
+
 def select_step(cell: "CellpyCell", cycle, step):
     """The raw rows of one step in one cycle, or None if there are none."""
     # TODO: @jepe - insert sub_step here
