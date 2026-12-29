@@ -123,7 +123,7 @@ def test_batch_newest_opens_the_cellpy_file(files):
 def test_missing_tables_are_made(files):
     """A cellpy file saved without steps and summary gets them, as a raw file does."""
     raw_file, cellpy_file = files
-    cellpy.get(raw_file, auto_summary=False, **OPTIONS).save(cellpy_file, overwrite=True)
+    cellpy.get(raw_file, auto_summary=False, **OPTIONS).save(cellpy_file, overwrite=True, force=True)
 
     cell = cellpy.get(raw_file, cellpy_file=cellpy_file, **OPTIONS)
 
