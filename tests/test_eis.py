@@ -107,15 +107,20 @@ def test_spectra_say_where_each_sweep_sits(eis_cell):
     assert ((spectra["frequency_at_top"] > top / 3) & (spectra["frequency_at_top"] < top * 3)).all()
 
 
-def test_step_table_labels_only_steps_that_are_mostly_impedance_points(eis_cell):
-    steps_hdr = eis_cell.schema.steps
-    one_sweep, two_sweeps = eis_cell.eis_steps
-    # make the first step short enough to be mostly impedance points
-    raw, raw_hdr = eis_cell.data.raw, eis_cell.schema.raw
+def _keep_only_impedance_points_in_first_eis_step(eis_cell) -> None:
+    """Make the first step with a sweep short enough to be mostly impedance points."""
+    steps_hdr, raw_hdr = eis_cell.schema.steps, eis_cell.schema.raw
+    one_sweep = eis_cell.eis_steps[0]
+    raw = eis_cell.data.raw
     in_first_step = raw[raw_hdr.datapoint_num].between(
         one_sweep[steps_hdr.datapoint_num_first], one_sweep[steps_hdr.datapoint_num_last]
     )
     eis_cell.data.raw = raw.loc[~(in_first_step & ~(raw[eis.FREQUENCY] > 0))].reset_index(drop=True)
+
+
+def test_step_table_labels_only_steps_that_are_mostly_impedance_points(eis_cell):
+    steps_hdr = eis_cell.schema.steps
+    _keep_only_impedance_points_in_first_eis_step(eis_cell)
 
     eis_cell.make_step_table()
 
@@ -161,3 +166,32 @@ def test_csv_files_can_have_a_header_and_be_picked(eis_cell, tmp_path):
     assert list(pd.read_csv(path).columns) == ["frequency", "z_real", "z_imag"]
     with pytest.raises(ValueError, match="no spectrum"):
         to_eis_csv(eis_cell, tmp_path, spectra=[4])
+
+
+def test_arbin_style_amplitude_is_not_taken_for_the_modulus(eis_cell, request):
+    if "ac_impedance" not in request.node.name:
+        pytest.skip("only where the modulus is in ac_impedance")
+    expected = eis.get_eis(eis_cell)
+    eis_cell.data.raw["amplitude"] = 0.01  # the excitation, on every row
+
+    pd.testing.assert_frame_equal(eis.get_eis(eis_cell), expected)
+
+
+def test_narrow_sweeps_run_again_in_one_step_are_split(eis_cell):
+    raw = eis_cell.data.raw
+    is_point = raw[eis.FREQUENCY] > 0
+    # squeeze every sweep into half a decade: 1000 Hz down to 316 Hz
+    raw.loc[is_point, eis.FREQUENCY] = np.tile(np.logspace(3, 2.5, POINTS_PER_SWEEP), 3)
+
+    assert eis.get_eis(eis_cell).groupby("spectrum").size().to_dict() == {1: 20, 2: 20, 3: 20}
+
+
+def test_step_types_given_by_the_caller_are_kept(eis_cell):
+    steps_hdr = eis_cell.schema.steps
+    _keep_only_impedance_points_in_first_eis_step(eis_cell)
+    eis_cell.make_step_table()
+    assert (eis_cell.data.steps[steps_hdr.step_type] == eis.STEP_TYPE).any()
+
+    eis_cell.make_step_table(override_step_types={1: "rest"})
+
+    assert not (eis_cell.data.steps[steps_hdr.step_type] == eis.STEP_TYPE).any()

@@ -39,8 +39,10 @@ STEP_TYPE = "eis"
 # the loaders pass them through under their old cellpy names.
 FREQUENCY = "frequency"
 PHASE = "aci_phase_angle"  # degrees
-# |Z|: the Bio-Logic loader calls it "amplitude", the Arbin loaders "ac_impedance".
-MODULUS_CANDIDATES = ("amplitude", "ac_impedance")
+# |Z|, in order of preference. Arbin and Maccor files have "ac_impedance" for
+# |Z| and "amplitude" for the excitation; the Bio-Logic loader has only
+# "amplitude", and there it holds |Z|.
+MODULUS_CANDIDATES = ("ac_impedance", "amplitude")
 
 POINT_COLUMNS = [
     "spectrum",
@@ -54,8 +56,6 @@ POINT_COLUMNS = [
     "potential",
     "current",
 ]
-# A new sweep starts when the frequency jumps by more than this many decades.
-_SWEEP_RESTART_DECADES = 1.0
 
 
 def has_eis(cell: "CellpyCell") -> bool:
@@ -149,7 +149,7 @@ def get_eis_spectra(cell: "CellpyCell") -> pd.DataFrame:
     return pd.DataFrame(rows, columns=columns).set_index("spectrum")
 
 
-def label_eis_steps(cell: "CellpyCell") -> int:
+def label_eis_steps(cell: "CellpyCell") -> int:  # called by make_step_table
     """Give the steps that hold impedance points the step type ``"eis"``.
 
     The step table comes from cellpy-core, which does not know impedance points
@@ -183,24 +183,34 @@ def label_eis_steps(cell: "CellpyCell") -> int:
 
 
 def _modulus_column(raw: pd.DataFrame) -> str | None:
-    """The raw column that holds |Z|, or None."""
-    return next((name for name in MODULUS_CANDIDATES if name in raw.columns), None)
+    """The raw column that holds |Z|: the first candidate with values on rows
+    that have a frequency, or None."""
+    if FREQUENCY not in raw.columns:
+        return None
+    has_frequency = raw[FREQUENCY] > 0
+    for name in MODULUS_CANDIDATES:
+        if name in raw.columns and raw.loc[has_frequency, name].notna().any():
+            return name
+    return None
 
 
 def _is_impedance_point(raw: pd.DataFrame) -> pd.Series:
     """Rows that have a frequency, a modulus and a phase."""
     modulus = _modulus_column(raw)
-    if modulus is None or FREQUENCY not in raw.columns or PHASE not in raw.columns:
+    if modulus is None or PHASE not in raw.columns:
         return pd.Series(False, index=raw.index)
     return (raw[FREQUENCY] > 0) & raw[modulus].notna() & raw[PHASE].notna()
 
 
 def _sweep_numbers(points: pd.DataFrame) -> np.ndarray:
     """Number the sweeps from 1: a new one starts in a new step, and when the
-    frequency jumps back to where a sweep starts."""
+    frequency turns against the direction the step sweeps in."""
     step = points[["cycle_num", "step_num"]]
     is_new_step = step.ne(step.shift()).any(axis=1)
-    is_restart = np.log10(points["frequency"]).diff().abs() > _SWEEP_RESTART_DECADES
+    visit = is_new_step.cumsum()  # the same step number can be run again later
+    change = np.sign(points["frequency"].groupby(visit).diff())
+    direction = np.sign(change.groupby(visit).transform("sum"))  # most changes go this way
+    is_restart = (change != 0) & (direction != 0) & (change == -direction)
     return (is_new_step | is_restart).cumsum().to_numpy()
 
 
@@ -210,7 +220,7 @@ def _describe_sweep(cell: "CellpyCell", raw: pd.DataFrame, sweep: pd.DataFrame) 
     before = raw.loc[raw[hdr.datapoint_num] < sweep["datapoint_num"].iloc[0]]
     last = before.iloc[-1] if len(before) else {}
 
-    by_frequency = sweep.sort_values("frequency")
+    by_frequency = sweep.sort_values("frequency").drop_duplicates("frequency")
     frequency = by_frequency["frequency"].to_numpy()
     z_abs = np.hypot(by_frequency["z_real"], by_frequency["z_imag"]).to_numpy()
     return {

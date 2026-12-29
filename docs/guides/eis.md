@@ -45,14 +45,15 @@ The last four need no model, so they can be followed from cycle to cycle:
 spectra.plot(x="cycle_num", y="z_real_at_frequency_min", marker="o")
 ```
 
-A new sweep starts in a new step, and when the frequency jumps by more than a
-decade inside a step.
+A new sweep starts in a new step, and when the frequency turns back inside a
+step (a sweep runs one way, usually from high to low frequency).
 
 ## In the step table
 
 A step where more than half of the rows are impedance points gets the step
 type `eis`. Such a step is neither a charge nor a discharge, so it adds
-nothing to the capacities in the summary.
+nothing to the capacities in the summary. Step types you give yourself
+(`step_specifications`, `override_step_types`) are left as they are.
 
 ## Hand the sweeps to an EIS library
 

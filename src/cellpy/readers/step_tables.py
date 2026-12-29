@@ -82,7 +82,9 @@ def make_step_table(
         raise ValueError("cycle_opening does not support usteps=True")
     earlier_steps = cell.data.steps
     result = cell.core.make_core_step_table(cell.data, **core_kwargs)
-    if from_data_point is None:
+    # Step types the caller gave are left as they are.
+    label_eis = from_data_point is None and step_specifications is None and not override_step_types
+    if label_eis:
         eis.label_eis_steps(cell)
 
     if from_data_point is None and cell.cycle_opening is not None:
@@ -93,7 +95,8 @@ def make_step_table(
             raise
         if renumbered:
             cell.core.make_core_step_table(cell.data, **core_kwargs)
-            eis.label_eis_steps(cell)
+            if label_eis:
+                eis.label_eis_steps(cell)
 
     logger.debug(f"(dt: {(time.time() - time_00):4.2f}s)")
 
