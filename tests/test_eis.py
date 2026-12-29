@@ -186,12 +186,30 @@ def test_narrow_sweeps_run_again_in_one_step_are_split(eis_cell):
     assert eis.get_eis(eis_cell).groupby("spectrum").size().to_dict() == {1: 20, 2: 20, 3: 20}
 
 
+def test_a_sweep_back_up_in_the_same_step_is_one_more_sweep(eis_cell):
+    raw = eis_cell.data.raw
+    is_point = raw[eis.FREQUENCY] > 0
+    down = np.logspace(6, -1, POINTS_PER_SWEEP)
+    # the step with two sweeps now goes down and then back up
+    raw.loc[is_point, eis.FREQUENCY] = np.concatenate([down, down, down[::-1]])
+
+    assert eis.get_eis(eis_cell).groupby("spectrum").size().to_dict() == {1: 20, 2: 20, 3: 20}
+
+
 def test_step_types_given_by_the_caller_are_kept(eis_cell):
     steps_hdr = eis_cell.schema.steps
     _keep_only_impedance_points_in_first_eis_step(eis_cell)
     eis_cell.make_step_table()
-    assert (eis_cell.data.steps[steps_hdr.step_type] == eis.STEP_TYPE).any()
+    steps = eis_cell.data.steps
+    eis_step_numbers = set(steps.loc[steps[steps_hdr.step_type] == eis.STEP_TYPE, steps_hdr.step_num])
+    assert eis_step_numbers
 
-    eis_cell.make_step_table(override_step_types={1: "rest"})
+    # naming another step leaves the eis label alone
+    other = next(n for n in steps[steps_hdr.step_num].unique() if n not in eis_step_numbers)
+    eis_cell.make_step_table(override_step_types={other: "rest"})
+    steps = eis_cell.data.steps
+    assert set(steps.loc[steps[steps_hdr.step_type] == eis.STEP_TYPE, steps_hdr.step_num]) == eis_step_numbers
 
+    # naming the eis step itself wins
+    eis_cell.make_step_table(override_step_types={n: "rest" for n in eis_step_numbers})
     assert not (eis_cell.data.steps[steps_hdr.step_type] == eis.STEP_TYPE).any()

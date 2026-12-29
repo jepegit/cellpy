@@ -25,7 +25,7 @@ read yet.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Iterable
 
 import numpy as np
 import pandas as pd
@@ -149,8 +149,11 @@ def get_eis_spectra(cell: "CellpyCell") -> pd.DataFrame:
     return pd.DataFrame(rows, columns=columns).set_index("spectrum")
 
 
-def label_eis_steps(cell: "CellpyCell") -> int:  # called by make_step_table
+def label_eis_steps(cell: "CellpyCell", keep_step_numbers: Iterable[int] = ()) -> int:
     """Give the steps that hold impedance points the step type ``"eis"``.
+
+    Called by ``make_step_table``. ``keep_step_numbers`` are step numbers whose
+    type the caller has set; they are left as they are.
 
     The step table comes from cellpy-core, which does not know impedance points
     and leaves such a step without a type (or types it by its current). A step
@@ -178,6 +181,7 @@ def label_eis_steps(cell: "CellpyCell") -> int:  # called by make_step_table
         return high - low
 
     is_eis_step = 2 * count_between(impedance_points) > count_between(datapoints)
+    is_eis_step &= ~steps[steps_hdr.step_num].isin(list(keep_step_numbers)).to_numpy()
     steps.loc[is_eis_step, steps_hdr.step_type] = STEP_TYPE
     return int(is_eis_step.sum())
 
@@ -203,15 +207,29 @@ def _is_impedance_point(raw: pd.DataFrame) -> pd.Series:
 
 
 def _sweep_numbers(points: pd.DataFrame) -> np.ndarray:
-    """Number the sweeps from 1: a new one starts in a new step, and when the
-    frequency turns against the direction the step sweeps in."""
+    """Number the sweeps from 1: a new one starts in a new step, and where the
+    frequency turns inside a step."""
     step = points[["cycle_num", "step_num"]]
-    is_new_step = step.ne(step.shift()).any(axis=1)
-    visit = is_new_step.cumsum()  # the same step number can be run again later
-    change = np.sign(points["frequency"].groupby(visit).diff())
-    direction = np.sign(change.groupby(visit).transform("sum"))  # most changes go this way
-    is_restart = (change != 0) & (direction != 0) & (change == -direction)
-    return (is_new_step | is_restart).cumsum().to_numpy()
+    is_start = step.ne(step.shift()).any(axis=1).to_numpy().copy()
+    frequency = points["frequency"].to_numpy()
+    direction = 0.0  # of the sweep so far: +1 rising, -1 falling
+    last_change = 0  # the last point whose frequency differs from the one before
+    for i in range(1, len(frequency)):
+        if is_start[i]:
+            direction, last_change = 0.0, i
+            continue
+        change = np.sign(frequency[i] - frequency[i - 1])
+        if change == 0:
+            continue
+        # A jump back to where a sweep starts is one change against the
+        # direction; the point after it goes on in the old direction and is
+        # not a start of its own.
+        if direction != 0 and change != direction and not is_start[i - 1]:
+            # A sweep that turns can measure the turning frequency twice: the
+            # second of those points opens the new sweep.
+            is_start[min(last_change + 1, i)] = True
+        direction, last_change = change, i
+    return np.cumsum(is_start)
 
 
 def _describe_sweep(cell: "CellpyCell", raw: pd.DataFrame, sweep: pd.DataFrame) -> dict:

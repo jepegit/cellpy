@@ -83,9 +83,9 @@ def make_step_table(
     earlier_steps = cell.data.steps
     result = cell.core.make_core_step_table(cell.data, **core_kwargs)
     # Step types the caller gave are left as they are.
-    label_eis = from_data_point is None and step_specifications is None and not override_step_types
+    label_eis = from_data_point is None and step_specifications is None
     if label_eis:
-        eis.label_eis_steps(cell)
+        eis.label_eis_steps(cell, keep_step_numbers=override_step_types or ())
 
     if from_data_point is None and cell.cycle_opening is not None:
         try:
@@ -96,7 +96,7 @@ def make_step_table(
         if renumbered:
             cell.core.make_core_step_table(cell.data, **core_kwargs)
             if label_eis:
-                eis.label_eis_steps(cell)
+                eis.label_eis_steps(cell, keep_step_numbers=override_step_types or ())
 
     logger.debug(f"(dt: {(time.time() - time_00):4.2f}s)")
 
