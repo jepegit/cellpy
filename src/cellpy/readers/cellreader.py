@@ -12,6 +12,7 @@ Examples:
 """
 
 import cellpy.config as config
+from cellpy import eis
 
 import copy
 import logging
@@ -301,7 +302,8 @@ class CellpyCell:
 
         # single source of the step-type vocabulary (cellpycore #543);
         # was a hand-maintained duplicate of config.STEP_TYPES.
-        self.list_of_step_types = list(STEP_TYPES)
+        # "eis" is set by cellpy (cellpy.eis.label_eis_steps), not by the core.
+        self.list_of_step_types = [*STEP_TYPES, eis.STEP_TYPE]
         # - options
         self.force_step_table_creation = config.reader.force_step_table_creation
         self.force_all = config.reader.force_all

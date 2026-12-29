@@ -225,6 +225,11 @@ Useful methods on `CellpyCell` (non-exhaustive):
   regenerate them from raw (`batch.load(..., force_raw_file=True)`).
 - ICA / DVA — `from cellpy import ica` then `ica.dqdv(c)` / `ica.dvdq(c)`
   (see [Compute ICA / DVA](../guides/ica.md))
+- Impedance sweeps inside a cycling file (Bio-Logic Modulo Bat) —
+  `from cellpy import eis` then `eis.get_eis(c)` (one row per frequency,
+  signed `z_imag`) and `eis.get_eis_spectra(c)` (one row per sweep);
+  `cellpy.exporters.to_eis_arrays(c, spectrum=1)` gives `(frequencies, z)`
+  for an EIS library (see [Get impedance spectra](../guides/eis.md))
 - `make_step_table()` / `make_summary()` — usually already run by `get`
   (`find_ir=True` so `ir_charge` / `ir_discharge` exist for `b.plot(ir=True)`)
 - `add_soc()` — opt-in coulomb-SOC / Ah-balance summary columns
