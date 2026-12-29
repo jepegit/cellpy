@@ -135,3 +135,30 @@ def test_signed_capacity_is_split_by_sign():
     headers = reader.cellpy_headers
     assert reader.mpr_data[headers["charge_capacity_txt"]].tolist() == [0, 1, 2, 0, 0]
     assert reader.mpr_data[headers["discharge_capacity_txt"]].tolist() == [0, 0, 0, 0, 1.5]
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_separate_charge_and_discharge_columns_are_both_read(sign):
+    import pandas as pd
+
+    from cellpy.readers.instruments.biologics_mpr import MprReader
+
+    reader = MprReader()
+    reader.mpr_data = pd.DataFrame({"Q_charge": [0.0, 1.0, 1.0], "Q_discharge": [0.0, 0.0, sign * 0.5]})
+    reader._generate_capacities("charge_capacity_txt", "Q_charge")
+
+    headers = reader.cellpy_headers
+    assert reader.mpr_data[headers["charge_capacity_txt"]].tolist() == [0, 1, 1]
+    assert reader.mpr_data[headers["discharge_capacity_txt"]].tolist() == [0, 0, 0.5]
+
+
+def test_the_signed_column_wins_over_one_without_direction():
+    import pandas as pd
+
+    from cellpy.readers.instruments.biologics_mpr import MprReader
+
+    reader = MprReader()
+    reader.mpr_data = pd.DataFrame({"QChargeDischarge": [1.0, -0.5], "Capacity": [1.0, 0.5]})
+    reader._generate_capacities("charge_capacity_txt", "Capacity")
+
+    assert reader.mpr_data[reader.cellpy_headers["discharge_capacity_txt"]].tolist() == [0, 0.5]
