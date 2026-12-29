@@ -335,46 +335,45 @@ def cycles_collector(
     return BatchCollector(batch, collect_cycles, options, autorun=autorun, **overrides)
 
 
-def first_rest_collector(
+def step_type_collector(
     batch: Any,
     options: FirstRestOptions | None = None,
     *,
-    x: str | None = None,
     step_type: Any = None,
     all_steps: bool | None = None,
+    x: str | None = None,
     autorun: bool = True,
     **overrides,
 ) -> BatchCollector:
-    """Collect each cell's first rest, or another type of step.
+    """Collect the voltage trace of one type of step for each cell.
 
-    One voltage trace per cell: the earliest step whose type is exactly
-    ``rest``. ``step_type`` picks another type, and ``all_steps=True`` takes
-    every step of that type. ``.plot()`` draws ``step_time`` against ``potential`` unless
-    ``x`` says otherwise. ``.plot(x="test_time")`` overrides that for one
-    figure. ``backend="matplotlib"`` uses the ``plotting-mpl`` extra.
+    The default is one trace per cell: the earliest step whose type is
+    exactly ``step_type``. ``all_steps=True`` takes every step of that type.
+    ``.plot()`` draws ``step_time`` against ``potential`` unless ``x`` says
+    otherwise. ``.plot(x="test_time")`` overrides that for one figure.
+    ``backend="matplotlib"`` uses the ``plotting-mpl`` extra.
 
     A cell with no such step is skipped. The call warns (``UserWarning``)
     with the cell label. ``meta.cells_skipped`` lists those cells.
 
     Examples:
-        >>> rests = first_rest_collector(b)
-        >>> rests.plot()
-        >>> rests.plot(x="test_time", backend="matplotlib")
+        >>> # The first charge of each cell, for example a precharge
+        >>> step_type_collector(b, step_type="charge").plot()
         >>> # The first hold, whether it is labelled rest or ocvrlx_*
-        >>> first_rest_collector(b, step_type=("rest", "ocv")).plot()
+        >>> step_type_collector(b, step_type=("rest", "ocv")).plot()
         >>> # Every charge, coloured by cycle
-        >>> first_rest_collector(b, step_type="charge", all_steps=True).plot(
+        >>> step_type_collector(b, step_type="charge", all_steps=True).plot(
         ...     color="cycle_num")
 
     Args:
         batch: The `Batch` to collect from.
         options: A `FirstRestOptions` object. Keyword arguments still update it.
-        x: Default horizontal column for `plot` (``step_time`` when omitted).
         step_type (str or sequence of str, optional): Type of step (``rest``
             when omitted). With several, the earliest step of any of them is
             the first one. ``"ocv"`` means ``ocvrlx_up`` and ``ocvrlx_down``.
         all_steps (bool, optional): Collect every step of that type, not only
             the first (default ``False``).
+        x: Default horizontal column for `plot` (``step_time`` when omitted).
         autorun: Run the collector immediately (default ``True``).
         **overrides: Any other field of `FirstRestOptions` (``transforms``).
 
@@ -385,6 +384,37 @@ def first_rest_collector(
     return BatchCollector(
         batch, collect_first_rest, options, autorun=autorun, **overrides
     )
+
+
+def first_rest_collector(
+    batch: Any,
+    options: FirstRestOptions | None = None,
+    *,
+    x: str | None = None,
+    autorun: bool = True,
+    **overrides,
+) -> BatchCollector:
+    """Collect each cell's first rest: `step_type_collector` with its defaults.
+
+    One voltage trace per cell: the earliest step whose type is exactly
+    ``rest``. Use `step_type_collector` for other step types.
+
+    Examples:
+        >>> rests = first_rest_collector(b)
+        >>> rests.plot()
+        >>> rests.plot(x="test_time", backend="matplotlib")
+
+    Args:
+        batch: The `Batch` to collect from.
+        options: A `FirstRestOptions` object. Keyword arguments still update it.
+        x: Default horizontal column for `plot` (``step_time`` when omitted).
+        autorun: Run the collector immediately (default ``True``).
+        **overrides: Passed on to `step_type_collector`.
+
+    Returns:
+        BatchCollector: bound to `collect_first_rest`.
+    """
+    return step_type_collector(batch, options, x=x, autorun=autorun, **overrides)
 
 
 def ica_collector(

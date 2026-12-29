@@ -28,6 +28,7 @@ from cellpy.collect.collector import (
     normalize_column,
     normalize_column_on_max,
     standard_gravimetric,
+    step_type_collector,
     summary_collector,
 )
 from cellpy.collect.curves import collect_cycles
@@ -62,6 +63,7 @@ __all__ = [
     "summary_collector",
     "cycles_collector",
     "first_rest_collector",
+    "step_type_collector",
     "ica_collector",
     "dva_collector",
     "standard_gravimetric",

@@ -654,9 +654,10 @@ fig = first_rest_collector(b).plot()
 fig = first_rest_collector(b, x="test_time").plot()
 fig = first_rest_collector(b).plot(backend="matplotlib")  # cellpy[plotting-mpl]
 # First hold labelled rest or ocvrlx_* ("ocv" = both ocvrlx types).
-fig = first_rest_collector(b, step_type=("rest", "ocv")).plot()
+from cellpy.collect import step_type_collector
+fig = step_type_collector(b, step_type=("rest", "ocv")).plot()
 # Another step type; all_steps=True takes every step of it, not only the first.
-fig = first_rest_collector(b, step_type="charge", all_steps=True).plot(color="cycle_num")
+fig = step_type_collector(b, step_type="charge", all_steps=True).plot(color="cycle_num")
 # One cell: c.get_first_rest(step_type="charge", all_steps=True); step_order = 1, 2, ...
 # If filefinder found no raw files, those cells are FAILED (not empty
 # LOADED). Check b.result.report() / the UserWarning from load.

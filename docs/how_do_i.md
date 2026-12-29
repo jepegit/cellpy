@@ -294,17 +294,21 @@ A hold where the voltage drifts is labelled `ocvrlx_up` or `ocvrlx_down`, not
 two `ocvrlx` types):
 
 ```python
-fig = first_rest_collector(b, step_type=("rest", "ocv")).plot()
+from cellpy.collect import step_type_collector
+
+fig = step_type_collector(b, step_type=("rest", "ocv")).plot()
 ```
 
 **…plot another type of step for a batch?**
 
 ```python
+from cellpy.collect import step_type_collector
+
 # The first charge of each cell, for example a precharge
-fig = first_rest_collector(b, step_type="charge").plot()
+fig = step_type_collector(b, step_type="charge").plot()
 
 # Every relaxation after a discharge, coloured by cycle
-fig = first_rest_collector(b, step_type="ocvrlx_up", all_steps=True).plot(color="cycle_num")
+fig = step_type_collector(b, step_type="ocvrlx_up", all_steps=True).plot(color="cycle_num")
 ```
 
 The step types are listed in `c.list_of_step_types`; an unknown one raises

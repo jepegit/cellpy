@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 import cellpy
-from cellpy.collect import collect_first_rest, first_rest_collector, from_cells
+from cellpy.collect import collect_first_rest, first_rest_collector, from_cells, step_type_collector
 from cellpy.readers.cellreader import CellpyCell
 
 
@@ -351,7 +351,7 @@ def test_unknown_or_missing_step_type_raises(step_type):
 @pytest.mark.essential
 def test_collect_all_steps_of_a_type(tmp_path):
     batch = from_cells({"a": _wetting_cell(), "b": _wetting_cell()}, name="demo")
-    collected = first_rest_collector(batch, step_type="rest", all_steps=True).collection
+    collected = step_type_collector(batch, step_type="rest", all_steps=True).collection
     assert collected.meta.options["step_type"] == ["rest"]
     assert collected.meta.options["all_steps"] is True
     assert collected.data.group_by("cell").n_unique().sort("cell")["step_order"].to_list() == [2, 2]
@@ -486,3 +486,10 @@ def test_two_step_rows_can_share_raw_rows():
     raw = {"cycle_num": [1, 1], "step_num": [4, 4], "step_time": [0.0, 1.0], "potential": [3.0, 3.1]}
     trace = _cell(steps, raw).get_first_rest(all_steps=True)
     assert trace["step_order"].tolist() == [1, 1, 2, 2]
+
+
+@pytest.mark.essential
+def test_step_type_collector_and_the_first_rest_name():
+    batch = from_cells({"a": _wetting_cell()})
+    assert step_type_collector(batch, step_type="charge").data["step_num"].to_list() == [2]
+    assert first_rest_collector(batch).data.equals(step_type_collector(batch, step_type="rest").data)

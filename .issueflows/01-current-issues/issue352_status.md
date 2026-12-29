@@ -22,7 +22,7 @@
 
 - Slice 1 is merged (#1281) and shipped in 2.2.1.
 - Slices 2 and 3: `step_type=` and `all_steps=` on `CellpyCell.get_first_rest`,
-  `collect_first_rest` and `first_rest_collector`; `color=` on `plot()`.
+  `collect_first_rest` and the new `step_type_collector`; `color=` on `plot()`.
   The frame has three new columns, `step_type`, `step_order` and `visit`.
 - Fixed on the way: a single cell from an old HDF5 file gave no first rest,
   because `test_id` is 0 in its steps and the tester's id in its raw rows.
@@ -50,7 +50,9 @@ Slices 2 and 3 are in one pull request, waiting for review.
   `cellpy.collect.rest_plot` so a plotly plot does not import
   `cellpy.plotting`.
 - `get_ocv` is unchanged.
-- Slices 2 and 3 extend the existing names. `CellpyCell` may not get more
+- Jan, 2026-12-29: add a general name for the batch plot and keep
+  `first_rest_collector`. `step_type_collector` is that name.
+- On the cell, slices 2 and 3 extend `get_first_rest`. `CellpyCell` may not get more
   methods while it is being split up (`tests/test_cellpycell_size.py`).
 - One line per cell with gaps between steps, not one line per step: much
   faster to draw when a test has many steps.
