@@ -29,6 +29,7 @@ import numpy as np
 from pint import UndefinedUnitError
 
 from . import externals as externals
+from cellpy import legacy
 from cellpy.readers import data_structures as ds
 from cellpy.exporters import tabular as exporters_tabular
 from cellpy.readers import capacity_curves
@@ -322,8 +323,6 @@ class CellpyCell:
 
             self.core = NativeCellpyCellCore(initialize=False, debug=debug)
         else:
-            from cellpy import legacy
-
             self.core = legacy.legacy_core(debug=debug)
 
         self._cell_name = None
@@ -1191,6 +1190,9 @@ class CellpyCell:
         object in ``meta.json``. HDF5 files do not store that object, so the
         units already on the cell stay as they are.
 
+        Opening an HDF5 (v8) file is deprecated and warns; rewrite it with
+        ``cellpy convert``.
+
         Args:
             cellpy_file (OtherPath, str): Full path to the cellpy file.
             parent_level (str, optional): Parent level. Warning! Deprecating this soon!
@@ -1233,6 +1235,7 @@ class CellpyCell:
         data = result.data
         limits = result
         _module_logger.debug("cellpy-file loaded")
+        legacy.warn_v8_format(result.file_version)
 
         if data:
             self.data = data
@@ -1280,7 +1283,8 @@ class CellpyCell:
 
         Default on-disk format is **v9** (zip-of-parquet + ``meta.json``,
         ``.cellpy``). Pass ``cellpy_file_format="hdf5"`` / ``"v8"`` or a
-        ``.h5`` / ``.hdf5`` path to write the legacy HDF5 layout.
+        ``.h5`` / ``.hdf5`` path to write the legacy HDF5 layout (deprecated,
+        warns).
 
         The write is atomic: a staged file next to the destination replaces it
         only once complete, so an interrupted save leaves an existing file
@@ -1393,14 +1397,13 @@ class CellpyCell:
             raise ValueError("a cell loaded with load_raw=False can only be saved as v9 .cellpy")
         try:
             if fmt == "hdf5":
+                legacy.warn_v8_format()
                 data_to_write = my_data
                 if self.native_schema:
                     # the legacy HDF5 (v8) writer expects legacy column names;
                     # translate a shallow copy back to legacy (to_legacy replaces
                     # frames, so self.data stays native).
                     import copy as _copy
-
-                    from cellpy import legacy
 
                     data_to_write = legacy.to_legacy(_copy.copy(my_data))
                 cellpy_file_write.save(data_to_write, outfile_all)
