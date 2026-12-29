@@ -262,7 +262,7 @@ def _split_by_current(records: _Records, zero_below: Optional[float]) -> list[_R
     signs = np.where(size > zero_below, np.sign(records.current), 0).astype(int)
     starts = np.r_[0, np.flatnonzero(np.diff(signs)) + 1]
     stops = np.r_[starts[1:], len(signs)]
-    return [_Run(a, b, signs[a], _switch_time(records, a)) for a, b in zip(starts, stops)]
+    return [_Run(a, b, signs[a], _switch_time(records, a)) for a, b in zip(starts, stops, strict=True)]
 
 
 def _switch_time(records: _Records, first: int) -> float:
