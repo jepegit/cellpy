@@ -508,18 +508,23 @@ class MprReader:
             return
 
     def _generate_capacities(self, cellpy_header_lookup=None, b_header=None):
-        if b_header is None:
-            b_header = "QChargeDischarge"
+        charge_header = self.cellpy_headers["charge_capacity_txt"]
+        discharge_header = self.cellpy_headers["discharge_capacity_txt"]
+        columns = self.mpr_data.columns
 
-        cap_col = self.mpr_data[b_header]
-        if cap_col is None:
+        # A file can have several capacity columns. The ones that tell the
+        # direction go first, whichever column asked for the capacities.
+        if "QChargeDischarge" not in columns and "Q_charge" in columns and "Q_discharge" in columns:
+            self.mpr_data[charge_header] = self.mpr_data["Q_charge"].abs()
+            self.mpr_data[discharge_header] = self.mpr_data["Q_discharge"].abs()
             return
-        self.mpr_data[self.cellpy_headers["discharge_capacity_txt"]] = [
-            0.0 if x < 0 else x for x in cap_col
-        ]
-        self.mpr_data[self.cellpy_headers["charge_capacity_txt"]] = [
-            0.0 if x >= 0 else -x for x in cap_col
-        ]
+
+        if b_header is None or "QChargeDischarge" in columns:
+            b_header = "QChargeDischarge"
+        # Bio-Logic counts charge as positive, like the current.
+        signed = self.mpr_data[b_header]
+        self.mpr_data[charge_header] = signed.clip(lower=0.0)
+        self.mpr_data[discharge_header] = signed.clip(upper=0.0).abs()
 
     def _rename_headers(self):
         # should ideally use the info from bl_dtypes, will do that later
