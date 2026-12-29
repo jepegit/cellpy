@@ -116,7 +116,7 @@ column is in [Summary columns](../reference/summary_columns.md).
 |---|---|---|
 | ICA / dQ/dV | `ica.dqdv(c)` | `from cellpy import ica`. |
 | DVA / dV/dQ | `ica.dvdq(c)` | Same module. |
-| GITT | the GITT tutorial | No dedicated `c.gitt()` helper in 2.x. |
+| GITT | the GITT tutorial | No dedicated `c.gitt()` helper in 2.x. For diffusivity, see [ampworks](../guides/exporting.md#ampworks-gitt-ici-hppc-and-half-cell-fits). |
 | plot cycle life | `summary_plot(c)` | Or `b.plot()` for a batch. |
 
 → [Compute ICA / DVA](../guides/ica.md) ·

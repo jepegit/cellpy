@@ -12,6 +12,7 @@ matching the column produced by the cellpy raw-data reader.
 from __future__ import annotations
 
 import logging
+import numbers
 from collections.abc import Iterable
 from typing import Optional, Union
 
@@ -78,7 +79,7 @@ def filter_cycles(
 
 def _normalize_cycles(cycles: Union[int, Iterable[int]]) -> list[int]:
     """Coerce ``cycles`` into a sorted, deduplicated list of ints."""
-    if isinstance(cycles, int):
+    if isinstance(cycles, numbers.Integral):
         return [int(cycles)]
     if isinstance(cycles, Iterable):
         return sorted({int(c) for c in cycles})
