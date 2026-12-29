@@ -110,6 +110,8 @@ def test_unusable_selections_are_refused(gitt_cell):
         _ampworks_frame(gitt_cell, 5, "up")
     with pytest.raises(ValueError, match="no charge current"):
         _ampworks_frame(_cell([(1, 0, 0, 3, 0, 0), (1, 1, -1, 3, 0, 1)]), 1, "charge")
+    with pytest.raises(ValueError, match="no charge capacity"):
+        _ampworks_frame(_cell([(1, 0, 0, 3, 0, 0), (1, 1, 1, 3, 1, 0)]), 1, "charge", rests=False)
     with pytest.raises(ValueError, match="time goes backwards"):
         _ampworks_frame(_cell([(1, 5, 1, 3, 0, 0), (2, 0, 1, 3, 1, 0)]), None, None)
 

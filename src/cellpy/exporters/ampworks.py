@@ -70,7 +70,7 @@ def to_ampworks(
 
     Raises:
         ImportError: ampworks is not installed.
-        ValueError: no data is selected, there is no current in ``direction``,
+        ValueError: no data is selected, there is no current or capacity in ``direction``,
             the part has current in the other direction in between, or the time
             goes backwards.
 
@@ -140,6 +140,8 @@ def _ampworks_frame(cell, cycles, direction, *, rests=True, zero_below=None) -> 
     frame["Seconds"] -= frame["Seconds"].iloc[0]
     if direction is not None:
         frame["Ah"] -= frame["Ah"].iloc[0]
+        if not frame["Ah"].iloc[-1] > 0:
+            raise ValueError(f"no {direction} capacity in the selected data, so there is no SOC")
         share = frame["Ah"] / frame["Ah"].iloc[-1]
         frame["SOC"] = share if direction == "charge" else 1.0 - share
     return frame
