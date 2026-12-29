@@ -1005,7 +1005,7 @@ class InstrumentFactory:
         """
         module_name, module_path = self._builders.get(key, (None, None))
         if not module_name:
-            raise ValueError(key)
+            raise ValueError(f"unknown instrument: {key!r} (cellpy.print_instruments() lists the valid names)")
         return self._import_loader_module(module_name, module_path)
 
     @staticmethod
