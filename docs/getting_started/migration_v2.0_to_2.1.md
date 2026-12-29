@@ -22,8 +22,8 @@ guide maps each removed surface to its replacement. What still warns (now with a
 | Config | `prms.Paths` / `prms.Reader` / … global-mutation shim | `cellpy.config` (or `cellpy.config.override(...)`) |
 
 `cellpy.utils.batch` and `cellpy.utils.collectors` stayed as thin re-export
-shims for a while. Both are deprecated: `cellpy.utils.batch` was removed in
-2.4, `cellpy.utils.collectors` (and `cellpy.utils.ica`) go in 2.5.
+shims for a while. `cellpy.utils.batch` was removed in 2.4,
+`cellpy.utils.collectors` (and `cellpy.utils.ica`) in 2.5.
 
 ## Column headers: `c.headers_*` → `c.schema.*`
 
@@ -86,7 +86,7 @@ For **multi-cell** ICA / DVA collection, prefer
 `cellpy.collect.collect_ica(batch, options=ica.IcaOptions(...), cycles=…)` /
 `collect_dva(batch, …)` (see the batch section below). One-cell plots:
 `cellpy.plotting.ica_plot` / `dva_plot`. The collect-only
-`cellpy.collect.IcaOptions` bag is deprecated; use `cellpy.ica.IcaOptions`
+`cellpy.collect.IcaOptions` bag was removed in 2.5; use `cellpy.ica.IcaOptions`
 plus `cycles=`.
 
 ## Plotting
@@ -117,8 +117,7 @@ fig = summary_plot(c, backend="plotly")      # or backend="matplotlib"
 The `cellpy.utils.batch_tools` "farm/barn" machinery is **removed**. The batch
 subsystem now lives in `cellpy.batch`, and the collectors in `cellpy.collect`.
 `cellpy.utils.batch` and `cellpy.utils.collectors` stayed as thin re-exports
-(deprecated; `cellpy.utils.batch` was removed in 2.4, `cellpy.utils.collectors`
-goes in 2.5).
+for a while (removed in 2.4 and 2.5).
 
 ### Symbol map
 

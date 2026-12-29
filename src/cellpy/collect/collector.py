@@ -5,16 +5,15 @@
 resulting `Collection`, and offer
 ``save`` / ``plot`` on top. It replaces the "elevated arguments" machinery --
 ~20 parameters redeclared per subclass and merged through three priority
-layers -- with a single options object plus a collect callable. The
-``utils.collectors`` compatibility shim and the handover of ``plot`` to
-``cellpy.plotting`` both live here.
+layers -- with a single options object plus a collect callable. The handover
+of ``plot`` to ``cellpy.plotting`` lives here too.
 """
 
 from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 import polars as pl
 
@@ -24,11 +23,13 @@ from cellpy.collect.ica import collect_ica
 from cellpy.collect.options import (
     CurveOptions,
     FirstRestOptions,
-    IcaOptions,
     SummaryOptions,
 )
 from cellpy.collect.rest import collect_first_rest
 from cellpy.collect.summary import collect_summaries
+
+if TYPE_CHECKING:
+    from cellpy.ica import IcaOptions
 
 logger = logging.getLogger(__name__)
 
@@ -413,8 +414,7 @@ def ica_collector(
 
     Args:
         batch: The `Batch` to collect from.
-        options: A [`cellpy.ica.IcaOptions`][cellpy.ica.IcaOptions] recipe
-            (the deprecated collect-only ``IcaOptions`` is still accepted).
+        options: A [`cellpy.ica.IcaOptions`][cellpy.ica.IcaOptions] recipe.
         cycles (sequence of int, optional): Cycles to collect (resolved per
             cell).
         voltage_resolution (float, optional): Voltage step for the q(V)
@@ -458,8 +458,7 @@ def dva_collector(
 
     Args:
         batch: The `Batch` to collect from.
-        options: A [`cellpy.ica.IcaOptions`][cellpy.ica.IcaOptions] recipe
-            (the deprecated collect-only ``IcaOptions`` is still accepted).
+        options: A [`cellpy.ica.IcaOptions`][cellpy.ica.IcaOptions] recipe.
         cycles (sequence of int, optional): Cycles to collect (resolved per
             cell).
         capacity_resolution (float, optional): Capacity step for the V(q)

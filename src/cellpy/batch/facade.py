@@ -773,10 +773,10 @@ class Batch:
 
     @property
     def experiment(self) -> "_LegacyExperimentAdapter":
-        """Backward-compat view for legacy consumers (helpers/collectors).
+        """Backward-compat view for legacy consumers (helpers).
 
-        ``cellpy.utils.helpers`` and ``cellpy.utils.collectors`` still reach
-        into ``b.experiment.{cell_names,data,journal.pages,summary_frames}``.
+        ``cellpy.utils.helpers`` still reaches into
+        ``b.experiment.{cell_names,data,journal.pages,summary_frames}``.
         This adapter keeps them working against the new Batch until they are
         migrated (Epic B/C); it is not part of the blessed API.
         """

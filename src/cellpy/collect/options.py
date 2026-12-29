@@ -14,8 +14,6 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable
 
-from cellpy._deprecation import warn_once
-
 #: A transform is a pure frame -> frame step applied after collection.
 Transform = Callable[[Any], Any]
 
@@ -120,25 +118,6 @@ class FirstRestOptions:
         return replace(self, **changes)
 
 
-@dataclass(frozen=True)
-class IcaOptions:
-    """Deprecated collect-only ICA knobs.
-
-    Pass [`cellpy.ica.IcaOptions`][cellpy.ica.IcaOptions] as ``options=`` and
-    ``cycles=`` / ``transforms=`` as collect-level keyword arguments.
-    Kept so ``collect_ica(options=IcaOptions(cycles=..., voltage_resolution=...))``
-    still works for one release.
-    """
-
-    cycles: tuple[int, ...] | None = None
-    voltage_resolution: float | None = None
-    capacity_resolution: float | None = None
-    transforms: tuple[Transform, ...] = ()
-
-    def replace(self, **changes) -> "IcaOptions":
-        return replace(self, **changes)
-
-
 def resolve_ica_collection(
     options: Any,
     overrides: dict[str, Any],
@@ -151,7 +130,7 @@ def resolve_ica_collection(
     on this side of the collect seam; every other override is applied to the
     recipe and forwarded whole to ``dqdv`` / ``dvdq``.
     """
-    from cellpy.ica import IcaOptions as IcaRecipe
+    from cellpy.ica import IcaOptions
 
     overrides = dict(overrides)
     cycles = overrides.pop("cycles", None)
@@ -161,29 +140,13 @@ def resolve_ica_collection(
         recipe = default_recipe
         resolved_cycles = cycles
         resolved_transforms = () if transforms is None else transforms
-    elif type(options) is IcaOptions:
-        warn_once(
-            "cellpy.collect.IcaOptions",
-            "cellpy.ica.IcaOptions plus cycles= / transforms=",
-            removal="2.5",
-            introduced="2.1",
-        )
-        extra = {}
-        if options.voltage_resolution is not None:
-            extra["voltage_resolution"] = options.voltage_resolution
-        if options.capacity_resolution is not None:
-            extra["capacity_resolution"] = options.capacity_resolution
-        recipe = default_recipe.replace(**extra) if extra else default_recipe
-        resolved_cycles = options.cycles if cycles is None else cycles
-        resolved_transforms = options.transforms if transforms is None else transforms
-    elif isinstance(options, IcaRecipe):
+    elif isinstance(options, IcaOptions):
         recipe = options
         resolved_cycles = cycles
         resolved_transforms = () if transforms is None else transforms
     else:
         raise TypeError(
-            "options must be cellpy.ica.IcaOptions (or the deprecated "
-            f"cellpy.collect.IcaOptions), got {type(options).__name__}"
+            f"options must be cellpy.ica.IcaOptions, got {type(options).__name__}"
         )
 
     if overrides:

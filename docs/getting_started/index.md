@@ -35,3 +35,4 @@ the dozen calls you'll use most, one block each.
   including the old ICA helpers.
 - [From cellpy 2.3](migration_v2.3_to_2.4.md): the names removed in 2.4, the
   loader port, and the new defaults for PEC, Neware and Maccor files.
+- [From cellpy 2.4](migration_v2.4_to_2.5.md): the names removed in 2.5.
