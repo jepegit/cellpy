@@ -17,7 +17,7 @@ from cellpy.readers.cellreader import CellpyCell
 
 pytestmark = pytest.mark.essential
 
-MODULES = ["queries", "summaries", "updating"]
+MODULES = ["cell_files", "queries", "summaries", "updating"]
 
 
 def moved_functions():

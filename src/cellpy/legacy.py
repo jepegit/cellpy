@@ -16,9 +16,9 @@ Inventory (2026-12-28). Sites in ``src`` that use the legacy schema:
 | --- | --- | --- |
 | ``CellpyCell.__init__`` (``native_schema=False``) | `legacy_core` | the legacy runtime itself (v1.x frames) |
 | ``readers.raw_loading`` (ported loader, legacy schema) | `to_legacy` | ported loaders give native frames |
-| ``CellpyCell.save`` (HDF5 / v8 format) | `to_legacy`, `warn_v8_format` | the v8 writer is written against legacy names |
+| ``readers.cell_files.save`` (HDF5 / v8 format) | `to_legacy`, `warn_v8_format` | the v8 writer is written against legacy names |
 | ``readers.merger`` (``native_schema=False``) | ``translate`` | merge works on native names; a legacy cell is translated there and back |
-| ``CellpyCell.load``, ``cellpy_file.read_meta`` (HDF5) | `warn_v8_format` | v8 files can still be opened directly |
+| ``readers.cell_files.load``, ``cellpy_file.read_meta`` (HDF5) | `warn_v8_format` | v8 files can still be opened directly |
 | ``cellpy_file.v9.load`` / ``load_meta`` | `to_legacy` | frames are normalised to legacy names before ``to_native`` |
 | ``cellpy_file.read.load`` (``accept_old=True``) | `load_legacy` | pre-v8 cellpy files (``cellpy convert``) |
 

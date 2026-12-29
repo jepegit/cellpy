@@ -29,10 +29,10 @@ import numpy as np
 from pint import UndefinedUnitError
 
 from . import externals as externals
-from cellpy import legacy
 from cellpy.readers import data_structures as ds
 from cellpy.exporters import tabular as exporters_tabular
 from cellpy.readers import capacity_curves
+from cellpy.readers import cell_files
 from cellpy.readers import queries
 from cellpy.readers import merger
 from cellpy.readers import raw_loading
@@ -324,6 +324,8 @@ class CellpyCell:
 
             self.core = NativeCellpyCellCore(initialize=False, debug=debug)
         else:
+            from cellpy import legacy
+
             self.core = legacy.legacy_core(debug=debug)
 
         self._cell_name = None
@@ -623,7 +625,11 @@ class CellpyCell:
     def empty(self):
         """Gives True if the CellpyCell object is empty (or non-functional)"""
 
-        return not self._validate_cell()
+        try:
+            _ = self.data
+        except NoDataFound:
+            return True
+        return False
 
     @classmethod
     def from_source(cls, source, key=None, *, kind="cell_name", project=None, **kwargs):
@@ -894,7 +900,6 @@ class CellpyCell:
                 "some tests. Per-test engine polarity is tracked in #507/#510."
             )
 
-    # TODO: this probably does not need to be here
     def set_raw_datadir(self, directory=None):
         """Set the directory containing the raw data files.
 
@@ -910,17 +915,8 @@ class CellpyCell:
             >>> d.set_raw_datadir(directory)
 
         """
+        return cell_files.set_raw_datadir(self, directory=directory)
 
-        if directory is None:
-            _module_logger.info("No directory name given")
-            return
-        if not os.path.isdir(directory):
-            _module_logger.info(directory)
-            _module_logger.info("Directory does not exist")
-            return
-        self.raw_datadir = directory
-
-    # TODO: this probably does not need to be here
     def set_cellpy_datadir(self, directory=None):
         """Set the directory containing the cellpy files.
 
@@ -936,17 +932,8 @@ class CellpyCell:
             >>> d.set_cellpy_datadir(directory)
 
         """
+        return cell_files.set_cellpy_datadir(self, directory=directory)
 
-        if directory is None:
-            _module_logger.info("No directory name given")
-            return
-        if not os.path.isdir(directory):
-            _module_logger.info("Directory does not exist")
-            return
-        self.cellpy_datadir = directory
-
-    # TODO: this could be moved outside to either utility functions or to a new class:
-    # ----------------- File checking -------------------------
     def check_file_ids(self, rawfiles, cellpyfile, detailed=False):
         """Check the stats for the files (raw-data and cellpy file).
 
@@ -966,158 +953,8 @@ class CellpyCell:
             Bool or dict
 
         """
+        return cell_files.check_file_ids(self, rawfiles=rawfiles, cellpyfile=cellpyfile, detailed=detailed)
 
-        txt = f"Checking file ids - using '{self.filestatuschecker}'"
-        _module_logger.info(txt)
-
-        ids_cellpy_file = self._check_cellpy_file(cellpyfile)
-
-        _module_logger.debug(f"cellpyfile ids: {ids_cellpy_file}")
-
-        if not ids_cellpy_file:
-            # logging.debug("hdf5 file does not exist - needs updating")
-            return False
-
-        ids_raw = self._check_raw(rawfiles)
-
-        if detailed:
-            similar = self._parse_ids(ids_raw, ids_cellpy_file)
-            return similar
-
-        else:
-            similar = self._compare_ids(ids_raw, ids_cellpy_file)
-            if not similar:
-                # logging.debug("hdf5 file needs updating")
-                return False
-            else:
-                # logging.debug("hdf5 file is updated")
-                return True
-
-    def _check_raw(self, file_names, abort_on_missing=False):
-        """Select a subset of cycles from the experiment (CellpyCell object).
-
-        This method should only be used for quick selection of cycles (e.g. for plotting).
-
-        Args:
-            cycles (int or iterable of ints): cycle number(s) to keep.
-
-        Returns:
-            A new CellpyCell object containing only the selected cycles.
-
-        Examples:
-            ```python
-            first_three = c.with_cycles([1, 2, 3])
-            ```
-        """
-
-        strip_file_names = True
-        check_on = self.filestatuschecker
-        if not isinstance(file_names, (list, tuple)):
-            file_names = [file_names]
-
-        ids = dict()
-        for f in file_names:
-            _module_logger.debug(f"checking raw file {f}")
-            fid = ds.FileID(f)
-            # logging.debug(fid)
-            if fid.name is None:
-                warnings.warn(f"file does not exist: {f}")
-                if abort_on_missing:
-                    sys.exit(-1)
-            else:
-                if strip_file_names:
-                    name = f.name
-                else:
-                    name = f
-                if check_on == "size":
-                    ids[name] = int(fid.size)
-                elif check_on == "modified":
-                    ids[name] = int(fid.last_modified)
-                else:
-                    ids[name] = int(fid.last_modified)
-        return ids
-
-    def _check_cellpy_file(self, filename: "OtherPath"):  # noqa: F821  # pyright: ignore[reportUndefinedVariable]
-        """Get the file-ids for the cellpy_file."""
-
-        if not isinstance(filename, internals.OtherPath):
-            _module_logger.debug("filename must be an OtherPath object")
-            filename = internals.OtherPath(filename)
-
-        use_full_filename_path = False
-        check_on = self.filestatuschecker
-        _module_logger.debug("checking cellpy-file")
-        _module_logger.debug(filename)
-        if not filename.is_file():
-            _module_logger.debug("cellpy-file does not exist")
-            return None
-
-        fid_result = cellpy_file_fids.read_fid_table(filename)
-        if fid_result is None:
-            return None
-
-        raw_data_files, _raw_data_files_length = fid_result
-        txt = "contains %i raw files" % (len(raw_data_files))
-        _module_logger.debug(txt)
-        ids = dict()
-        for fid in raw_data_files:
-            full_name = fid.full_name
-            name = fid.name
-            size = fid.size
-            mod = fid.last_modified
-            _module_logger.debug(f"fileID information for: {full_name}")
-            _module_logger.debug(f"   modified: {mod}")
-            _module_logger.debug(f"   size: {size}")
-
-            if use_full_filename_path:
-                name = full_name
-
-            if check_on == "size":
-                ids[name] = int(fid.size)
-            elif check_on == "modified":
-                ids[name] = int(fid.last_modified)
-            else:
-                ids[name] = int(fid.last_modified)
-        return ids
-
-    @staticmethod
-    def _compare_ids(ids_raw, ids_cellpy_file):
-        similar = True
-        l_res = len(ids_raw)
-        l_cellpy = len(ids_cellpy_file)
-        if l_res == l_cellpy and l_cellpy > 0:
-            for name, value in list(ids_raw.items()):
-                try:
-                    c_value = ids_cellpy_file[name]
-                except KeyError:
-                    _module_logger.debug("KeyError when comparing raw and cellpy file.")
-                    _module_logger.debug(
-                        "Could be due to upper case vs. lower case confusion."
-                    )
-                    similar = False
-                else:
-                    if c_value != value:
-                        similar = False
-        else:
-            similar = False
-
-        return similar
-
-    @staticmethod
-    def _parse_ids(ids_raw, ids_cellpy_file):
-        similar = dict()
-        for name in ids_raw:
-            v_cellpy = ids_cellpy_file.get(name, None)
-            v_raw = ids_raw[name]
-            similar[name] = False
-            if v_raw is not None:
-                if v_raw == v_cellpy:
-                    similar[name] = True
-        return similar
-
-    # ----------------- File checking end --------------------
-
-    # TODO: this could be moved outside to either utility functions or to a new class:
     def from_raw(
         self,
         file_names=None,
@@ -1160,21 +997,6 @@ class CellpyCell:
             **kwargs,
         )
 
-    def _validate_cell(self, level=0):
-        _module_logger.debug("validating test")
-        # simple validation for finding empty datasets - should be expanded to
-        # find not-complete datasets, datasets with missing parameters etc
-        v = True
-        if level == 0:
-            try:
-                _ = self.data
-                return True
-            except NoDataFound:
-                return False
-        return v
-
-    # TODO: this could be moved outside to either utility functions or to a new class:
-    # -------------------- cellpy file handling -------------------------
     def load(
         self,
         cellpy_file,
@@ -1212,63 +1034,16 @@ class CellpyCell:
         Returns:
             cellpy.CellpyCell class if return_cls is True
         """
-
-        # This is what happens:
-        # 1) (this is not implemented yet, using only hdf5) chose what file format to load from
-        # 2) in reader (currently only _load_hdf5): check version and select sub-reader.
-        # 3) in sub-reader: read data
-        # 4) in this method: add data to CellpyCell object (i.e. self)
-        for kwarg in kwargs:
-            _module_logger.debug(f"received (still) un-supported keyword argument {kwarg=}")
-
-        _module_logger.debug("loading cellpy-file:")
-        _module_logger.debug(cellpy_file)
-        _module_logger.debug(f"{type(cellpy_file)=}")
-        cellpy_file = internals.OtherPath(cellpy_file)
-        _module_logger.debug(f"using pickle protocol {PICKLE_PROTOCOL}")
-        result = cellpy_file_read.load(
-            cellpy_file,
+        return cell_files.load(
+            self,
+            cellpy_file=cellpy_file,
+            parent_level=parent_level,
+            return_cls=return_cls,
             accept_old=accept_old,
             selector=selector,
-            parent_level=parent_level,
             load_raw=load_raw,
+            **kwargs,
         )
-        data = result.data
-        limits = result
-        _module_logger.debug("cellpy-file loaded")
-        legacy.warn_v8_format(result.file_version)
-
-        if data:
-            self.data = data
-            if self.native_schema:
-                # #511 opt-in: cellpy-file readers emit legacy names; translate
-                # once at the I/O boundary.
-                from cellpy.readers.cellpy_file import (
-                    translate as cellpy_file_translate,
-                )
-
-                cellpy_file_translate.to_native(self.data)
-            raw_loading.restore_raw_limits(self)
-            self.limit_loaded_cycles = limits.limit_loaded_cycles
-            self.limit_data_points = limits.limit_data_points
-            # cellpy_units lives on the cell. v9 meta.json has the mapping;
-            # HDF5 and an empty mapping leave the units already on this cell.
-            stored_units = result.cellpy_units
-            if stored_units:
-                self.cellpy_units.update(stored_units)
-
-        else:
-            # raise LoadError
-            _module_logger.warning("Could not load")
-            _module_logger.warning(str(cellpy_file))
-
-        self._invent_a_cell_name(cellpy_file)
-        self.last_uploaded_from = cellpy_file
-        self.cellpy_file_name = cellpy_file
-        self.last_uploaded_at = datetime.datetime.now()
-
-        if return_cls:
-            return self
 
     def save(
         self,
@@ -1315,121 +1090,16 @@ class CellpyCell:
             c = cellpy.get("my_cell.cellpy")   # load it again
             ```
         """
-        from cellpy.readers.cellpy_file import v9 as cellpy_file_v9
-
-        _module_logger.debug(f"Trying to save cellpy-file to {filename}")
-        _module_logger.info(f" -> {filename}")
-
-        # some checks to find out what you want
-        if overwrite is None:
-            overwrite = self.overwrite_able
-
-        if ensure_step_table is None:
-            ensure_step_table = self.ensure_step_table
-
-        if ensure_summary_table is None:
-            ensure_summary_table = self.ensure_summary_table
-
-        my_data = self.data
-        summary_made = my_data.has_summary
-        if not summary_made and not force and not ensure_summary_table:
-            _module_logger.info("File not saved!")
-            _module_logger.info("You should not save datasets without making a summary first!")
-            _module_logger.info("If you really want to do it, use save with force=True")
-            return
-
-        step_table_made = my_data.has_steps
-        if not step_table_made and not force and not ensure_step_table:
-            _module_logger.info(
-                "File not saved!"
-                "You should not save datasets without making a step-table first!"
-            )
-            _module_logger.info("If you really want to do it, use save with force=True")
-            return
-
-        outfile_all = internals.OtherPath(filename)
-        if outfile_all.is_external:
-            raise ValueError(
-                "Saving to a remote path is not supported. "
-                "Provide a local path (or save locally and upload separately)."
-            )
-        if not outfile_all.suffix:
-            _module_logger.debug("No suffix given - adding one")
-            outfile_all = outfile_all.with_suffix(f".{extension}")
-
-        fmt = (cellpy_file_format or "").lower().strip()
-        suffix = outfile_all.suffix.lower()
-        if not fmt:
-            if suffix in {".h5", ".hdf5"}:
-                fmt = "hdf5"
-            else:
-                fmt = "v9"
-        if fmt in {"h5", "hdf", "hdf5", "v8"}:
-            fmt = "hdf5"
-        elif fmt in {"v9", "cellpy", "zip"}:
-            fmt = "v9"
-        else:
-            _module_logger.warning(
-                f"Unknown cellpy_file_format={cellpy_file_format!r}; using v9"
-            )
-            fmt = "v9"
-
-        if outfile_all.is_file() and not overwrite:
-            _module_logger.critical("File exists - did not save")
-            _module_logger.info(outfile_all)
-            return
-
-        if ensure_step_table:
-            _module_logger.debug("ensure_step_table is on")
-            if not my_data.has_steps:
-                _module_logger.debug("save: creating step table")
-                self.make_step_table()
-
-        if ensure_summary_table:
-            _module_logger.debug("ensure_summary_table is on")
-            if not my_data.has_summary:
-                _module_logger.debug("save: creating summary table")
-                self.make_summary()
-
-        _module_logger.debug(f"trying to save to file: {outfile_all} (format={fmt})")
-        # The writers stage into a temp file and replace the destination only on
-        # success, so a failure here leaves any existing file untouched (#845).
-        if fmt == "hdf5" and getattr(my_data, "_raw_source", None) and not my_data.has_data:
-            raise ValueError("a cell loaded with load_raw=False can only be saved as v9 .cellpy")
-        try:
-            if fmt == "hdf5":
-                legacy.warn_v8_format()
-                data_to_write = my_data
-                if self.native_schema:
-                    # the legacy HDF5 (v8) writer expects legacy column names;
-                    # translate a shallow copy back to legacy (to_legacy replaces
-                    # frames, so self.data stays native).
-                    import copy as _copy
-
-                    data_to_write = legacy.to_legacy(_copy.copy(my_data))
-                cellpy_file_write.save(data_to_write, outfile_all)
-                _module_logger.debug(" all -> hdf5 OK")
-            else:
-                units = None
-                try:
-                    units = self.cellpy_units.to_frame()["value"].to_dict()
-                except Exception:
-                    _module_logger.debug(
-                        "could not serialize cellpy_units for v9 meta", exc_info=True
-                    )
-                cellpy_file_v9.save(my_data, outfile_all, cellpy_units=units)
-                _module_logger.debug(" all -> v9 .cellpy OK")
-        except PermissionError as e:
-            _module_logger.critical(f"Could not write to {outfile_all} - old file kept")
-            _module_logger.info(e)
-            return
-
-    # TODO @jepe: move this to its own module (e.g. as a cellpy-exporters?):
-    @staticmethod
-    def _convert2fid_table(cell):
-        return cellpy_file_fids.convert2fid_table(cell)
-
-    # -------------------- cellpy file handling end ----------------------
+        return cell_files.save(
+            self,
+            filename=filename,
+            force=force,
+            overwrite=overwrite,
+            extension=extension,
+            ensure_step_table=ensure_step_table,
+            ensure_summary_table=ensure_summary_table,
+            cellpy_file_format=cellpy_file_format,
+        )
 
     # -------------------- incremental refresh (#164) --------------------
 
