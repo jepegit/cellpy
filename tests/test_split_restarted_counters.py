@@ -113,6 +113,17 @@ def test_split_gives_each_round_its_own_capacity(tmp_path, export):
     assert ends.loc[2].tolist() == pytest.approx([3.5 * ROUND_2[0], 3.3 * ROUND_2[1]])
 
 
+def test_the_second_file_is_split_at_its_shifted_data_point(tmp_path):
+    files = [_export(tmp_path / "cell_01.h5"), _export(tmp_path / "cell_02.h5")]
+    with pytest.warns(ResetGranularityWarning, match="the raw file's own"):
+        cell = cellpy.get(files, instrument="arbin_sql_h5", mass=1.0)
+    rows_per_file = len(cell.data.raw) // 2
+    cell.mod_raw_split_cycle([SPLIT_AT, rows_per_file + SPLIT_AT])
+    cell.make_step_table()
+    cell.make_summary()
+    assert [pytest.approx(c) for c in _capacities(cell)] == 2 * [ROUND_1, ROUND_2, ROUND_2]
+
+
 def test_many_restarts_are_cut_short():
     import polars as pl
     from cellpycore.config import default_schema

@@ -312,6 +312,8 @@ def _warn_about_restarts(restarts: list[pl.DataFrame], n_cycles: int) -> None:
         + ". The summary reads each cycle's last row, so it misses what was counted before the restart. "
         "The raw data is unchanged. If a new round starts there, split the cycle with "
         "c.mod_raw_split_cycle([data_point]), then run c.make_step_table() and c.make_summary(). "
+        "The numbers are the raw file's own: in a cell made from several files or tests, the "
+        "data points of the later ones are higher in c.data.raw, so check the row before you split. "
         "If the tester restarts the counter at every step, the loader should declare it per step: "
         "please report it with the loader name (#1290).",
         ResetGranularityWarning,
