@@ -26,11 +26,15 @@ import logging
 import math
 from typing import Callable, Sequence
 
+import pandas as pd
 import polars as pl
 
 from cellpy.exceptions import LoaderError
 
 logger = logging.getLogger(__name__)
+
+# Clock seconds per elapsed unit: 1 for seconds, 60 for minutes.
+_BETWEEN_SECONDS_AND_MINUTES = 8.0
 
 
 def forward_fill(
@@ -193,6 +197,50 @@ def cycle_number_not_zero(
 
     hook.__name__ = f"cycle_number_not_zero[{cycle_column}]"
     return hook
+
+
+def minutes_to_seconds(*, time_columns: Sequence[str], clock_column: str) -> Callable[[pl.DataFrame], pl.DataFrame]:
+    """Turn elapsed times that the vendor writes in minutes into seconds.
+
+    Maccor writes ``TestTime`` as a bare number, in the time format chosen at
+    export, and the header does not name the unit. The file's own time stamps
+    do tell: the hook compares the two, and leaves a file that is already in
+    seconds as it is. Without usable time stamps it assumes minutes.
+
+    Args:
+        time_columns: the **vendor** elapsed-time columns, the first being the
+            test time (hooks run before renaming).
+        clock_column: the **vendor** column with time stamps.
+    """
+
+    def hook(frame: pl.DataFrame) -> pl.DataFrame:
+        missing = [column for column in time_columns if column not in frame.columns]
+        if missing:
+            raise LoaderError(f"conversion to seconds needs vendor columns {missing}; got {sorted(frame.columns)}")
+        # Numbers can be text here: the configured decimal mark need not match the file.
+        frame = frame.with_columns(pl.col(time_columns).cast(pl.Float64))
+        if clock_column in frame.columns and _is_in_seconds(frame[time_columns[0]], frame[clock_column]):
+            return frame
+        return frame.with_columns(pl.col(time_columns) * 60.0)
+
+    hook.__name__ = f"minutes_to_seconds[{', '.join(time_columns)}]"
+    return hook
+
+
+def _is_in_seconds(elapsed: pl.Series, clock: pl.Series) -> bool:
+    """Whether ``elapsed`` runs as fast as ``clock`` counted in seconds.
+
+    The median over the rows is used, so that a pause in the test, where only
+    the clock runs, does not count.
+    """
+    clock_seconds = pd.to_datetime(clock.to_pandas(), errors="coerce").diff().dt.total_seconds()
+    elapsed_diff = elapsed.to_pandas().diff()
+    # The clock has whole seconds: closer rows say nothing about the rate.
+    usable = (clock_seconds >= 2) & (elapsed_diff > 0)
+    if not usable.any():
+        return False
+    clock_per_elapsed = (clock_seconds[usable] / elapsed_diff[usable]).median()
+    return clock_per_elapsed < _BETWEEN_SECONDS_AND_MINUTES
 
 
 def state_splitter(
