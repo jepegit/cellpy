@@ -58,3 +58,17 @@ and the duplicate `dq` column are gone — see the
 [2.0 → 2.1 migration guide](../getting_started/migration_v2.0_to_2.1.md).
 
 ::: cellpy.ica
+
+## Peak fitting
+
+`ica.fit_peaks` is a shortcut to [`cellpy.ica_fit.fit_peaks`][cellpy.ica_fit.fit_peaks].
+It fits a constant background plus pseudo-Voigt peaks, by default to the
+measured Q(V) curve and not to the differentiated data, and finds the number
+of peaks itself. Needs `lmfit` (`pip install cellpy[fit]`).
+Recipe: [Fit peaks](../guides/ica.md#fit-peaks).
+
+`ica.fit_silicon_delithiation` fits the two-phase silicon model of Huld et
+al. (Batteries 2023, 9, 251) and gives the capacity of each phase and the
+reservoir. Recipe: [Silicon delithiation](../guides/ica.md#silicon-delithiation).
+
+::: cellpy.ica_fit

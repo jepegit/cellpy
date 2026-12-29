@@ -299,6 +299,15 @@ Quick facts:
   A cell with no cycle curve is skipped: `UserWarning` names it, and
   `meta.cells_included` / `meta.cells_skipped` record who stayed and who
   dropped (`collect_dva` too). `dqdv` / `dvdq` on that cell alone still raises.
+  Peaks: `fit = ica.fit_peaks(c, cycles=..., direction="charge")` (needs
+  `cellpy[fit]`) → `fit.peaks` (center, area, fwhm + `_se`), `fit.report`
+  (`n_peaks`, `identifiable`, `restarted`), `fit.curves`. Fits Q(V), not
+  the smoothed dQ/dV, by default (`domain="dqdv"` for that); finds the peak
+  count unless `n_peaks=`; follows peaks from `reference_cycle=`.
+  Silicon half-cell: `ica.fit_silicon_delithiation(c, cycles=...)` (Huld et
+  al. 2023, #889) → `.phases` (capacity, share per phase I/II), `.report`
+  (`capacity_model`, `reservoir`, `at_bound`); `zero_at_start=True` fits
+  the function minus its value at the first voltage.
   How-to: [`docs/guides/ica.md`](docs/guides/ica.md).
 - Batch: `batch.load(name=..., project=...)`; `executor="threads"` speeds up
   reopening local `.cellpy` files (first remote load stays serial on the wire).
