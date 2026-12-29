@@ -108,3 +108,30 @@ def test_mpr_data_version_other_than_0_2_3_raises(tmp_path):
     # A ported loader (#1368) wraps vendor failures in LoaderError.
     with pytest.raises(LoaderError, match="Unrecognised version for data module: 1"):
         cellpy.get(bad, instrument="biologics_mpr")
+
+
+@pytest.mark.essential
+def test_capacity_from_positive_current_is_charge(parameters):
+    import cellpy
+
+    c = cellpy.get(parameters.mpr_file_path, instrument="biologics_mpr")
+    raw, steps = c.data.raw, c.data.steps
+
+    assert raw["cumulative_charge_capacity"].iloc[-1] == pytest.approx(4.976893, rel=1e-6)
+    assert (raw["cumulative_discharge_capacity"] == 0).all()
+    # Step 5 is a constant positive current. It had no step type before.
+    assert steps.loc[steps["step_num"] == 5, "step_type"].tolist() == ["charge"]
+
+
+def test_signed_capacity_is_split_by_sign():
+    import pandas as pd
+
+    from cellpy.readers.instruments.biologics_mpr import MprReader
+
+    reader = MprReader()
+    reader.mpr_data = pd.DataFrame({"QChargeDischarge": [0.0, 1.0, 2.0, 0.0, -1.5]})
+    reader._generate_capacities()
+
+    headers = reader.cellpy_headers
+    assert reader.mpr_data[headers["charge_capacity_txt"]].tolist() == [0, 1, 2, 0, 0]
+    assert reader.mpr_data[headers["discharge_capacity_txt"]].tolist() == [0, 0, 0, 0, 1.5]

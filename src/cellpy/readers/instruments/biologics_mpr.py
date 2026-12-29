@@ -514,12 +514,9 @@ class MprReader:
         cap_col = self.mpr_data[b_header]
         if cap_col is None:
             return
-        self.mpr_data[self.cellpy_headers["discharge_capacity_txt"]] = [
-            0.0 if x < 0 else x for x in cap_col
-        ]
-        self.mpr_data[self.cellpy_headers["charge_capacity_txt"]] = [
-            0.0 if x >= 0 else -x for x in cap_col
-        ]
+        # Bio-Logic counts charge as positive, like the current.
+        self.mpr_data[self.cellpy_headers["charge_capacity_txt"]] = cap_col.clip(lower=0.0)
+        self.mpr_data[self.cellpy_headers["discharge_capacity_txt"]] = cap_col.clip(upper=0.0).abs()
 
     def _rename_headers(self):
         # should ideally use the info from bl_dtypes, will do that later
