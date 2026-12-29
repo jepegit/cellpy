@@ -99,6 +99,9 @@ def interpolate(raw: pd.DataFrame, schema, *, every: float) -> pd.DataFrame:
             before = column.iloc[rows].reset_index(drop=True)
             after = column.iloc[rows + 1].reset_index(drop=True)
             new = (before + (after - before) * w).astype(column.dtype)
+        elif name == schema.epoch_time_utc:  # a date, stored as a whole number
+            values = column.to_numpy()
+            new = values[rows] + np.round((values[rows + 1] - values[rows]) * w).astype(values.dtype)
         else:
             continue
         filled = out[name].copy()

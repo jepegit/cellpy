@@ -57,6 +57,7 @@ class Names:
 
     test_id, cycle_num, step_num = "test_id", "cycle_num", "step_num"
     datapoint_num, test_time, potential = "datapoint_num", "test_time", "potential"
+    epoch_time_utc = "epoch_time_utc"
 
 
 def frame(potential, step=1, time=None, **columns):
@@ -117,8 +118,10 @@ def test_downsample_is_not_fooled_by_rounding():
 def test_interpolate_gives_an_even_grid():
     raw = frame([0.0, 1.0, 5.0], time=[0.0, 1.0, 5.0], count=[10, 11, 12], text=["a", "b", "c"])
     raw["date_time"] = pd.Timestamp("2026-01-01") + pd.to_timedelta(raw.test_time, unit="s")
+    raw["epoch_time_utc"] = 1_700_000_000_000_000_000 + (raw.test_time * 1e9).astype("int64")
     out = cleaning.interpolate(raw, Names, every=2)
     assert out.test_time.tolist() == [0, 2, 4, 5]
+    assert (out.epoch_time_utc - 1_700_000_000_000_000_000).tolist() == [0, 2e9, 4e9, 5e9]
     assert out.potential.tolist() == pytest.approx([0, 2, 4, 5])
     assert out["count"].tolist() == [10, 11, 11, 12]
     assert out.text.tolist() == ["a", "b", "b", "c"]
@@ -407,6 +410,22 @@ def test_changes_that_would_miss_the_original_are_refused(cell, change):
     with pytest.raises(ValueError, match="cleaned cell"):
         change(cleaned)
     pdt.assert_frame_equal(cleaned.data.raw, before["raw"])
+
+
+def test_a_refused_renumbering_leaves_the_cell_as_it_was(cell):
+    cleaned = cell.clean.downsample(every=300)
+    before = snapshot(cleaned)
+    refused = 0
+    for opening in ("charge", "discharge"):
+        cleaned.cycle_opening = opening
+        try:
+            cleaned.make_step_table()
+        except ValueError as error:
+            assert "cleaned cell" in str(error)
+            refused += 1
+            for name in FRAMES:
+                pdt.assert_frame_equal(getattr(cleaned.data, name), before[name])
+    assert refused
 
 
 def test_cycle_opening_is_set_before_cleaning(cell):

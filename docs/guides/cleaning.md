@@ -10,7 +10,7 @@ smaller = cleaned.clean.downsample(every=60)
 ```
 
 `c` is not changed. The step table and summary of the new cell are made again
-from the cleaned data, with the default options.
+from the cleaned data, the way `cellpy.get` makes them.
 
 ## The steps
 

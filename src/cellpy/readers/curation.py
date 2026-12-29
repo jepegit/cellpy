@@ -60,7 +60,7 @@ class Cleaner:
 
     Each method returns a **new** cell with the step added to its recipe, and
     leaves ``c`` as it was. The step table and summary of the new cell are made
-    again with the default options.
+    again, as `cellpy.get` makes them.
     """
 
     def __init__(self, cell: "CellpyCell"):

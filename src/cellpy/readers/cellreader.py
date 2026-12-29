@@ -1015,7 +1015,7 @@ class CellpyCell:
     def revert_to_original(self) -> "CellpyCell":
         """Undo all cleaning: a new cell with the original raw data (see `clean`).
 
-        The step table and summary are made again with the default options.
+        The step table and summary are made again, as `cellpy.get` makes them.
 
         Raises:
             ValueError: if the cell was read from a file saved with
