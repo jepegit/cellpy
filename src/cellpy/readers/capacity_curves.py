@@ -909,7 +909,8 @@ def _rows_inside_step(rows, *, test_id, first, last) -> "externals.pandas.DataFr
         rows = rows.loc[rows["test_id"] == test_id]
     if "datapoint_num" in rows.columns and notna(first) and notna(last):
         rows = rows.loc[rows["datapoint_num"].between(min(first, last), max(first, last))]
-    for name in ("datapoint_num", "step_time"):
+    # Not step_time: it can start again each time a loop comes back to the step.
+    for name in ("datapoint_num", "test_time"):
         if name in rows.columns:
             return rows.sort_values(name, kind="mergesort")
     return rows

@@ -464,3 +464,17 @@ def test_gap_when_a_loop_visits_the_same_step_again(step_time):
     assert collected.data["visit"].to_list() == [1, 1, 2, 2]
     (line,) = collected.plot().data
     assert _y_values(line) == [3.0, 3.1, None, 3.2, 3.3]
+
+
+def test_visits_stay_in_order_without_datapoint_numbers():
+    steps = {"cycle_num": [1], "step_num": [4], "step_type": ["rest"]}
+    raw = {
+        "cycle_num": [1, 1, 1, 1, 1],
+        "step_num": [4, 4, 5, 4, 4],
+        "step_time": [0.0, 1.0, 0.0, 0.0, 1.0],
+        "test_time": [0.0, 1.0, 2.0, 3.0, 4.0],
+        "potential": [3.0, 3.1, 3.9, 3.2, 3.3],
+    }
+    trace = _cell(steps, raw).get_first_rest()
+    assert trace["potential"].tolist() == [3.0, 3.1, 3.2, 3.3]
+    assert trace["visit"].tolist() == [1, 1, 2, 2]
