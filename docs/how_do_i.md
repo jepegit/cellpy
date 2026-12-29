@@ -91,6 +91,9 @@ plugin.
 → [Writing a custom loader](examples/07_custom_loaders.md) ·
 [Loader plugin](guides/writing_a_loader_plugin.md)
 
+**…use cellpy in my own Python package or app?**
+→ [Use cellpy in your own Python code](guides/python_projects.md)
+
 **…add my own `cellpy` subcommands?**
 Declare a `[project.entry-points."cellpy.cli_plugins"]` entry. The entry-point
 name is the command.
@@ -145,11 +148,14 @@ c.mass = 0.704
 c.refresh_after("mass")
 ```
 
-**…tell cellpy this is a full cell, not a half cell?**
+**…tell cellpy this is a full cell, or an anode half cell?**
 
 ```python
-c = cellpy.get("my_cell.res", cycle_mode="full_cell")
+c = cellpy.get("my_cell.res", cycle_mode="full_cell")   # or "anode"
 ```
+
+The default is `full_cell` for PEC, Neware and Maccor files, and `anode` for
+the others.
 
 **…set the electrode area, for areal capacities?**
 
@@ -473,8 +479,9 @@ cellpy info --config     # look for filelogdir
 The mass defaults to 1.0 mg. Set it, then `c.refresh_after("mass")`.
 
 **…fix charge and discharge being swapped?**
-`cycle_mode` defaults to `"anode"`. Set `cycle_mode="full_cell"`, then
-`c.refresh_after("cycle_mode")`.
+The `cycle_mode` is wrong for your cell. Set `c.cycle_mode = "full_cell"` (or
+`"anode"`), then `c.refresh_after("cycle_mode")`.
+→ [Which default you get](troubleshooting.md#charge-and-discharge-look-swapped-and-the-coulombic-efficiency-is-upside-down)
 
 **…fix a step cellpy classified wrongly?**
 

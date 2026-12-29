@@ -55,7 +55,7 @@ script.
 | OCV / relaxation | `ocvrlx_up` / `ocvrlx_down`, or `c.get_ocv(...)` | `get_ocv(cycles=5, direction="up")` returns `cycle_num`, `step_num`, `step_time`, `potential`. Summary also has `open_circuit_potential_charge` / `_discharge`. |
 | IR pulse / DCIR | `step_type == "ir"` in the step table; `internal_resistance` on raw | `ir_charge` / `ir_discharge` appear when the tester recorded IR points (`find_ir`). `ir_start_*` / `ir_end_*` are a separate opt-in estimate from the rest-to-step jump (`add_step_ir` / `calculate_ir=True`). |
 | formation | not a column | A cycle you treat as formation. Filter by `cycle_num`; plotting helpers have a formation option. |
-| half cell vs full cell | `cycle_mode` | Default `"anode"` (first step is a discharge). Full cell: `cycle_mode="full_cell"`. Wrong setting swaps charge/discharge and inverts coulombic efficiency. |
+| half cell vs full cell | `cycle_mode` | `"anode"`: first step is a discharge. `"full_cell"`: first step is a charge. The default is `full_cell` for PEC, Neware and Maccor files, and `anode` for the others. Wrong setting swaps charge/discharge and inverts coulombic efficiency. |
 
 → [Understand the step table](../guides/step_table.md) ·
 [Troubleshooting](../troubleshooting.md#charge-and-discharge-look-swapped-and-the-coulombic-efficiency-is-upside-down)

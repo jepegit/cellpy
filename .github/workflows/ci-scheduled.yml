@@ -100,35 +100,35 @@ jobs:
       - name: pytest
         run: pytest ${{ matrix.pytest-args }}
 
-  nbmake-linux:
-    name: nbmake (linux)
+  notebooks:
+    # The tutorial pages show the outputs stored in the notebooks. Running the
+    # notebooks shows when the code in them no longer works (#1023).
+    name: tutorial notebooks (linux / uv)
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        shell: bash -l {0}
+    env:
+      MPLBACKEND: Agg
+      UV_NO_SOURCES: 1
     steps:
       - uses: actions/checkout@v6
-
-      - name: Setup miniconda (retry transient conda-forge errors)
-        uses: Wandalen/wretry.action@v3.5.0
+      - uses: astral-sh/setup-uv@v5
         with:
-          action: conda-incubator/setup-miniconda@v3
-          with: '{"auto-update-conda":true,"activate-environment":"cellpy_dev","environment-file":"github_actions_environment.yml","python-version":"3.13"}'
-          attempt_limit: 3
-          attempt_delay: 30000
-
+          version: "latest"
       - name: Install mdbtools
+        run: sudo apt-get update && sudo apt-get install -y mdbtools
+      - run: uv python install 3.13
+      - name: Sync dependencies
+        run: uv sync --extra batch --group docs
+      - name: Run every notebook in examples/
         run: |
-          sudo apt-get update
-          sudo apt-get install -y mdbtools
-
-      - name: pytest with nbmake (cellpy_batch_processing)
-        continue-on-error: true
-        run: |
-          python -m pip install -e .
-          python -m pip install kaleido==0.1.*
-          python -m ipykernel install --user --name=cellpy_dev
-          pytest -v --nbmake --nbmake-timeout=600 --nbmake-kernel=cellpy_dev "examples/cellpy batch utility/cellpy_batch_processing.ipynb"
+          failed=0
+          while IFS= read -r notebook; do
+            echo "::group::$notebook"
+            uv run --extra batch --group docs jupyter nbconvert --execute --to notebook \
+              --ExecutePreprocessor.timeout=600 --output-dir "$RUNNER_TEMP/notebooks" "$notebook" \
+              || { echo "::error::$notebook failed"; failed=1; }
+            echo "::endgroup::"
+          done < <(find examples -name "*.ipynb" -not -path "*/cellpy project template/*" | sort)
+          exit $failed
 
   pip-install:
     name: pip install (${{ matrix.os }})
