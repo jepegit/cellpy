@@ -117,8 +117,10 @@ filelogdir = "/home/you/cellpy_data/logs"
 db_filename = "cellpy_db.xlsx"
 env_file = "/home/you/.env_cellpy"
 
+[instruments]
+tester = "arbin_res"                  # the loader used when you name none; keep this line
+
 [reader]
-cycle_mode = "anode"
 sep = ";"
 
 # Left-hand keys are cellpy's names; values are the exact headers in row 1
@@ -128,6 +130,14 @@ cell_name = "sample"                  # sheet used to say "cell"
 file_name_indicator = "raw_stem"
 mass_active = "mass_active_material"  # default — you can leave this out
 ```
+
+!!! warning "Keep `tester` if you write the file by hand"
+    With a `cellpy.toml` that has no `tester` under `[instruments]`, every load
+    fails with `ValueError: None`. A file made by `cellpy setup` has the line.
+
+Leave `cycle_mode` out unless all your cells are of the same kind. Without it,
+cellpy chooses from the instrument; see
+[which default you get](../troubleshooting.md#charge-and-discharge-look-swapped-and-the-coulombic-efficiency-is-upside-down).
 
 `rawdatadir` (and optionally `cellpydatadir`) may be a remote URI — see
 [Work with remote files](../guides/remote_paths.md).
@@ -183,7 +193,7 @@ Older installs used a YAML file named `.cellpy_prms_USERNAME.conf`. cellpy 2.x
 reads and migrates that format:
 
 ```console
-cellpy migrate
+cellpy setup migrate
 ```
 
 or let `cellpy setup` write a fresh TOML. Details:

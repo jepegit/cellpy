@@ -120,6 +120,19 @@ yourself — see [Writing a custom loader](examples/07_custom_loaders.md) — or
 package a loader properly as a
 [loader plugin](guides/writing_a_loader_plugin.md).
 
+### `ValueError: None` whatever you load
+
+Your `cellpy.toml` has no `tester` under `[instruments]`. This happens when the
+file was written by hand and not by `cellpy setup`. Find the file with
+`cellpy info --configloc` and add:
+
+```toml
+[instruments]
+tester = "arbin_res"
+```
+
+`tester` is the loader cellpy uses when you do not pass `instrument=`.
+
 ### Arbin `.res` files will not open
 
 `.res` files are Microsoft Access databases, so reading them needs a driver
@@ -153,8 +166,9 @@ uv pip install "cellpy[legacy-files]"          # or: python -m pip install ...
 ```
 
 The `tables` wheel bundles HDF5, so this needs neither conda nor a compiler.
-Once installed, `cellpy.get("old_file.h5")` works as before, and
-`c.save("new_file.cellpy")` converts it to the current format.
+Once installed, `cellpy convert old_file.h5 new_file.cellpy` rewrites
+it in the current format. `cellpy.get("old_file.h5")` also works, but is
+deprecated and warns since 2.5.
 
 ### The file loads but there are no cycles
 
@@ -210,12 +224,22 @@ step is needed.
 
 ### Charge and discharge look swapped, and the coulombic efficiency is upside down
 
-cellpy's default `cycle_mode` is **`"anode"`** — the half-cell convention,
-where the *first* step of a cycle is a discharge (lithiation of the working
-electrode). For a full cell or a cathode half-cell, say so:
+The cell was loaded with the wrong `cycle_mode`. With **`"anode"`**, the *first*
+step of a cycle is a discharge (lithiation of the working electrode in a half
+cell). With **`"full_cell"`**, it is a charge. The default depends on the
+instrument:
+
+| Instrument | Default `cycle_mode` |
+| --- | --- |
+| PEC, Neware and Maccor | `full_cell` |
+| Arbin, Bio-Logic, custom and others | `anode` |
+
+(Before cellpy 2.4 it was `anode` for all; see
+[Defaults profiles](getting_started/migration_v2.3_to_2.4.md#defaults-profiles).)
+Say which one your cell is, and the default does not matter:
 
 ```python
-c = cellpy.get("my_cell.res", mass=0.85, cycle_mode="full_cell")
+c = cellpy.get("my_cell.res", mass=0.85, cycle_mode="full_cell")   # or "anode"
 ```
 
 Accepted spellings for the ordinary convention are `"full_cell"`,

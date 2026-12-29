@@ -239,10 +239,11 @@ available; some need a `model=` as well.
 every gravimetric capacity is wrong by that ratio. This is the single most
 common mistake.
 
-**`cycle_mode`** — `"anode"` (the default) means the cycle starts on discharge,
-the half-cell convention. For a full cell or a cathode half cell use
-`"full_cell"`, or charge and discharge come out swapped and the coulombic
-efficiency is upside down.
+**`cycle_mode`** — `"anode"` means the cycle starts on discharge, the half-cell
+convention. For a full cell or a cathode half cell use `"full_cell"`. With the
+wrong one, charge and discharge come out swapped and the coulombic efficiency is
+upside down. If you leave it out, PEC, Neware and Maccor files are read as
+`"full_cell"` and all others as `"anode"`.
 
 Then check it landed:
 

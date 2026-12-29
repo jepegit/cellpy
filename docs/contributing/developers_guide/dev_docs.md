@@ -50,6 +50,14 @@ docs behave the same way.
     version switcher is the source of truth** for which docs you are reading.
     The page *content* is always correct for the selected version.
 
+### Checklist for a new page or feature
+
+- The page is in `nav` in `zensical.toml`, and in the index page of its section.
+- `docs/how_do_i.md` has an entry for a new feature.
+- You have run the code on the page.
+- The figures still look like what cellpy draws now.
+- The build says "No issues found".
+
 ### Building locally
 
 ```shell
@@ -98,7 +106,8 @@ render `.ipynb`, so they are converted to committed markdown under
 uv run --group docs python dev/render_example_notebooks.py
 ```
 
-Re-run and commit the output whenever a notebook changes. The script strips
+Never edit the pages in `docs/examples/` by hand (only `index.md`): the next run
+overwrites them. Change the notebook, re-run and commit the output. The script strips
 plotly's embedded HTML before converting — leaving it in produces ~50 MB of
 generated markdown for nine notebooks — and keeps the static PNG renderings
 plus pandas HTML tables (wrapped for styling via `docs/stylesheets/extra.css`).
@@ -111,7 +120,8 @@ uv run --extra batch --group docs python dev/backfill_notebook_plotly_pngs.py
 ```
 
 It renders the outputs already stored in the notebooks; it does **not** execute
-them.
+them. The weekly CI run (`ci-scheduled.yml`) executes all notebooks, so a
+notebook that no longer works shows up there.
 
 The script also shapes each page for readers (#1023):
 
