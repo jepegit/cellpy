@@ -23,7 +23,7 @@ import copy
 import datetime
 import logging
 from dataclasses import asdict, dataclass
-from typing import TYPE_CHECKING, Callable, List, Optional
+from typing import TYPE_CHECKING, List, Optional
 
 import cellpy
 from cellpy.readers import externals, summaries, summary_extras
@@ -145,7 +145,7 @@ def revert_to_original(cell: "CellpyCell") -> "CellpyCell":
     refuse_only_processed(cell.data, "revert_to_original()")
     new_cell = _copy_cell(cell)
     if has_original(cell):
-        _put_original_back(new_cell)
+        put_original_back(new_cell)
     return new_cell
 
 
@@ -197,31 +197,6 @@ def check_target(cell: "CellpyCell", path, fmt: str) -> None:
         raise ValueError(f"{path} exists and does not hold cleaned data. Save the cleaned data under another name.")
 
 
-def run_on_original(cell: "CellpyCell", change: Callable):
-    """Run ``change``, which adds raw rows to ``cell``, on the original data, and apply the recipe again.
-
-    Returns what ``change`` returns; a false value means that no rows were
-    added. If anything fails, the cell is as it was before.
-    """
-    cleaned, load_marker, source_complete = cell.data, cell._load_marker, cell.source_complete
-    recipe = _recipe(cleaned)
-    cell.data = _copy_data(cleaned)
-    try:
-        _put_original_back(cell)
-        result = change()
-        if result:
-            _apply_recipe(cell, recipe)
-    except BaseException:
-        cell.data, cell._load_marker, cell.source_complete = cleaned, load_marker, source_complete
-        raise
-    if not result:
-        # Same rows, but the size and time of the raw file may have been noted.
-        cleaned.raw_data_files = cell.data.raw_data_files
-        cleaned.raw_data_files_length = cell.data.raw_data_files_length
-        cell.data = cleaned
-    return result
-
-
 def _recipe(data) -> List[dict]:
     return getattr(data, "cleaning_steps", None) or []
 
@@ -241,7 +216,7 @@ def _add_step(cell: "CellpyCell", name: str, params: dict) -> "CellpyCell":
             cellpy_version=cellpy.__version__,
         )
     )
-    _apply_recipe(new_cell, [record])
+    apply_recipe(new_cell, [record])
     return new_cell
 
 
@@ -259,7 +234,7 @@ def _check_can_be_cleaned(cell: "CellpyCell") -> None:
         raise ValueError("this cell has no raw data to clean")
 
 
-def _apply_recipe(cell: "CellpyCell", recipe: List[dict]) -> None:
+def apply_recipe(cell: "CellpyCell", recipe: List[dict]) -> None:
     """Apply the steps to ``cell`` and add them to its recipe. In place."""
     data = cell.data
     raw = data.raw
@@ -274,7 +249,7 @@ def _apply_recipe(cell: "CellpyCell", recipe: List[dict]) -> None:
     _remake_tables(cell)
 
 
-def _put_original_back(cell: "CellpyCell") -> None:
+def put_original_back(cell: "CellpyCell") -> None:
     """Make ``cell`` an uncleaned cell again. In place."""
     data = cell.data
     data.raw = data._original_raw
@@ -299,11 +274,11 @@ def _copy_cell(cell: "CellpyCell") -> "CellpyCell":
     new_cell.core = copy.copy(cell.core)
     new_cell.cellpy_units = copy.deepcopy(cell.cellpy_units)
     new_cell.output_units = copy.deepcopy(cell.output_units)
-    new_cell.data = _copy_data(cell.data)
+    new_cell.data = copy_data(cell.data)
     return new_cell
 
 
-def _copy_data(data):
+def copy_data(data):
     """A copy of ``data``. The frames share memory until one of them is changed (pandas copy-on-write)."""
     new_data = copy.copy(data)
     for name, value in vars(data).items():

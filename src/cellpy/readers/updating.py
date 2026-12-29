@@ -78,7 +78,7 @@ def update(cell: "CellpyCell", /, force=False, reapply_counter_resets=None, **lo
 
     curation.refuse_only_processed(data, "update()")
     if curation.has_original(cell):
-        return curation.run_on_original(
+        return update_original(
             cell, lambda: update(cell, force=True, reapply_counter_resets=reapply_counter_resets, **loader_kwargs)
         )
 
@@ -109,6 +109,32 @@ def update(cell: "CellpyCell", /, force=False, reapply_counter_resets=None, **lo
         except (ValueError, LoaderError) as exc:
             logger.info(f"update: incremental path declined ({exc}); reloading")
     return _update_full_reload(cell, fids, reapply_counter_resets, **loader_kwargs)
+
+
+def update_original(cell: "CellpyCell", add_rows):
+    """Run ``add_rows`` on the original data of a cleaned cell, and apply the recipe again (#1436).
+
+    ``add_rows`` takes no arguments and adds raw rows to ``cell``. Returns what
+    it returns; a false value means that no rows were added. If anything fails,
+    the cell is as it was before.
+    """
+    cleaned, load_marker, source_complete = cell.data, cell._load_marker, cell.source_complete
+    recipe = cleaned.cleaning_steps
+    cell.data = curation.copy_data(cleaned)
+    try:
+        curation.put_original_back(cell)
+        result = add_rows()
+        if result:
+            curation.apply_recipe(cell, recipe)
+    except BaseException:
+        cell.data, cell._load_marker, cell.source_complete = cleaned, load_marker, source_complete
+        raise
+    if not result:
+        # Same rows, but the size and time of the raw file may have been noted.
+        cleaned.raw_data_files = cell.data.raw_data_files
+        cleaned.raw_data_files_length = cell.data.raw_data_files_length
+        cell.data = cleaned
+    return result
 
 
 def _raw_sources_changed(cell: "CellpyCell", fids) -> bool:
@@ -410,7 +436,7 @@ def append_raw(cell: "CellpyCell", /, file_names, **loader_kwargs) -> list:
         return []
     curation.refuse_only_processed(cell.data, "append_raw()")
     if curation.has_original(cell):
-        return curation.run_on_original(cell, lambda: append_raw(cell, new_files, **loader_kwargs))
+        return update_original(cell, lambda: append_raw(cell, new_files, **loader_kwargs))
     if len(new_files) > config.reader.max_raw_files_to_merge:
         raise ValueError(
             f"Too many new raw files to append in memory in one call ({len(new_files)}; max allowed is"
