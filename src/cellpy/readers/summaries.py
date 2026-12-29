@@ -680,11 +680,13 @@ def apply_counter_resets(cell: "CellpyCell", records, refresh=True, summary_kwar
 
 
 def _apply_cuts(cell: "CellpyCell", cuts, refresh, summary_kwargs) -> "CellpyCell":
+    from cellpy.readers import curation
     from cellpy.utils.counter_resets import reset_counters_frame, warn_about_changes
 
     if not cuts:
         return cell
     data = cell.data
+    curation.refuse_cleaned(data, "resetting counters")
     data.raw, report = reset_counters_frame(data.raw, cuts)
     data.counter_resets = list(data.counter_resets or []) + [cut.to_record() for cut in cuts]
     warn_about_changes(report, stacklevel=5)

@@ -74,12 +74,18 @@ def copy_metadata(cell: "CellpyCell", new_cell: "CellpyCell") -> None:
     new_cell.data.external_links = dict(getattr(cell.data, "external_links", None) or {})
     new_cell.data.cycle_opening = getattr(cell.data, "cycle_opening", None)
     new_cell.data.counter_resets = list(getattr(cell.data, "counter_resets", None) or [])
+    # The caller fills in the rows, and the original ones if it has them (see slicing).
+    new_cell.data.cleaning_steps = list(getattr(cell.data, "cleaning_steps", None) or [])
 
     new_cell.data.raw_data_files = cell.data.raw_data_files
     new_cell.data.raw_data_files_length = cell.data.raw_data_files_length
     new_cell.data.raw_units = cell.data.raw_units
     new_cell.data.raw_limits = cell.data.raw_limits
     new_cell.data.raw_limits_recorded = getattr(cell.data, "raw_limits_recorded", False)
+
+    # The nominal capacity is a number in these units (mAh or mAh/g).
+    new_cell.cellpy_units = copy.deepcopy(cell.cellpy_units)
+    new_cell.output_units = copy.deepcopy(cell.output_units)
 
     new_cell.data.loaded_from = cell.data.loaded_from
     new_cell.data._raw_id = cell.data.raw_id

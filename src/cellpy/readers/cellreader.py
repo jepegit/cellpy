@@ -25,6 +25,7 @@ from cellpy.exporters import tabular as exporters_tabular
 from cellpy.readers import capacity_curves
 from cellpy.readers import cell_files
 from cellpy.readers import cell_metadata
+from cellpy.readers import curation
 from cellpy.readers import merger
 from cellpy.readers import queries
 from cellpy.readers import raw_loading
@@ -907,6 +908,7 @@ class CellpyCell:
         ensure_step_table=None,
         ensure_summary_table=None,
         cellpy_file_format=None,
+        only_processed=False,
     ):
         """Save the data structure to cellpy-format.
 
@@ -933,9 +935,17 @@ class CellpyCell:
                 or ``"hdf5"`` / ``"v8"`` for the legacy HDF5 writer. When
                 omitted, inferred from the path suffix (``.h5``/``.hdf5`` →
                 hdf5, otherwise v9).
+            only_processed: (bool) needed to save a cleaned cell (see `clean`).
+                The file gets the cleaned raw data and a note of the recipe,
+                but **not** the original raw data, so give it a name of its
+                own. No effect on a cell that is not cleaned.
 
         Returns:
             None
+
+        Raises:
+            ValueError: if the cell is cleaned and ``only_processed`` is False,
+                or if cleaned data would replace a file with original data.
 
         Examples:
             ```python
@@ -952,7 +962,61 @@ class CellpyCell:
             ensure_step_table=ensure_step_table,
             ensure_summary_table=ensure_summary_table,
             cellpy_file_format=cellpy_file_format,
+            only_processed=only_processed,
         )
+
+    # -------------------- cleaning (#1436) ------------------------------
+
+    @property
+    def clean(self) -> curation.Cleaner:
+        """Clean the raw data: ``c.clean.<step>(...)`` returns a new, cleaned cell.
+
+        The steps are `remove_spikes`, `interpolate` and `downsample`
+        (see `cellpy.readers.curation.Cleaner`). Each adds one entry to
+        the recipe (`history`). The new cell keeps the original raw data in
+        memory, so `revert_to_original` can bring it back, and `update` and
+        `append_raw` add new rows to the original before they apply the recipe
+        again.
+
+        Cycle numbers and counters are corrected on the original cell first
+        (`cycle_opening`, `reset_counters_at`), and cells are merged before
+        they are cleaned. Saving needs ``only_processed=True`` (see `save`).
+
+        Examples:
+            >>> cleaned = c.clean.remove_spikes(threshold=0.05).clean.downsample(every=10)
+            >>> cleaned.history()
+        """
+        return curation.Cleaner(self)
+
+    def history(self) -> List[curation.CleaningStep]:
+        """The recipe of a cleaned cell: its cleaning steps, in order.
+
+        Returns:
+            A list of `cellpy.readers.curation.CleaningStep` (``name``,
+            ``params``, ``timestamp``, ``cellpy_version``). Empty if the raw data
+            is the original.
+
+        Examples:
+            >>> for step in cleaned.history():
+            ...     print(step)
+            remove_spikes(threshold=0.05, column='potential', window=5)
+        """
+        return curation.history(self)
+
+    def is_original(self) -> bool:
+        """True if the raw data has not been cleaned (see `clean`)."""
+        return curation.is_original(self)
+
+    def revert_to_original(self) -> "CellpyCell":
+        """Undo all cleaning: a new cell with the original raw data (see `clean`).
+
+        The step table and summary are made again, as `cellpy.get` makes them.
+
+        Raises:
+            ValueError: if the cell was read from a file saved with
+                ``only_processed=True``, which has no original raw data.
+        """
+        return curation.revert_to_original(self)
 
     # -------------------- incremental refresh (#164) --------------------
 
@@ -1324,49 +1388,6 @@ class CellpyCell:
             sort_rows=sort_rows,
             from_data_point=from_data_point,
             nom_cap_specifics=nom_cap_specifics,
-        )
-
-    # TODO: move this out of CellpyCell
-    # The tabular exporters live in cellpy.exporters.tabular (issue #518);
-    # thin delegates below keep the public API and subclass dispatch.
-    def _export_cycles(
-        self,
-        setname=None,
-        sep=None,
-        outname=None,
-        shifted=False,
-        method=None,
-        shift=0.0,
-        last_cycle=None,
-    ):
-        """Export voltage-capacity curves to a .csv file. See `cellpy.exporters.tabular.export_cycles`."""
-        return exporters_tabular.export_cycles(
-            self,
-            setname=setname,
-            sep=sep,
-            outname=outname,
-            shifted=shifted,
-            method=method,
-            shift=shift,
-            last_cycle=last_cycle,
-        )
-
-    def _export_normal(self, data, setname=None, sep=None, outname=None):
-        """Export the raw frame to a .csv file. See `cellpy.exporters.tabular.export_normal`."""
-        return exporters_tabular.export_normal(
-            self, data, setname=setname, sep=sep, outname=outname
-        )
-
-    def _export_stats(self, data, setname=None, sep=None, outname=None):
-        """Export the summary frame to a .csv file. See `cellpy.exporters.tabular.export_stats`."""
-        return exporters_tabular.export_stats(
-            self, data, setname=setname, sep=sep, outname=outname
-        )
-
-    def _export_steptable(self, data, setname=None, sep=None, outname=None):
-        """Export the steps frame to a .csv file. See `cellpy.exporters.tabular.export_steptable`."""
-        return exporters_tabular.export_steptable(
-            self, data, setname=setname, sep=sep, outname=outname
         )
 
     def to_excel(
