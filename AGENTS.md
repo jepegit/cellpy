@@ -297,6 +297,13 @@ Quick facts:
   `plot_rpt(c, "c20_25c")` (capacity vs cycle, blocks marked;
   `cellpy[plotting-mpl]`). `get_summary` was removed in 2.4 (use `c.data.summary`).
 - Example data: `from cellpy.utils import example_data` → `example_data.raw_file()`.
+- EIS inside a cycling file (Bio-Logic Modulo Bat): `from cellpy import eis`
+  then `eis.get_eis(c)` → one row per frequency (`spectrum`, `frequency` Hz,
+  `z_real`, signed `z_imag` Ohm) and `eis.get_eis_spectra(c)` → one row per
+  sweep (cycle, step, state before, model-free numbers). Such steps get step
+  type `eis`. No fitting: `cellpy.exporters.to_eis_arrays(c, spectrum=1)` →
+  `(frequencies, z)` for impedance.py / pyimpspec; `to_eis_csv(c, folder)`.
+  EIS-only files and spectra from another instrument are not read yet.
 - ICA/DVA: `from cellpy import ica` then `ica.dqdv(c)` / `ica.dvdq(c)`.
   Recipe: `opts = ica.IcaOptions(...)` then `options=opts` (or one-off kwargs).
   Plot: `from cellpy.plotting import ica_plot, dva_plot`.
