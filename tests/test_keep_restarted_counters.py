@@ -91,6 +91,15 @@ def test_counter_carried_into_the_cycle_and_reset_later(values, expected):
     assert out == [0, 2, 3] + expected
 
 
+def test_a_large_carried_value_does_not_hide_a_restart():
+    """The counter ran for 100 cycles of 3 before the tester set it back to 0."""
+    values = [300, 303, 0, 0, 0, 3, 0, 1]
+    out, messages = _normalize(_frame([1] * 4 + [2] * 4, values))
+    assert out == [0, 3, 3, 3, 0, 3, 0, 1]
+    assert "kept the value" in messages[0] and "data point 3 (" in messages[0]
+    assert any("restart inside 1 of 2 cycles: cycle 2 at data point 7 (" in m for m in messages)
+
+
 @pytest.mark.parametrize("rows", range(1, 8))
 def test_chunks_give_the_same_as_the_whole_file(rows):
     frame = _frame([1] * 3 + [2] * 5, [0, 2, 3] + CARRIED_OVER["counts_after"][0])

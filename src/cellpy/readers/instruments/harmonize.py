@@ -224,6 +224,9 @@ def normalize_reset_granularity(
                     f"{column} ({carried} of {starts.height} cycles carried over "
                     f"from the previous cycle)"
                 )
+                if state is None:
+                    # judge restarts against the counts without what was carried over
+                    threshold = CYCLE_START_RTOL * out.get_column(column).abs().max()
             if state is None and declarations.keep_restarted_counters:
                 out, found = _keep_restarted(out, column, threshold)
                 kept.append(found)
