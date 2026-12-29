@@ -1,8 +1,7 @@
 """Collect -> plot end-to-end tests for the collectors redesign (Epic B, #705-708).
 
-The collector subsystem now lives in :mod:`cellpy.collect` (redesign, #708);
-``cellpy.utils.collectors`` is a thin shim whose legacy ``Batch*Collector``
-family is removed in 2.1. These tests drive each public collector end to end on
+The collector subsystem lives in :mod:`cellpy.collect` (redesign, #708). These
+tests drive each public collector end to end on
 the new ``cellpy.batch`` facade (construction autoruns collection; ``.plot()``
 hands the tidy frame to :func:`cellpy.plotting.collected_plot`), so a broken
 column migration or a plotter regression fails loudly. They require the
@@ -11,8 +10,6 @@ and they skip cleanly when the extras or the batch testdata are absent.
 """
 
 from __future__ import annotations
-
-import warnings
 
 import pytest
 
@@ -31,11 +28,6 @@ from cellpy.collect import (  # noqa: E402
     standard_gravimetric,
     summary_collector,
 )
-# The shim warns on import (removed in 2.5, #1327); it is what these tests cover.
-with warnings.catch_warnings():  # noqa: E402
-    warnings.simplefilter("ignore", DeprecationWarning)
-    from cellpy.utils import collectors as collectors_mod  # noqa: E402
-
 
 def _assert_rendered(collector):
     """A collector that autoran must have a non-empty frame and build a figure."""
@@ -136,41 +128,11 @@ def test_standard_gravimetric_recipe_runs(populated_batch):
     assert "variable" in collector.data.columns  # grouped long format
 
 
-# ---- shim contract ------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "name, replacement",
-    [
-        ("BatchCollector", "cellpy.collect.BatchCollector"),
-        ("BatchSummaryCollector", "cellpy.collect.summary_collector"),
-        ("BatchCyclesCollector", "cellpy.collect.cycles_collector"),
-        ("BatchICACollector", "cellpy.collect.ica_collector"),
-    ],
-)
-def test_legacy_collector_classes_are_removed(name, replacement):
-    """Clean break (#708): the legacy classes raise, pointing at cellpy.collect."""
-    cls = getattr(collectors_mod, name)
-    with pytest.raises(NotImplementedError, match="cellpy.collect"):
-        cls("anything")
-
-
-@pytest.mark.parametrize(
-    "name",
-    ["summary_collector", "cycles_collector", "ica_collector",
-     "standard_gravimetric_collector", "pick_named_cell"],
-)
-def test_legacy_collector_functions_are_removed(name):
-    fn = getattr(collectors_mod, name)
-    with pytest.raises(NotImplementedError, match="cellpy.collect"):
-        fn("anything")
-
-
 def test_select_direction_handles_both_encodings():
-    """`_select_direction` is still re-exported here (owned by plotting)."""
+    """`_select_direction` reads "charge"/"discharge" and the old -1/1 values."""
     import pandas as pd
 
-    _select_direction = collectors_mod._select_direction
+    from cellpy.plotting.collected import _select_direction
 
     specced = pd.DataFrame(
         {"direction": ["charge", "discharge", "charge"], "v": [1, 2, 3]}
@@ -187,34 +149,6 @@ def test_select_direction_handles_both_encodings():
     # direction="both" leaves half-cycles in place (#821)
     assert len(_select_direction(specced, "both")) == 3
     assert len(_select_direction(legacy, "both")) == 3
-
-
-def test_drawing_bodies_live_in_plotting_not_collectors():
-    """Collectors never define sequence/summary/cycles/ica/spread plotters (#657)."""
-    for name in (
-        "sequence_plotter",
-        "summary_plotter",
-        "cycles_plotter",
-        "ica_plotter",
-        "spread_plot",
-        "_cycles_plotter",
-    ):
-        assert not hasattr(collectors_mod, name), name
-
-
-def test_shim_still_reexports_the_shared_plotting_helpers():
-    """The figure/label/drawing helpers stay importable from collectors (#567)."""
-    for name in (
-        "load_figure",
-        "load_plotly_figure",
-        "load_matplotlib_figure",
-        "save_matplotlib_figure",
-        "make_matplotlib_manager",
-        "legend_replacer",
-        "remove_markers",
-        "collected_plot",
-    ):
-        assert hasattr(collectors_mod, name), name
 
 
 # ---- group-averaged summary renders (#785) ------------------------------

@@ -1,7 +1,7 @@
 # Compute incremental capacity and differential voltage
 
 dQ/dV (ICA) and dV/dQ (DVA) both live on [`cellpy.ica`](../api/ica.md). Use
-`from cellpy import ica` — `cellpy.utils.ica` is a deprecated alias (removed in 2.5).
+`from cellpy import ica` — `cellpy.utils.ica` was removed in 2.5.
 
 ## One cell
 
@@ -115,7 +115,7 @@ ica_coll = collect_ica(batch, cycles=(2, 3), voltage_resolution=0.005)
 
 `cycles` and `transforms` are collect-level keyword arguments, not fields on
 [`IcaOptions`][cellpy.ica.IcaOptions]. The old `cellpy.collect.IcaOptions`
-bag still works and warns.
+was removed in 2.5.
 
 ## See also
 

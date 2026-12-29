@@ -31,9 +31,9 @@ Install it with `pip install --upgrade cellpy` (or `uv pip install --upgrade cel
 | `MultiCycleOcvFit.data` / `set_data` | `MultiCycleOcvFit.cell` / `set_cell` |
 | `collected_plot(backend="matplotlib")` (an old alias for seaborn) | `backend="seaborn"` or `backend="plotly"`; `"matplotlib"` now raises `ValueError` |
 
-One name that was due to go is **kept until 2.5** because a released cellpy
-package (cellpy-simple-gui 0.2.1) still uses it: `cellpy.collect.IcaOptions`
-(use `cellpy.ica.IcaOptions` with `cycles=` / `transforms=`). It still warns.
+One name that was due to go was **kept until 2.5** because a released cellpy
+package (cellpy-simple-gui 0.2.1) still used it: `cellpy.collect.IcaOptions`
+(use `cellpy.ica.IcaOptions` with `cycles=` / `transforms=`). See [what 2.5 removes](migration_v2.4_to_2.5.md).
 
 A legacy `.cellpy_prms_*.conf` configuration file is still read, but now logs a
 one-line warning that suggests `cellpy setup migrate`.

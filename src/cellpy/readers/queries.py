@@ -12,8 +12,8 @@ from typing import TYPE_CHECKING, Any, Iterable, List, Optional, Union
 
 import numpy as np
 
+import cellpy.config as config
 from cellpy.exceptions import DeprecatedFeature
-from cellpy.parameters import prms
 from . import externals as externals
 
 if TYPE_CHECKING:
@@ -520,7 +520,7 @@ def total_time_at_voltage_level(
     date_time_hdr = "date_time"
     cycle_index_hdr = cell.schema.raw.cycle_num
     voltage_hdr = cell.schema.raw.potential
-    date_time_format = prms._date_time_format
+    date_time_format = config.reader.date_time_format
 
     if cycles is not None:
         if not isinstance(cycles, (list, tuple)):

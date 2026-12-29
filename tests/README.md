@@ -1,5 +1,24 @@
 # cellpy tests
 
+## Settings used by the tests
+
+The tests do not read your own cellpy settings. [`_isolated_config.py`](_isolated_config.py)
+gives the test run an empty, temporary home folder and removes the `CELLPY_*` environment
+variables, so `cellpy.toml`, an old `.cellpy_prms_*.conf` and `.env_cellpy` in your home
+folder have no effect (#242). The start of the pytest output says which settings are used.
+
+To run the tests with a config file of your choice (`.toml` or `.conf`), name it in
+`CELLPY_TEST_CONFIG`:
+
+```bash
+CELLPY_TEST_CONFIG=my_settings.toml uv run pytest          # Linux and macOS
+$env:CELLPY_TEST_CONFIG="my_settings.toml"; uv run pytest  # Windows PowerShell
+```
+
+Many tests check values that follow from the packaged defaults, so expect failures with
+other settings. A `cellpy.toml` in the repository folder, or in a folder above it, is a
+project file and is still read.
+
 ## Golden fixtures
 
 Characterization and parity oracles for cellpy 2 Stage 0 live under

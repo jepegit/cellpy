@@ -55,7 +55,6 @@ from cellpy.exceptions import (
     MixedCycleModesError,
     NoDataFound,
 )
-from cellpy.parameters import prms
 from cellpy.parameters.cell_schema import CellSchema
 from cellpy.parameters.internal_settings import (
     get_cellpy_units,

@@ -152,22 +152,3 @@ def test_remove_outliers_on_index(cell):
     assert last in cycles1
     assert last not in cycles2
     assert 15 not in cycles2
-
-
-def test_concat_summaries_is_deprecated():
-    """concat_summaries warns (removed in 2.5, #1328) before touching the batch."""
-    from cellpy._deprecation import _WARNED_SITES, get_registry
-
-    class _NoBatch:
-        @property
-        def pages(self):
-            raise RuntimeError("stop after the warning")
-
-    for site in [s for s in _WARNED_SITES if s[0] == "cellpy.utils.helpers.concat_summaries"]:
-        _WARNED_SITES.discard(site)
-
-    with pytest.warns(DeprecationWarning, match=r"concat_summaries is deprecated; use cellpy\.collect\.collect_summaries"):
-        with pytest.raises(RuntimeError, match="stop after the warning"):
-            helpers.concat_summaries(_NoBatch())
-
-    assert get_registry()["cellpy.utils.helpers.concat_summaries"].removal == "2.5"
