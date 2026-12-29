@@ -389,6 +389,7 @@ class ConfigTxtLoader:
         from cellpy.readers.instruments.config_declarations import declarations_from_configuration
         from cellpy.readers.instruments.contract import IncrementalChunk, LoadMarker
         from cellpy.readers.instruments.harmonize import harmonize
+        from cellpy.readers.instruments.hooks import is_in_seconds
         from cellpy.readers.instruments.incremental import last_cycle_start, vendor_column
 
         start = 0 if marker is None or marker.row_count is None else int(marker.row_count)
@@ -412,6 +413,12 @@ class ConfigTxtLoader:
         if len(vendor) == 0:
             return IncrementalChunk(new_raw=pl.DataFrame(), marker=marker)
         vendor_pl = pl.from_pandas(vendor)
+        if start and params.post_processors.get("convert_minutes_to_seconds"):
+            # The new rows can be too few to tell the unit: ask the whole file, as a full load does.
+            whole = pl.from_pandas(self._read(source, {})[0])
+            names = params.normal_headers_renaming_dict
+            if is_in_seconds(whole[names["test_time_txt"]], whole[names["datetime_txt"]]):
+                params.post_processors["convert_minutes_to_seconds"] = False
         declarations = declarations_from_configuration(params)
         new_raw = harmonize(vendor_pl, declarations, strict=False)
         rewind = last_cycle_start(vendor_pl, vendor_column(declarations, "cycle_num"))

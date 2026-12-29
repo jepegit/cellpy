@@ -1,9 +1,12 @@
 """Maccor model "two" writes its times in minutes; cellpy's raw data has seconds."""
 
+import pandas as pd
 import polars as pl
 import pytest
 
 import cellpy
+from cellpy.readers.instruments import maccor_txt
+from cellpy.readers.instruments.contract import LoadMarker
 from cellpy.readers.instruments.hooks import minutes_to_seconds
 
 from . import fdv
@@ -44,3 +47,38 @@ def test_unit_is_read_from_the_clock(times, clock, expected):
     out = HOOK(_frame(times, clock))
     assert out["TestTime"].to_list() == pytest.approx(expected)
     assert out["StepTime"].to_list() == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("seconds_between_rows", [0.1, 1.0, 7.0, 60.0])
+@pytest.mark.parametrize("unit_in_seconds", [1.0, 60.0])
+def test_unit_is_found_for_any_logging_rate(seconds_between_rows, unit_in_seconds):
+    seconds = pd.Series(range(400)) * seconds_between_rows
+    clock = pd.Timestamp("2021-01-01 13:00") + pd.to_timedelta(seconds, unit="s")
+    out = HOOK(_frame((seconds / unit_in_seconds).tolist(), clock.dt.strftime("%m/%d/%Y %I:%M:%S %p").tolist()))
+    assert out["TestTime"].to_list() == pytest.approx(seconds.tolist())
+
+
+@pytest.mark.parametrize("in_seconds", [False, True])
+def test_new_rows_get_the_unit_of_the_whole_file(tmp_path, in_seconds):
+    """The last row alone cannot tell the unit."""
+    lines = open(fdv.mcc_file_path2, encoding="latin-1", newline="").read().splitlines(keepends=True)
+    if in_seconds:
+        header = next(i for i, line in enumerate(lines) if "TestTime" in line)
+        columns = [name.strip() for name in lines[header].split("\t")]
+        for i, line in enumerate(lines[header + 1 :], header + 1):
+            cells = line.split("\t")
+            if len(cells) < len(columns):
+                continue
+            for name in ("TestTime", "StepTime"):
+                column = columns.index(name)
+                cells[column] = str(float(cells[column].replace(",", "")) * 60)
+            lines[i] = "\t".join(cells)
+    path = tmp_path / "maccor.txt"
+    path.write_text("".join(lines), encoding="latin-1", newline="")
+
+    loader = maccor_txt.LOADER(instrument_config={"model": "two"})
+    full = loader.load_since(path).new_raw
+    tail = loader.load_since(path, LoadMarker(row_count=full.height - 1)).new_raw
+
+    assert full["test_time"][-1] == pytest.approx(228591, abs=60)
+    assert tail["test_time"].to_list() == pytest.approx(full["test_time"].to_list()[-1:])

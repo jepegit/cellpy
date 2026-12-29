@@ -35,6 +35,8 @@ logger = logging.getLogger(__name__)
 
 # Clock seconds per elapsed unit: 1 for seconds, 60 for minutes.
 _BETWEEN_SECONDS_AND_MINUTES = 8.0
+# Clock seconds to compare over; time stamps are rounded to whole seconds.
+_CLOCK_WINDOW = 10
 
 
 def forward_fill(
@@ -219,7 +221,7 @@ def minutes_to_seconds(*, time_columns: Sequence[str], clock_column: str) -> Cal
             raise LoaderError(f"conversion to seconds needs vendor columns {missing}; got {sorted(frame.columns)}")
         # Numbers can be text here: the configured decimal mark need not match the file.
         frame = frame.with_columns(pl.col(time_columns).cast(pl.Float64))
-        if clock_column in frame.columns and _is_in_seconds(frame[time_columns[0]], frame[clock_column]):
+        if clock_column in frame.columns and is_in_seconds(frame[time_columns[0]], frame[clock_column]):
             return frame
         return frame.with_columns(pl.col(time_columns) * 60.0)
 
@@ -227,20 +229,29 @@ def minutes_to_seconds(*, time_columns: Sequence[str], clock_column: str) -> Cal
     return hook
 
 
-def _is_in_seconds(elapsed: pl.Series, clock: pl.Series) -> bool:
+def is_in_seconds(elapsed: pl.Series, clock: pl.Series) -> bool:
     """Whether ``elapsed`` runs as fast as ``clock`` counted in seconds.
 
-    The median over the rows is used, so that a pause in the test, where only
-    the clock runs, does not count.
+    The two are compared over windows of some seconds, as rows can be closer
+    than the whole seconds of the clock. The median over the windows is used,
+    so that a pause in the test, where only the clock runs, does not count.
     """
-    clock_seconds = pd.to_datetime(clock.to_pandas(), errors="coerce").diff().dt.total_seconds()
-    elapsed_diff = elapsed.to_pandas().diff()
-    # The clock has whole seconds: closer rows say nothing about the rate.
-    usable = (clock_seconds >= 2) & (elapsed_diff > 0)
-    if not usable.any():
+    times = pd.DataFrame(
+        {
+            "clock": pd.to_datetime(clock.to_pandas(), errors="coerce"),
+            "elapsed": elapsed.cast(pl.Float64).to_pandas(),
+        }
+    ).dropna()
+    if times.empty:
         return False
-    clock_per_elapsed = (clock_seconds[usable] / elapsed_diff[usable]).median()
-    return clock_per_elapsed < _BETWEEN_SECONDS_AND_MINUTES
+    times["clock"] = (times["clock"] - times["clock"].iloc[0]).dt.total_seconds()
+    window = times["clock"] // _CLOCK_WINDOW
+    # The last row closes the last window, which is all there is in a short file.
+    ends = times[(window != window.shift()) | (times.index == times.index[-1])].diff()
+    usable = ends[(ends["clock"] >= 2) & (ends["elapsed"] > 0)]
+    if usable.empty:
+        return False
+    return (usable["clock"] / usable["elapsed"]).median() < _BETWEEN_SECONDS_AND_MINUTES
 
 
 def state_splitter(
