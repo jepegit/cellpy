@@ -17,6 +17,8 @@ something specific. If you just want the one-liner, start with
   and how to save the figure
 - [Understand the step table](step_table.md) — how cellpy decides what a
   step is, and how to correct it when it gets it wrong
+- [Clean raw data](cleaning.md) — remove spikes, interpolate or downsample,
+  and get the original back
 - [Compute incremental capacity and differential voltage](ica.md) — dQ/dV
   (`dqdv`) and dV/dQ (`dvdq`), plus plot and collect
 - [Get your data out](exporting.md) — cellpy files, Excel, CSV, BDF, and
@@ -32,8 +34,10 @@ something specific. If you just want the one-liner, start with
   BatBase (or another metadata source plugin) supply mass, area, nominal
   capacity and cell type
 
-**Extending cellpy**
+**Programming with cellpy**
 
+- [Use cellpy in your own Python code](python_projects.md) — stable names,
+  errors, settings, logging and types, for scripts, packages and apps
 - [Write an instrument loader plugin](writing_a_loader_plugin.md) —
   add support for a cycler cellpy does not ship
 - [Write a CLI plugin](writing_a_cli_plugin.md) — add commands under

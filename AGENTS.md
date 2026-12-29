@@ -201,6 +201,10 @@ Quick facts:
   Raw pointers with `size`/`mtime` stay on `external_links[src].file_refs`;
   `update()` / `refresh()` skip the remote `stat` while they match what was
   loaded (`force=True` or a differing value → stat/reload as usual).
+  Other way (#1438): `c.push_meta("batbase", dry_run=True)` shows, and without
+  `dry_run` sends, which files the cell was loaded from; only on this call.
+  `b.push_meta("batbase")` → `{label: MetaRecord | exception}`. A source
+  without `register(record)` ⇒ `MetadataPushNotSupported` (BatBase today).
  Stored share URIs (`smb://…`) → local mount per machine:
  `CELLPY_URI_MAP="smb://lab-share/pec=/mnt/pec;…"` (or `config.paths.uri_map`;
  env wins, longest whole-segment prefix). Opens the mapped path; `files`
@@ -217,6 +221,10 @@ Quick facts:
   loader; a `UserWarning` names the columns and how many cycles carried over
   (#989). `.cellpy` files written by cellpy ≤ 2.1.5 keep the un-rebased raw;
   regenerate them from raw (`batch.load(..., force_raw_file=True)`).
+- One step versus time: `c.get_step_data(cycle=1, step="charge", pick=0)` →
+  `time` (from 0; `time_start=None` = raw test time), `potential`, `current`,
+  `step_time`, `test_time`, ids. `step` = exact type, `"ocv"`, step number or
+  a list; `pick` = one of the matching steps per cycle (#155).
 - Opt-in SOC: `c.add_soc()` adds `soc_start` / `soc_end` and `ah_balance_*`
   (Ah) on the summary from per-cycle charge−discharge vs `nom_cap_abs`
   (default anchor `first_full_state`; resets per `test_id`).
@@ -243,6 +251,15 @@ Quick facts:
   → one row per rest-then-pulse step: `r_first`, `r_<t>s`, `censored_<t>s`
   (pulse ended or went CV before t), `r_end`, `v_rest_end`, `i_pulse`, in Ω
   from the rest-end voltage. Raw-row based; `add_step_ir` is step-table based.
+- Clean raw data (#1436): `c.clean.remove_spikes(threshold=0.05, column=None,
+  window=5)`, `c.clean.interpolate(every=10)`, `c.clean.downsample(every=60)`
+  (seconds) each return a **new** cell with remade steps/summary; the original
+  raw stays in memory. `c.history()` (recipe), `c.is_original()`,
+  `c.revert_to_original()` (new cell). `update()` / `append_raw()` add rows to
+  the original and apply the recipe again. `save()` on a cleaned cell raises:
+  revert, or `save(path, only_processed=True)` under a new `.cellpy` name (that
+  file has no original raw: no revert, update or more cleaning). `merge`,
+  `reset_counters_at` and `cycle_opening` go before cleaning.
 - Pulse loop that never resets the counter (#1297): opt-in
   `c.reset_counters_at(cuts=[(test_id, cycle_num, step_num[, visit])],
   columns=("discharge",))` restarts the raw capacity and energy counters at

@@ -21,6 +21,9 @@ Adapters satisfy the `MetadataSource` Protocol and declare a
 onto a cell. A record may carry `FileRef` pointers to the test's files
 (#1107); `cellpy.get(source=...)` / `CellpyCell.from_source` open them
 directly and `batch.from_source` builds journal pages from them.
+A source that also has `register(record)` (`SupportsMetadataPush`) can receive
+the file pointers of a loaded cell: `CellpyCell.push_meta` / `Batch.push_meta`
+(#1438).
 
 ::: cellpy.readers.metadata_sources.contract
 

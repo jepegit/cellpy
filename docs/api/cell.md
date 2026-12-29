@@ -229,6 +229,10 @@ Columns from the raw frame, for a whole test or one cycle/step (the `sget_` vari
     options:
       heading_level: 3
 
+::: cellpy.readers.cellreader.CellpyCell.get_step_data
+    options:
+      heading_level: 3
+
 ::: cellpy.readers.cellreader.CellpyCell.sget_voltage
     options:
       heading_level: 3
@@ -286,6 +290,34 @@ Return a new cell with only part of the test.
       heading_level: 3
 
 ::: cellpy.readers.cellreader.CellpyCell.mod_raw_split_cycle
+    options:
+      heading_level: 3
+
+## Cleaning raw data
+
+`c.clean` holds the cleaning steps. Guide: [Clean raw data](../guides/cleaning.md).
+
+::: cellpy.readers.cellreader.CellpyCell.clean
+    options:
+      heading_level: 3
+
+::: cellpy.readers.curation.Cleaner
+    options:
+      heading_level: 3
+
+::: cellpy.readers.cellreader.CellpyCell.history
+    options:
+      heading_level: 3
+
+::: cellpy.readers.curation.CleaningStep
+    options:
+      heading_level: 3
+
+::: cellpy.readers.cellreader.CellpyCell.is_original
+    options:
+      heading_level: 3
+
+::: cellpy.readers.cellreader.CellpyCell.revert_to_original
     options:
       heading_level: 3
 

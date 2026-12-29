@@ -267,7 +267,8 @@ class BatmoConfig(BaseModel):
 class InstrumentsConfig(BaseModel):
     """Instrument settings (legacy capitalized instrument keys preserved)."""
 
-    tester: str | None = None
+    # Same default as in ``.cellpy_prms_default.conf`` (#165).
+    tester: str | None = "arbin_res"
     custom_instrument_definitions_file: str | None = None
     Arbin: ArbinConfig = Field(default_factory=ArbinConfig)
     Maccor: MaccorConfig = Field(default_factory=MaccorConfig)

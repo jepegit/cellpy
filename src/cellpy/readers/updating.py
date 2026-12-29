@@ -34,7 +34,7 @@ import cellpy.internals.connections as internals
 from cellpy.exceptions import EmptyRawFile, LoaderError, NoDataFound
 from cellpy.parameters.internal_settings import raw_limits_are_recorded
 from cellpy.readers import data_structures as ds
-from cellpy.readers import externals, merger, raw_loading, summaries, summary_extras
+from cellpy.readers import curation, externals, merger, raw_loading, summaries, summary_extras
 from cellpy.readers.raw_loading import DB_READER_INSTRUMENTS
 
 if TYPE_CHECKING:
@@ -76,6 +76,12 @@ def update(cell: "CellpyCell", /, force=False, reapply_counter_resets=None, **lo
         logger.info("update: raw source(s) unchanged")
         return False
 
+    curation.refuse_only_processed(data, "update()")
+    if curation.has_original(cell):
+        return update_original(
+            cell, lambda: update(cell, force=True, reapply_counter_resets=reapply_counter_resets, **loader_kwargs)
+        )
+
     raw_loading.ensure_loader(cell, **loader_kwargs)
 
     from cellpy.readers.instruments.contract import SupportsIncrementalLoad
@@ -103,6 +109,32 @@ def update(cell: "CellpyCell", /, force=False, reapply_counter_resets=None, **lo
         except (ValueError, LoaderError) as exc:
             logger.info(f"update: incremental path declined ({exc}); reloading")
     return _update_full_reload(cell, fids, reapply_counter_resets, **loader_kwargs)
+
+
+def update_original(cell: "CellpyCell", add_rows):
+    """Run ``add_rows`` on the original data of a cleaned cell, and apply the recipe again (#1436).
+
+    ``add_rows`` takes no arguments and adds raw rows to ``cell``. Returns what
+    it returns; a false value means that no rows were added. If anything fails,
+    the cell is as it was before.
+    """
+    cleaned, load_marker, source_complete = cell.data, cell._load_marker, cell.source_complete
+    recipe = cleaned.cleaning_steps
+    cell.data = curation.copy_data(cleaned)
+    try:
+        curation.put_original_back(cell)
+        result = add_rows()
+        if result:
+            curation.apply_recipe(cell, recipe)
+    except BaseException:
+        cell.data, cell._load_marker, cell.source_complete = cleaned, load_marker, source_complete
+        raise
+    if not result:
+        # Same rows, but the size and time of the raw file may have been noted.
+        cleaned.raw_data_files = cell.data.raw_data_files
+        cleaned.raw_data_files_length = cell.data.raw_data_files_length
+        cell.data = cleaned
+    return result
 
 
 def _raw_sources_changed(cell: "CellpyCell", fids) -> bool:
@@ -142,7 +174,7 @@ def _source_file_hint(cell: "CellpyCell", fid):
     by_name = []
     for source_name, link in links.items():
         for ref in getattr(link, "file_refs", ()) or ():
-            if _uri_is_path(ref.uri, fid.full_name):
+            if uri_is_path(ref.uri, fid.full_name):
                 return source_name, ref
             if fid.name and _uri_basename(ref.uri) == fid.name:
                 by_name.append((source_name, ref))
@@ -152,7 +184,7 @@ def _source_file_hint(cell: "CellpyCell", fid):
 
 
 def ref_points_at(ref, full_names) -> bool:
-    if any(_uri_is_path(ref.uri, name) for name in full_names):
+    if any(uri_is_path(ref.uri, name) for name in full_names):
         return True
     base = _uri_basename(ref.uri)
     return any(_uri_basename(name) == base for name in full_names)
@@ -402,6 +434,9 @@ def append_raw(cell: "CellpyCell", /, file_names, **loader_kwargs) -> list:
     if not new_files:
         logger.info("append_raw: every file is already part of this cell")
         return []
+    curation.refuse_only_processed(cell.data, "append_raw()")
+    if curation.has_original(cell):
+        return update_original(cell, lambda: append_raw(cell, new_files, **loader_kwargs))
     if len(new_files) > config.reader.max_raw_files_to_merge:
         raise ValueError(
             f"Too many new raw files to append in memory in one call ({len(new_files)}; max allowed is"
@@ -608,7 +643,7 @@ def _uri_basename(uri) -> str:
     return str(uri).replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
 
 
-def _uri_is_path(uri, full_name) -> bool:
+def uri_is_path(uri, full_name) -> bool:
     """Does a `FileRef.uri` name the same file as a `FileID.full_name`?
 
     The URI is also tried through `local_path` (``CELLPY_URI_MAP``, #1222),

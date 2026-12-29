@@ -215,6 +215,8 @@ placeholder 1.0 would drive the C-rates. Profile table:
 Useful methods on `CellpyCell` (non-exhaustive):
 
 - `get_cycle_numbers()` — list of cycle indices
+- `get_step_data(cycle=1, step="charge", pick=0)`: voltage and current versus
+  time for one step (`time` starts at 0; `time_start=None` keeps the test time).
 - `get_cap(...)` / capacity–voltage style extracts (see API / examples).
   After a raw load, each cycle's raw capacity starts at 0. Testers that forgot
   a reset (1.x plotted doubled capacity) are rebased on load for every loader;
@@ -247,6 +249,15 @@ Useful methods on `CellpyCell` (non-exhaustive):
   → one row per rest-then-pulse step: `r_first`, `r_<t>s`, `censored_<t>s`
   (pulse ended or went CV before t), `r_end`, `v_rest_end`, `i_pulse`, in Ω
   from the rest-end voltage. Raw-row based; `add_step_ir` is step-table based.
+- Clean raw data (#1436): `c.clean.remove_spikes(threshold=0.05, column=None,
+  window=5)`, `c.clean.interpolate(every=10)`, `c.clean.downsample(every=60)`
+  (seconds) each return a **new** cell with remade steps/summary; the original
+  raw stays in memory. `c.history()` (recipe), `c.is_original()`,
+  `c.revert_to_original()` (new cell). `update()` / `append_raw()` add rows to
+  the original and apply the recipe again. `save()` on a cleaned cell raises:
+  revert, or `save(path, only_processed=True)` under a new `.cellpy` name (that
+  file has no original raw: no revert, update or more cleaning). `merge`,
+  `reset_counters_at` and `cycle_opening` go before cleaning.
 - Pulse loop that never resets the counter (#1297): opt-in
   `c.reset_counters_at(cuts=[(test_id, cycle_num, step_num[, visit])],
   columns=("discharge",))` restarts the raw capacity and energy counters at
@@ -444,6 +455,16 @@ Useful methods on `CellpyCell` (non-exhaustive):
   The mapped path is opened; `external_links[source].files` keeps the stored
   URI. An unmapped unsupported scheme raises `ValueError` naming the setting.
   Helper: `metadata_sources.local_path(uri)`.
+- `push_meta(source, external_id=None, dry_run=False)` — tell the source which
+  files the cell was loaded from (path, size, modification time and loader per
+  raw file, and the `.cellpy` file if one was opened). Use `dry_run=True` first
+  and show the user the returned `MetaRecord`; the real call writes to a shared
+  database, so make it only when the user asks. Loading and saving never push.
+  Every failure raises: `MetadataPushNotSupported` when the source can only be
+  read (the BatBase adapter, so far), `MetadataSourceAuthError`,
+  `UnknownMetadataSource`. Batch: `b.push_meta(source, labels=None,
+  dry_run=False)` returns `{label: MetaRecord}`, with the exception object for
+  a cell that failed.
 - `save` / `to_csv` / Excel helpers — persist for the user's workflow
 
 Deeper shape docs: [Data structure](../fundamentals/data_structure.md).

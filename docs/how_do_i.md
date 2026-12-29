@@ -91,6 +91,9 @@ plugin.
 → [Writing a custom loader](examples/07_custom_loaders.md) ·
 [Loader plugin](guides/writing_a_loader_plugin.md)
 
+**…use cellpy in my own Python package or app?**
+→ [Use cellpy in your own Python code](guides/python_projects.md)
+
 **…add my own `cellpy` subcommands?**
 Declare a `[project.entry-points."cellpy.cli_plugins"]` entry. The entry-point
 name is the command.
@@ -145,11 +148,14 @@ c.mass = 0.704
 c.refresh_after("mass")
 ```
 
-**…tell cellpy this is a full cell, not a half cell?**
+**…tell cellpy this is a full cell, or an anode half cell?**
 
 ```python
-c = cellpy.get("my_cell.res", cycle_mode="full_cell")
+c = cellpy.get("my_cell.res", cycle_mode="full_cell")   # or "anode"
 ```
+
+The default is `full_cell` for PEC, Neware and Maccor files, and `anode` for
+the others.
 
 **…set the electrode area, for areal capacities?**
 
@@ -173,6 +179,25 @@ c.refresh_after()
 ```
 
 → [Pull cell metadata from a lab database](guides/metadata_sources.md)
+
+**…tell our lab database which files I loaded?**
+
+```python
+c.push_meta("batbase", dry_run=True)   # look at it first; nothing is sent
+c.push_meta("batbase")                 # needs a connector that can receive it
+```
+
+→ [Send the file list back](guides/metadata_sources.md#6-send-the-file-list-back)
+
+**…remove spikes from the raw data, or make it smaller?**
+
+```python
+cleaned = c.clean.remove_spikes(threshold=0.05)   # volt
+smaller = c.clean.downsample(every=60)            # seconds
+original = cleaned.revert_to_original()
+```
+
+`c` itself is not changed. → [Clean raw data](guides/cleaning.md)
 
 ---
 
@@ -315,6 +340,18 @@ c.data.steps.query(f"{c.schema.steps.step_type}=='discharge'")
 ```
 
 → [Understand the step table](guides/step_table.md)
+
+**…get voltage and current versus time for one step?**
+
+```python
+c.get_step_data(cycle=1, step="charge", pick=0)               # first charge step, time from 0
+c.get_step_data(cycle=1, step=["charge", "cv_charge"])        # CC and CV part together
+c.get_step_data(cycle=[1, 2, 3], step="discharge", time_start=None)  # time as in the raw data
+```
+
+The columns are `time`, `potential` and `current`, plus the cycle, the step and
+the raw `step_time` and `test_time`. `pick=-1` gives the last such step in each
+cycle. `step` can also be a step number.
 
 ---
 
@@ -496,8 +533,9 @@ cellpy info --config     # look for filelogdir
 The mass defaults to 1.0 mg. Set it, then `c.refresh_after("mass")`.
 
 **…fix charge and discharge being swapped?**
-`cycle_mode` defaults to `"anode"`. Set `cycle_mode="full_cell"`, then
-`c.refresh_after("cycle_mode")`.
+The `cycle_mode` is wrong for your cell. Set `c.cycle_mode = "full_cell"` (or
+`"anode"`), then `c.refresh_after("cycle_mode")`.
+→ [Which default you get](troubleshooting.md#charge-and-discharge-look-swapped-and-the-coulombic-efficiency-is-upside-down)
 
 **…fix a step cellpy classified wrongly?**
 

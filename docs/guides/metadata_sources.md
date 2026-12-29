@@ -247,6 +247,39 @@ machine. The same map applies to `batch.from_source(...)` journal rows. To do
 the mapping yourself, use
 `cellpy.readers.metadata_sources.local_path(uri)`.
 
+## 6. Send the file list back
+
+cellpy can also tell the database which files a cell was loaded from. It does
+so only when you call `push_meta`, never when you load or save. Look first:
+
+```python
+record = c.push_meta("batbase", dry_run=True)   # nothing is sent
+record.external_id                              # the database's id for the cell, or None
+record.test                                     # {'cell_name': 'SAL_010'}
+for f in record.files:
+    print(f.kind, f.uri, f.size, f.mtime, f.loader)
+
+c.push_meta("batbase")                          # send it
+```
+
+Each raw file is sent with its path, size, modification time and loader. The
+`.cellpy` file is included if you opened one. No masses or other metadata are
+sent. A file that the database pointed at is sent with the database's own
+address for it (`smb://…`); any other file is sent with the path on your
+machine, so check that others can use it.
+
+The id comes from an earlier `fetch_meta`, or give it yourself with
+`external_id="42"`. The answer's id is kept in `c.external_links`, so save the
+cell if you want to use it later.
+
+For a batch, `b.push_meta("batbase", dry_run=True)` returns one record per
+loaded cell, by label. A cell that fails gets the exception instead of a
+record, and the others are still sent.
+
+Unlike `fetch_meta`, a push that fails always raises. **`MetadataPushNotSupported`**
+means that the connector can only read. That is the case for the BatBase
+connector so far.
+
 ## Batch workflows
 
 The batch utility resolves metadata through the same layers, so a journal
@@ -284,4 +317,6 @@ The plugin contract (`MetadataSource`, `MetaQuery`, `MetaRecord`, the
 `cellpy.metadata_sources` entry-point group) is documented in the
 [API reference](../api/readers.md#external-metadata-sources) and in
 `cellpy.readers.metadata_sources.testing.check_metadata_source`, a conformance
-check you can run against your own source.
+check you can run against your own source. To let `push_meta` work, add the
+method `register(record) -> str` to the source: it stores `record.files` and
+returns the source's id (`SupportsMetadataPush`).

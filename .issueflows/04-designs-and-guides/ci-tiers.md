@@ -26,7 +26,7 @@ when you discover a gap). See [`tests/README.md`](../../tests/README.md).
 **When:** Mondays 03:00 UTC, or **Actions → CI (scheduled) → Run workflow**.
 
 **What:** full conda pytest matrix (Linux / macOS-14 / Windows with ACE), pip-install
-matrix, nbmake notebook (Linux, `continue-on-error`), conda-forge install check,
+matrix, all tutorial notebooks (Linux, uv), conda-forge install check,
 and the benchmark compare job.
 Local day-to-day work stays on **uv**; do not run this conda matrix unless the
 issue is specifically about conda install / those env files.

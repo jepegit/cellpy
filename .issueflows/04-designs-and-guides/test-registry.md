@@ -308,6 +308,9 @@ current issue**. `/iflow-doctor` may audit the whole suite against this table.
 | tests/test_metadata_sources.py::test_cell_fetch_meta_applies_record_and_links | yes | | CellpyCell.fetch_meta / external_links | #784 | uses `cell` fixture |
 | tests/test_metadata_sources.py::test_external_links_survive_save_and_load | no | | v9 meta.json external_links | #784 | save/get round-trip |
 | tests/test_metadata_sources.py (other 29) | no | | contract validation, registry discovery, conformance kit, resolver ordering | #784 | offline |
+| tests/test_push_meta.py::test_push_sends_the_raw_file_and_the_cell_name | yes | yes | cell_metadata.push_meta | #1438 | loads testdata pec.csv |
+| tests/test_push_meta.py::test_loading_saving_and_updating_never_push | yes | yes | get / save / update / fetch_meta | #1438 | a push only happens on an explicit call |
+| tests/test_push_meta.py::test_a_source_without_push_support_gives_a_clear_error | yes | yes | registry.get_push_source | #1438 | also in a dry run |
 | tests/test_metadata_source_files.py::test_file_refs_are_coerced_and_ordered | yes | yes | MetaRecord.files / FileRef | #1107 | contract shape |
 | tests/test_metadata_source_files.py::test_validate_record_rejects_bad_file_refs | yes | yes | validate_record file checks | #1107 | adapter conformance |
 | tests/test_metadata_source_files.py::test_get_from_source_opens_pointed_files_without_filefinder | yes | yes | cellpy.get(source=) | #1107 | monkeypatched filefinder raises |
@@ -332,7 +335,7 @@ current issue**. `/iflow-doctor` may audit the whole suite against this table.
 | tests/test_uri_map.py::test_root_like_mapped_folders_work | yes | yes | metadata_sources.uri_map._join_inside containment | #1222 | roots `/`, `.`, `C:/`, `../data`, ssh; traversal still refused |
 | tests/test_uri_map.py::test_unmapped_unsupported_scheme_names_the_setting | yes | yes | metadata_sources.uri_map.local_path | #1222 | error names CELLPY_URI_MAP |
 | tests/test_uri_map.py::test_env_wins_over_config | yes | yes | metadata_sources.uri_map.configured_uri_map | #1222 | env vs config.paths.uri_map |
-| tests/test_uri_map.py::test_get_from_source_opens_the_mapped_path_and_keeps_the_stored_uri | yes | yes | cellreader._resolve_from_source / _uri_is_path | #1222 | loads testdata pec.csv via smb:// URI, then update() |
+| tests/test_uri_map.py::test_get_from_source_opens_the_mapped_path_and_keeps_the_stored_uri | yes | yes | cellreader._resolve_from_source / uri_is_path | #1222 | loads testdata pec.csv via smb:// URI, then update() |
 | tests/test_uri_map.py::test_batch_pages_get_local_names_and_links_keep_stored_uris | yes | yes | batch.source.pages_from_records | #1222 | offline |
 | tests/test_uri_map.py (other 4) | no | | bad entries, dot segments, file://, unmapped get error | #1222 | |
 | tests/test_docstring_sections.py::test_docstrings_use_plural_examples_section | yes | yes | docstring `Examples:` titles under `src/cellpy` (griffe parses only the plural) | #1128 | stdlib `ast` scan, <1 s; stops the API-docs blockquote regression |

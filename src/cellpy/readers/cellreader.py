@@ -13,47 +13,36 @@ Examples:
 
 import cellpy.config as config
 
-import collections
 import copy
 import logging
-import numbers
-import os
-import sys
-import time
 import datetime
 import warnings
-from pathlib import Path
 from typing import Union, List, Optional, Iterable, Any
-
-import numpy as np
-from pint import UndefinedUnitError
 
 from . import externals as externals
 from cellpy.readers import data_structures as ds
 from cellpy.exporters import tabular as exporters_tabular
 from cellpy.readers import capacity_curves
+from cellpy.readers import cell_files
+from cellpy.readers import cell_metadata
+from cellpy.readers import curation
 from cellpy.readers import merger
+from cellpy.readers import queries
 from cellpy.readers import raw_loading
 from cellpy.readers import slicing
 from cellpy.readers import step_tables
 from cellpy.readers import summaries
-from cellpy.readers import test_meta
 from cellpy.readers import updating
 import cellpy.internals.connections as internals
 
-from cellpy.readers.raw_loading import DB_READER_INSTRUMENTS
+from cellpy.readers.opening import PlaceholderMetadataWarning, get  # noqa: F401 - imported from here by apps
+from cellpy.readers.raw_loading import DB_READER_INSTRUMENTS  # noqa: F401 - imported from here by tests and apps
 from cellpy.readers.summaries import (  # noqa: F401 - imported from here by apps
     DIGITS_C_RATE,
     SUMMARY_META_DEPENDENCIES,
     normalize_summary_meta_fields,
 )
-from cellpy.exceptions import (
-    DeprecatedFeature,
-    EmptyRawFile,
-    LoaderError,
-    MixedCycleModesError,
-    NoDataFound,
-)
+from cellpy.exceptions import NoDataFound
 from cellpy.parameters.cell_schema import CellSchema
 from cellpy.parameters.internal_settings import (
     get_cellpy_units,
@@ -62,7 +51,6 @@ from cellpy.parameters.internal_settings import (
     headers_summary,
     raw_limits_are_recorded,
     get_default_output_units,
-    PICKLE_PROTOCOL,
     CellpyUnits,
 )
 
@@ -72,10 +60,6 @@ from cellpy.parameters.internal_settings import (
 # cellpy-core's __init__ is intentionally empty, so import submodules.
 from cellpycore import units as core_units
 from cellpycore.config import STEP_TYPES, StepDirection
-
-from cellpy.readers.cellpy_file import fids as cellpy_file_fids
-from cellpy.readers.cellpy_file import read as cellpy_file_read
-from cellpy.readers.cellpy_file import write as cellpy_file_write
 
 
 
@@ -97,42 +81,6 @@ _module_logger = logging.getLogger(__name__)
 #     """Convert value to pint quantity."""
 #     ureg, Q = ds.get_pint_unit_registry()
 #     return Q(value, *args, **kwargs)
-
-
-# The cell attribute each specific mode scales on (#1223).
-_SCALE_ATTRIBUTES = {
-    "gravimetric": "mass",
-    "areal": "active_electrode_area",
-    "volumetric": "volume",
-}
-
-
-def _has_non_positive_scale(dataset, value, mode) -> bool:
-    """Check if the value a specific mode scales on is zero or negative.
-
-    A metadata source can give a mass (or area, volume) of 0 when the value
-    is not stored. It cannot be used for scaling, so it is treated as missing
-    and a warning is logged (#1223).
-    """
-    attribute = _SCALE_ATTRIBUTES.get(mode)
-    if attribute is None:
-        return False
-    if value is not None:
-        scale, source = value, "given as value"
-    else:
-        scale, source = getattr(dataset, attribute, None), "from the cell metadata"
-    if isinstance(scale, str):
-        try:
-            scale = core_units.Q(scale).magnitude
-        except Exception:
-            # cellpycore reports strings it cannot parse
-            return False
-    if not isinstance(scale, numbers.Real) or scale > 0:
-        return False
-    _module_logger.warning(
-        f"{attribute} is {scale} ({source}): {mode} values will be NaN"
-    )
-    return True
 
 
 class CellpyCell:
@@ -340,11 +288,11 @@ class CellpyCell:
         self.forced_errors = 0
 
         self.file_names = filenames or []
-        if not self._is_listtype(self.file_names):
+        if not isinstance(self.file_names, (list, tuple)):
             self.file_names = [self.file_names]
 
         self.selected_scans = selected_scans or []
-        if not self._is_listtype(self.selected_scans):
+        if not isinstance(self.selected_scans, (list, tuple)):
             self.selected_scans = [self.selected_scans]
 
         self.overwrite_able = True  # attribute that prevents saving to the same filename as loaded from if False
@@ -437,25 +385,6 @@ class CellpyCell:
         self._cell_name = n
         self.data.cell_name = n
 
-    def _invent_a_cell_name(self, filename=None, override=False):
-        if filename is None:
-            self.cell_name = self.data.cell_name or "nameless"
-            return
-        if self.cell_name and not override:
-            return
-        if isinstance(filename, (list, tuple)):
-            names = [internals.OtherPath(n).stem for n in filename]
-            names = [
-                n.replace(" ", "_").replace("-", "_").replace(".", "_") for n in names
-            ]
-            names = list(dict.fromkeys(names))  # unique, in file order
-            if len(names) == 1:
-                self.cell_name = names[0]
-            else:
-                self.cell_name = "-".join(names)
-        else:
-            self.cell_name = internals.OtherPath(filename).stem
-
     @property
     def mass(self):
         """Active-material mass.
@@ -468,7 +397,7 @@ class CellpyCell:
 
     @mass.setter
     def mass(self, m):
-        self.data.mass = self._dump_cellpy_unit(m, "mass")
+        self.data.mass = cell_metadata.parse_cellpy_unit(self, m, "mass")
 
     @property
     def active_mass(self):
@@ -477,7 +406,7 @@ class CellpyCell:
 
     @active_mass.setter
     def active_mass(self, m):
-        self.data.mass = self._dump_cellpy_unit(m, "mass")
+        self.data.mass = cell_metadata.parse_cellpy_unit(self, m, "mass")
 
     @property
     def tot_mass(self):
@@ -486,7 +415,7 @@ class CellpyCell:
 
     @tot_mass.setter
     def tot_mass(self, m):
-        self.data.tot_mass = self._dump_cellpy_unit(m, "mass")
+        self.data.tot_mass = cell_metadata.parse_cellpy_unit(self, m, "mass")
 
     @property
     def active_electrode_area(self):
@@ -500,7 +429,7 @@ class CellpyCell:
 
     @active_electrode_area.setter
     def active_electrode_area(self, a):
-        self.data.active_electrode_area = self._dump_cellpy_unit(a, "area")
+        self.data.active_electrode_area = cell_metadata.parse_cellpy_unit(self, a, "area")
 
     @property
     def nom_cap(self):
@@ -510,10 +439,10 @@ class CellpyCell:
     @nom_cap.setter
     def nom_cap(self, c):
         # "350 mAh/g" says that the capacity is gravimetric; a number says nothing
-        specifics = _nom_cap_specifics_from_unit(c)
+        specifics = cell_metadata.nom_cap_specifics_from_unit(c)
         if specifics is not None:
             self.nom_cap_specifics = specifics
-        self.data.nom_cap = self._dump_cellpy_unit(c, "nominal_capacity")
+        self.data.nom_cap = cell_metadata.parse_cellpy_unit(self, c, "nominal_capacity")
 
     @property
     def nominal_capacity(self):
@@ -534,23 +463,6 @@ class CellpyCell:
         self.nom_cap = c
 
     # TODO: move this outside of the class
-    def _dump_cellpy_unit(self, value, parameter):
-        """Parse for unit, update cellpy_units class, and return magnitude."""
-        if isinstance(value, numbers.Number):
-            return value
-        _module_logger.critical(f"Parsing {parameter} ({value})")
-
-        try:
-            c = ds.Q(value)
-            c_unit = c.units
-            self.cellpy_units[parameter] = f"{c_unit}"
-            _module_logger.critical(f"Updated your cellpy_units['{parameter}'] to '{c_unit}'")
-            c = c.magnitude
-        except ValueError:
-            _module_logger.debug(f"Could not parse {value}")
-            return
-        return c
-
     @property
     def nom_cap_specifics(self):
         """Returns the nominal capacity specific"""
@@ -558,24 +470,7 @@ class CellpyCell:
 
     @nom_cap_specifics.setter
     def nom_cap_specifics(self, c):
-        if c.lower() == "areal":
-            self.cellpy_units.nominal_capacity = (
-                f"{self.cellpy_units.charge}/{self.cellpy_units.specific_areal}"
-            )
-        elif c.lower() == "gravimetric":
-            self.cellpy_units.nominal_capacity = (
-                f"{self.cellpy_units.charge}/{self.cellpy_units.specific_gravimetric}"
-            )
-        elif c.lower() == "volumetric":
-            self.cellpy_units.nominal_capacity = (
-                f"{self.cellpy_units.charge}/{self.cellpy_units.specific_volumetric}"
-            )
-        elif c.lower() == "absolute":
-            self.cellpy_units.nominal_capacity = f"{self.cellpy_units.charge}"
-        else:
-            _module_logger.warning(f"Unknown nominal capacity specific: {c}")
-            return
-        self.data.meta_common.nom_cap_specifics = c.lower()
+        cell_metadata.set_nom_cap_specifics(self, c)
 
     @property
     def raw_units(self):
@@ -623,7 +518,11 @@ class CellpyCell:
     def empty(self):
         """Gives True if the CellpyCell object is empty (or non-functional)"""
 
-        return not self._validate_cell()
+        try:
+            _ = self.data
+        except NoDataFound:
+            return True
+        return False
 
     @classmethod
     def from_source(cls, source, key=None, *, kind="cell_name", project=None, **kwargs):
@@ -655,26 +554,7 @@ class CellpyCell:
 
         new_cell = cls(initialize=True)
         if cell is not None:
-            # A copy, so that naming the new cell does not rename the original.
-            new_cell.data.meta_common = copy.copy(cell.data.meta_common)
-            new_cell.data.meta_test_dependent = cell.data.meta_test_dependent
-            new_cell.data._extra_tests = dict(cell.data._extra_tests)
-            new_cell.data._active_test_id = cell.data._active_test_id
-            new_cell.data._provenance = dict(cell.data._provenance)
-            new_cell.data.external_links = dict(
-                getattr(cell.data, "external_links", None) or {}
-            )
-            new_cell.data.cycle_opening = getattr(cell.data, "cycle_opening", None)
-            new_cell.data.counter_resets = list(getattr(cell.data, "counter_resets", None) or [])
-
-            new_cell.data.raw_data_files = cell.data.raw_data_files
-            new_cell.data.raw_data_files_length = cell.data.raw_data_files_length
-            new_cell.data.raw_units = cell.data.raw_units
-            new_cell.data.raw_limits = cell.data.raw_limits
-            new_cell.data.raw_limits_recorded = getattr(cell.data, "raw_limits_recorded", False)
-
-            new_cell.data.loaded_from = cell.data.loaded_from
-            new_cell.data._raw_id = cell.data.raw_id
+            cell_metadata.copy_metadata(cell, new_cell)
         return new_cell
 
     # The split/drop-cycle helpers live in cellpy.readers.slicing (issue
@@ -682,10 +562,6 @@ class CellpyCell:
     def mod_raw_split_cycle(self, data_points: List) -> None:
         """Split cycle(s) into several cycles. See `cellpy.readers.slicing.mod_raw_split_cycle`."""
         return slicing.mod_raw_split_cycle(self, data_points)
-
-    def _mod_raw_split_cycle(self, data_point: int) -> None:
-        """See `cellpy.readers.slicing._mod_raw_split_cycle`."""
-        return slicing._mod_raw_split_cycle(self, data_point)
 
     def split(self, cycle=None):
         """Split experiment into two sub-experiments. See `cellpy.readers.slicing.split`."""
@@ -874,27 +750,6 @@ class CellpyCell:
             pass
         self._cycle_opening = opening
 
-    def _guard_mixed_cycle_modes(self):
-        """Refuse engine compute when tests present carry different cycle_modes.
-
-        The engine applies one global charge/discharge convention; running it
-        on a merged object mixing e.g. anode and cathode tests would silently
-        apply the wrong convention to some tests (per-test engine
-        polarity is future work).
-        """
-        try:
-            modes = test_meta.cycle_modes_in_data(self.data)
-        except NoDataFound:
-            return
-        if len(modes) > 1:
-            raise MixedCycleModesError(
-                f"tests in this object carry different cycle_modes {sorted(modes)} "
-                f"(test_ids: {self.data.tests.test_ids}); the engine applies one "
-                "global convention, so computing steps/summary would be wrong for "
-                "some tests. Per-test engine polarity is tracked in #507/#510."
-            )
-
-    # TODO: this probably does not need to be here
     def set_raw_datadir(self, directory=None):
         """Set the directory containing the raw data files.
 
@@ -910,17 +765,8 @@ class CellpyCell:
             >>> d.set_raw_datadir(directory)
 
         """
+        return cell_files.set_raw_datadir(self, directory=directory)
 
-        if directory is None:
-            _module_logger.info("No directory name given")
-            return
-        if not os.path.isdir(directory):
-            _module_logger.info(directory)
-            _module_logger.info("Directory does not exist")
-            return
-        self.raw_datadir = directory
-
-    # TODO: this probably does not need to be here
     def set_cellpy_datadir(self, directory=None):
         """Set the directory containing the cellpy files.
 
@@ -936,17 +782,8 @@ class CellpyCell:
             >>> d.set_cellpy_datadir(directory)
 
         """
+        return cell_files.set_cellpy_datadir(self, directory=directory)
 
-        if directory is None:
-            _module_logger.info("No directory name given")
-            return
-        if not os.path.isdir(directory):
-            _module_logger.info("Directory does not exist")
-            return
-        self.cellpy_datadir = directory
-
-    # TODO: this could be moved outside to either utility functions or to a new class:
-    # ----------------- File checking -------------------------
     def check_file_ids(self, rawfiles, cellpyfile, detailed=False):
         """Check the stats for the files (raw-data and cellpy file).
 
@@ -966,158 +803,8 @@ class CellpyCell:
             Bool or dict
 
         """
+        return cell_files.check_file_ids(self, rawfiles=rawfiles, cellpyfile=cellpyfile, detailed=detailed)
 
-        txt = f"Checking file ids - using '{self.filestatuschecker}'"
-        _module_logger.info(txt)
-
-        ids_cellpy_file = self._check_cellpy_file(cellpyfile)
-
-        _module_logger.debug(f"cellpyfile ids: {ids_cellpy_file}")
-
-        if not ids_cellpy_file:
-            # logging.debug("hdf5 file does not exist - needs updating")
-            return False
-
-        ids_raw = self._check_raw(rawfiles)
-
-        if detailed:
-            similar = self._parse_ids(ids_raw, ids_cellpy_file)
-            return similar
-
-        else:
-            similar = self._compare_ids(ids_raw, ids_cellpy_file)
-            if not similar:
-                # logging.debug("hdf5 file needs updating")
-                return False
-            else:
-                # logging.debug("hdf5 file is updated")
-                return True
-
-    def _check_raw(self, file_names, abort_on_missing=False):
-        """Select a subset of cycles from the experiment (CellpyCell object).
-
-        This method should only be used for quick selection of cycles (e.g. for plotting).
-
-        Args:
-            cycles (int or iterable of ints): cycle number(s) to keep.
-
-        Returns:
-            A new CellpyCell object containing only the selected cycles.
-
-        Examples:
-            ```python
-            first_three = c.with_cycles([1, 2, 3])
-            ```
-        """
-
-        strip_file_names = True
-        check_on = self.filestatuschecker
-        if not self._is_listtype(file_names):
-            file_names = [file_names]
-
-        ids = dict()
-        for f in file_names:
-            _module_logger.debug(f"checking raw file {f}")
-            fid = ds.FileID(f)
-            # logging.debug(fid)
-            if fid.name is None:
-                warnings.warn(f"file does not exist: {f}")
-                if abort_on_missing:
-                    sys.exit(-1)
-            else:
-                if strip_file_names:
-                    name = f.name
-                else:
-                    name = f
-                if check_on == "size":
-                    ids[name] = int(fid.size)
-                elif check_on == "modified":
-                    ids[name] = int(fid.last_modified)
-                else:
-                    ids[name] = int(fid.last_modified)
-        return ids
-
-    def _check_cellpy_file(self, filename: "OtherPath"):  # noqa: F821  # pyright: ignore[reportUndefinedVariable]
-        """Get the file-ids for the cellpy_file."""
-
-        if not isinstance(filename, internals.OtherPath):
-            _module_logger.debug("filename must be an OtherPath object")
-            filename = internals.OtherPath(filename)
-
-        use_full_filename_path = False
-        check_on = self.filestatuschecker
-        _module_logger.debug("checking cellpy-file")
-        _module_logger.debug(filename)
-        if not filename.is_file():
-            _module_logger.debug("cellpy-file does not exist")
-            return None
-
-        fid_result = cellpy_file_fids.read_fid_table(filename)
-        if fid_result is None:
-            return None
-
-        raw_data_files, _raw_data_files_length = fid_result
-        txt = "contains %i raw files" % (len(raw_data_files))
-        _module_logger.debug(txt)
-        ids = dict()
-        for fid in raw_data_files:
-            full_name = fid.full_name
-            name = fid.name
-            size = fid.size
-            mod = fid.last_modified
-            _module_logger.debug(f"fileID information for: {full_name}")
-            _module_logger.debug(f"   modified: {mod}")
-            _module_logger.debug(f"   size: {size}")
-
-            if use_full_filename_path:
-                name = full_name
-
-            if check_on == "size":
-                ids[name] = int(fid.size)
-            elif check_on == "modified":
-                ids[name] = int(fid.last_modified)
-            else:
-                ids[name] = int(fid.last_modified)
-        return ids
-
-    @staticmethod
-    def _compare_ids(ids_raw, ids_cellpy_file):
-        similar = True
-        l_res = len(ids_raw)
-        l_cellpy = len(ids_cellpy_file)
-        if l_res == l_cellpy and l_cellpy > 0:
-            for name, value in list(ids_raw.items()):
-                try:
-                    c_value = ids_cellpy_file[name]
-                except KeyError:
-                    _module_logger.debug("KeyError when comparing raw and cellpy file.")
-                    _module_logger.debug(
-                        "Could be due to upper case vs. lower case confusion."
-                    )
-                    similar = False
-                else:
-                    if c_value != value:
-                        similar = False
-        else:
-            similar = False
-
-        return similar
-
-    @staticmethod
-    def _parse_ids(ids_raw, ids_cellpy_file):
-        similar = dict()
-        for name in ids_raw:
-            v_cellpy = ids_cellpy_file.get(name, None)
-            v_raw = ids_raw[name]
-            similar[name] = False
-            if v_raw is not None:
-                if v_raw == v_cellpy:
-                    similar[name] = True
-        return similar
-
-    # ----------------- File checking end --------------------
-
-    # TODO: this could be moved outside to either utility functions or to a new class:
     def from_raw(
         self,
         file_names=None,
@@ -1160,21 +847,6 @@ class CellpyCell:
             **kwargs,
         )
 
-    def _validate_cell(self, level=0):
-        _module_logger.debug("validating test")
-        # simple validation for finding empty datasets - should be expanded to
-        # find not-complete datasets, datasets with missing parameters etc
-        v = True
-        if level == 0:
-            try:
-                _ = self.data
-                return True
-            except NoDataFound:
-                return False
-        return v
-
-    # TODO: this could be moved outside to either utility functions or to a new class:
-    # -------------------- cellpy file handling -------------------------
     def load(
         self,
         cellpy_file,
@@ -1190,6 +862,9 @@ class CellpyCell:
         A v9 file restores ``self.cellpy_units`` from the ``cellpy_units``
         object in ``meta.json``. HDF5 files do not store that object, so the
         units already on the cell stay as they are.
+
+        Opening an HDF5 (v8) file is deprecated and warns; rewrite it with
+        ``cellpy convert``.
 
         Args:
             cellpy_file (OtherPath, str): Full path to the cellpy file.
@@ -1209,62 +884,16 @@ class CellpyCell:
         Returns:
             cellpy.CellpyCell class if return_cls is True
         """
-
-        # This is what happens:
-        # 1) (this is not implemented yet, using only hdf5) chose what file format to load from
-        # 2) in reader (currently only _load_hdf5): check version and select sub-reader.
-        # 3) in sub-reader: read data
-        # 4) in this method: add data to CellpyCell object (i.e. self)
-        for kwarg in kwargs:
-            _module_logger.debug(f"received (still) un-supported keyword argument {kwarg=}")
-
-        _module_logger.debug("loading cellpy-file:")
-        _module_logger.debug(cellpy_file)
-        _module_logger.debug(f"{type(cellpy_file)=}")
-        cellpy_file = internals.OtherPath(cellpy_file)
-        _module_logger.debug(f"using pickle protocol {PICKLE_PROTOCOL}")
-        result = cellpy_file_read.load(
-            cellpy_file,
+        return cell_files.load(
+            self,
+            cellpy_file=cellpy_file,
+            parent_level=parent_level,
+            return_cls=return_cls,
             accept_old=accept_old,
             selector=selector,
-            parent_level=parent_level,
             load_raw=load_raw,
+            **kwargs,
         )
-        data = result.data
-        limits = result
-        _module_logger.debug("cellpy-file loaded")
-
-        if data:
-            self.data = data
-            if self.native_schema:
-                # #511 opt-in: cellpy-file readers emit legacy names; translate
-                # once at the I/O boundary.
-                from cellpy.readers.cellpy_file import (
-                    translate as cellpy_file_translate,
-                )
-
-                cellpy_file_translate.to_native(self.data)
-            raw_loading.restore_raw_limits(self)
-            self.limit_loaded_cycles = limits.limit_loaded_cycles
-            self.limit_data_points = limits.limit_data_points
-            # cellpy_units lives on the cell. v9 meta.json has the mapping;
-            # HDF5 and an empty mapping leave the units already on this cell.
-            stored_units = result.cellpy_units
-            if stored_units:
-                self.cellpy_units.update(stored_units)
-
-        else:
-            # raise LoadError
-            _module_logger.warning("Could not load")
-            _module_logger.warning(str(cellpy_file))
-
-        self._invent_a_cell_name(cellpy_file)
-        self.last_uploaded_from = cellpy_file
-        self.cellpy_file_name = cellpy_file
-        self.last_uploaded_at = datetime.datetime.now()
-
-        if return_cls:
-            return self
 
     def save(
         self,
@@ -1275,12 +904,14 @@ class CellpyCell:
         ensure_step_table=None,
         ensure_summary_table=None,
         cellpy_file_format=None,
+        only_processed=False,
     ):
         """Save the data structure to cellpy-format.
 
         Default on-disk format is **v9** (zip-of-parquet + ``meta.json``,
         ``.cellpy``). Pass ``cellpy_file_format="hdf5"`` / ``"v8"`` or a
-        ``.h5`` / ``.hdf5`` path to write the legacy HDF5 layout.
+        ``.h5`` / ``.hdf5`` path to write the legacy HDF5 layout (deprecated,
+        warns).
 
         The write is atomic: a staged file next to the destination replaces it
         only once complete, so an interrupted save leaves an existing file
@@ -1300,9 +931,17 @@ class CellpyCell:
                 or ``"hdf5"`` / ``"v8"`` for the legacy HDF5 writer. When
                 omitted, inferred from the path suffix (``.h5``/``.hdf5`` →
                 hdf5, otherwise v9).
+            only_processed: (bool) needed to save a cleaned cell (see `clean`).
+                The file gets the cleaned raw data and a note of the recipe,
+                but **not** the original raw data, so give it a name of its
+                own. No effect on a cell that is not cleaned.
 
         Returns:
             None
+
+        Raises:
+            ValueError: if the cell is cleaned and ``only_processed`` is False,
+                or if cleaned data would replace a file with original data.
 
         Examples:
             ```python
@@ -1310,122 +949,70 @@ class CellpyCell:
             c = cellpy.get("my_cell.cellpy")   # load it again
             ```
         """
-        from cellpy.readers.cellpy_file import v9 as cellpy_file_v9
+        return cell_files.save(
+            self,
+            filename=filename,
+            force=force,
+            overwrite=overwrite,
+            extension=extension,
+            ensure_step_table=ensure_step_table,
+            ensure_summary_table=ensure_summary_table,
+            cellpy_file_format=cellpy_file_format,
+            only_processed=only_processed,
+        )
 
-        _module_logger.debug(f"Trying to save cellpy-file to {filename}")
-        _module_logger.info(f" -> {filename}")
+    # -------------------- cleaning (#1436) ------------------------------
 
-        # some checks to find out what you want
-        if overwrite is None:
-            overwrite = self.overwrite_able
+    @property
+    def clean(self) -> curation.Cleaner:
+        """Clean the raw data: ``c.clean.<step>(...)`` returns a new, cleaned cell.
 
-        if ensure_step_table is None:
-            ensure_step_table = self.ensure_step_table
+        The steps are `remove_spikes`, `interpolate` and `downsample`
+        (see `cellpy.readers.curation.Cleaner`). Each adds one entry to
+        the recipe (`history`). The new cell keeps the original raw data in
+        memory, so `revert_to_original` can bring it back, and `update` and
+        `append_raw` add new rows to the original before they apply the recipe
+        again.
 
-        if ensure_summary_table is None:
-            ensure_summary_table = self.ensure_summary_table
+        Cycle numbers and counters are corrected on the original cell first
+        (`cycle_opening`, `reset_counters_at`), and cells are merged before
+        they are cleaned. Saving needs ``only_processed=True`` (see `save`).
 
-        my_data = self.data
-        summary_made = my_data.has_summary
-        if not summary_made and not force and not ensure_summary_table:
-            _module_logger.info("File not saved!")
-            _module_logger.info("You should not save datasets without making a summary first!")
-            _module_logger.info("If you really want to do it, use save with force=True")
-            return
+        Examples:
+            >>> cleaned = c.clean.remove_spikes(threshold=0.05).clean.downsample(every=10)
+            >>> cleaned.history()
+        """
+        return curation.Cleaner(self)
 
-        step_table_made = my_data.has_steps
-        if not step_table_made and not force and not ensure_step_table:
-            _module_logger.info(
-                "File not saved!"
-                "You should not save datasets without making a step-table first!"
-            )
-            _module_logger.info("If you really want to do it, use save with force=True")
-            return
+    def history(self) -> List[curation.CleaningStep]:
+        """The recipe of a cleaned cell: its cleaning steps, in order.
 
-        outfile_all = internals.OtherPath(filename)
-        if outfile_all.is_external:
-            raise ValueError(
-                "Saving to a remote path is not supported. "
-                "Provide a local path (or save locally and upload separately)."
-            )
-        if not outfile_all.suffix:
-            _module_logger.debug("No suffix given - adding one")
-            outfile_all = outfile_all.with_suffix(f".{extension}")
+        Returns:
+            A list of `cellpy.readers.curation.CleaningStep` (``name``,
+            ``params``, ``timestamp``, ``cellpy_version``). Empty if the raw data
+            is the original.
 
-        fmt = (cellpy_file_format or "").lower().strip()
-        suffix = outfile_all.suffix.lower()
-        if not fmt:
-            if suffix in {".h5", ".hdf5"}:
-                fmt = "hdf5"
-            else:
-                fmt = "v9"
-        if fmt in {"h5", "hdf", "hdf5", "v8"}:
-            fmt = "hdf5"
-        elif fmt in {"v9", "cellpy", "zip"}:
-            fmt = "v9"
-        else:
-            _module_logger.warning(
-                f"Unknown cellpy_file_format={cellpy_file_format!r}; using v9"
-            )
-            fmt = "v9"
+        Examples:
+            >>> for step in cleaned.history():
+            ...     print(step)
+            remove_spikes(threshold=0.05, column='potential', window=5)
+        """
+        return curation.history(self)
 
-        if outfile_all.is_file() and not overwrite:
-            _module_logger.critical("File exists - did not save")
-            _module_logger.info(outfile_all)
-            return
+    def is_original(self) -> bool:
+        """True if the raw data has not been cleaned (see `clean`)."""
+        return curation.is_original(self)
 
-        if ensure_step_table:
-            _module_logger.debug("ensure_step_table is on")
-            if not my_data.has_steps:
-                _module_logger.debug("save: creating step table")
-                self.make_step_table()
+    def revert_to_original(self) -> "CellpyCell":
+        """Undo all cleaning: a new cell with the original raw data (see `clean`).
 
-        if ensure_summary_table:
-            _module_logger.debug("ensure_summary_table is on")
-            if not my_data.has_summary:
-                _module_logger.debug("save: creating summary table")
-                self.make_summary()
+        The step table and summary are made again, as `cellpy.get` makes them.
 
-        _module_logger.debug(f"trying to save to file: {outfile_all} (format={fmt})")
-        # The writers stage into a temp file and replace the destination only on
-        # success, so a failure here leaves any existing file untouched (#845).
-        if fmt == "hdf5" and getattr(my_data, "_raw_source", None) and not my_data.has_data:
-            raise ValueError("a cell loaded with load_raw=False can only be saved as v9 .cellpy")
-        try:
-            if fmt == "hdf5":
-                data_to_write = my_data
-                if self.native_schema:
-                    # the legacy HDF5 (v8) writer expects legacy column names;
-                    # translate a shallow copy back to legacy (to_legacy replaces
-                    # frames, so self.data stays native).
-                    import copy as _copy
-
-                    from cellpy import legacy
-
-                    data_to_write = legacy.to_legacy(_copy.copy(my_data))
-                cellpy_file_write.save(data_to_write, outfile_all)
-                _module_logger.debug(" all -> hdf5 OK")
-            else:
-                units = None
-                try:
-                    units = self.cellpy_units.to_frame()["value"].to_dict()
-                except Exception:
-                    _module_logger.debug(
-                        "could not serialize cellpy_units for v9 meta", exc_info=True
-                    )
-                cellpy_file_v9.save(my_data, outfile_all, cellpy_units=units)
-                _module_logger.debug(" all -> v9 .cellpy OK")
-        except PermissionError as e:
-            _module_logger.critical(f"Could not write to {outfile_all} - old file kept")
-            _module_logger.info(e)
-            return
-
-    # TODO @jepe: move this to its own module (e.g. as a cellpy-exporters?):
-    @staticmethod
-    def _convert2fid_table(cell):
-        return cellpy_file_fids.convert2fid_table(cell)
-
-    # -------------------- cellpy file handling end ----------------------
+        Raises:
+            ValueError: if the cell was read from a file saved with
+                ``only_processed=True``, which has no original raw data.
+        """
+        return curation.revert_to_original(self)
 
     # -------------------- incremental refresh (#164) --------------------
 
@@ -1551,7 +1138,7 @@ class CellpyCell:
 
         Each value is an ``ExternalLink`` (``external_id``, ``source_uri``,
         ``fetched_at``, ``fields`` supplied). Empty until `fetch_meta` has
-        applied a record; survives ``save()`` / load of v9 cellpy-files.
+        applied a record or `push_meta` has sent one; survives ``save()`` / load of v9 cellpy-files.
         """
         return dict(getattr(self.data, "external_links", None) or {})
 
@@ -1595,71 +1182,49 @@ class CellpyCell:
             >>> c.fetch_meta("batbase", kind="tag", key="SAL_010")
             >>> c.data.meta_common.mass
         """
-        from cellpy.readers.metadata_sources import MetaQuery, fetch_meta
+        return cell_metadata.fetch_meta(
+            self,
+            source=source,
+            key=key,
+            kind=kind,
+            project=project,
+            apply=apply,
+            strict=strict,
+            **extra,
+        )
 
-        if key is None:
-            key = self.cell_name
-        query = MetaQuery(key=key, kind=kind, project=project, extra=extra)
-        records = fetch_meta(source, query, strict=strict)
-        if not records:
-            _module_logger.info(f"fetch_meta: {source!r} had nothing for {query.describe()}")
-            return records
-        if apply:
-            if len(records) > 1:
-                _module_logger.warning(
-                    f"fetch_meta: {source!r} returned {len(records)} records for "
-                    f"{query.describe()}; applying the first "
-                    f"(external_id={records[0].external_id!r})"
-                )
-            self._apply_meta_record(records[0])
-        return records
+    def push_meta(self, source: str, external_id: Optional[str] = None, *, dry_run: bool = False):
+        """Tell an external source which files this cell was loaded from.
 
-    def _apply_meta_record(self, record, files=()) -> tuple:
-        """Write one ``MetaRecord`` onto the legacy meta boxes and link it.
+        Nothing is sent unless you call this; loading and saving never do.
+        The record holds the cell name, the source's own id for the cell when
+        it is known, and one file pointer (path, size, modification time and
+        loader) per raw file, plus the ``.cellpy`` file if one was opened. No
+        masses or other metadata are sent.
 
-        ``files`` are the URIs cellpy opened because the record pointed at
-        them (#1107); they are kept on the `ExternalLink`. Returns the
-        applied field names.
+        Args:
+            source: registered source name (``"batbase"``); see
+                ``cellpy.readers.metadata_sources.names()``.
+            external_id: the source's id for this cell. Defaults to the one in
+                `external_links`, which `fetch_meta` fills.
+            dry_run: only return what would be sent.
+
+        Returns:
+            The ``MetaRecord`` that was sent (or would be). After a push, its
+            ``external_id`` is the id the source answered with; it is also
+            kept in `external_links` if no id was known there.
+
+        Raises:
+            MetadataPushNotSupported: the source cannot receive metadata
+                (also with ``dry_run=True``).
+            MetadataSourceError: the source is unknown, or the push failed.
+            NoDataFound: this cell has no record of the files it came from.
+
+        Examples:
+            >>> c.push_meta("batbase", dry_run=True).files
+            >>> c.push_meta("batbase")
         """
-        from cellpycore.metadata.models import CellMeta, TestMeta
-
-        from cellpy.readers.meta_resolver import resolve_cell_meta, resolve_test_meta
-
-        cell_record, cell_res = resolve_cell_meta(CellMeta(), external=record)
-        test_record, test_res = resolve_test_meta(TestMeta(), external=record)
-        test_record.cell = cell_record
-        test_record.test_id = self.data.active_test_id
-        # ``test_meta`` here is the helper module imported at the top.
-        test_meta.apply_test_meta_to_legacy(
-            test_record, self.data.meta_common, self.data.meta_test_dependent
-        )
-        applied = tuple(
-            sorted(
-                set(cell_res.fields_from_origin(record.source_name))
-                | set(test_res.fields_from_origin(record.source_name))
-            )
-        )
-        if "cell_name" in applied and test_record.cell_name:
-            self._cell_name = test_record.cell_name
-        link = record.link(files=files)
-        from dataclasses import replace
-
-        if not files:
-            # A re-fetch on a loaded cell: keep only the refs that point at
-            # the raw files this cell was read from, so they can serve as
-            # ``update()`` hints (#1124) without claiming files we never opened.
-            loaded = {str(f.full_name) for f in (self.data.raw_data_files or []) if f is not None and f.full_name}
-            if loaded:
-                link = replace(link, file_refs=tuple(ref for ref in link.file_refs if updating.ref_points_at(ref, loaded)))
-        link = replace(link, fields=applied)
-        if not hasattr(self.data, "external_links") or self.data.external_links is None:
-            self.data.external_links = {}
-        self.data.external_links[record.source_name] = link
-        _module_logger.info(
-            f"fetch_meta: applied {len(applied)} field(s) from {record.source_name!r} "
-            f"(external_id={record.external_id!r}): {', '.join(applied) or '-'}"
-        )
-        return applied
+        return cell_metadata.push_meta(self, source=source, external_id=external_id, dry_run=dry_run)
 
     def merge(self, cells, mode="campaign", renumber_cycles=True, **kwargs):
         """Merge other cells/datasets into this one.
@@ -1756,118 +1321,17 @@ class CellpyCell:
             {3: [5,8]}
 
         """
-        if trim_taper_steps is not None and usteps:
-            _module_logger.warning(
-                "Trimming taper steps is not possible when using usteps. Not doing any trimming."
-            )
-            trim_taper_steps = None
-
-        if steps_to_skip is None:
-            steps_to_skip = []
-
-        if steptable is None:
-            if not self.data.has_steps:
-                _module_logger.debug("step-table is not made")
-
-                if self.force_step_table_creation or self.force_all:
-                    _module_logger.debug("creating step-table for")
-                    _module_logger.debug(self.data.loaded_from)
-                    self.make_step_table()
-
-                else:
-                    _module_logger.info(
-                        "ERROR! Cannot use get_step_numbers: you must create your step-table first"
-                    )
-                    return None
-
-        # check if steptype is valid
-        steptype = steptype.lower()
-        steptypes = []
-        helper_step_types = ["ocv", "charge_discharge"]
-        valid_step_type = True
-        if steptype in self.list_of_step_types:
-            steptypes.append(steptype)
-        else:
-            if steptype in helper_step_types:
-                if steptype == "ocv":
-                    steptypes.append("ocvrlx_up")
-                    steptypes.append("ocvrlx_down")
-                elif steptype == "charge_discharge":
-                    steptypes.append("charge")
-                    steptypes.append("discharge")
-            else:
-                valid_step_type = False
-        if not valid_step_type:
-            return None
-
-        # in case of selection `allctypes`, then modify charge, discharge
-        if allctypes:
-            add_these = []
-            for st in steptypes:
-                if st in ["charge", "discharge"]:
-                    st1 = st + "_cv"
-                    add_these.append(st1)
-                    st1 = "cv_" + st
-                    add_these.append(st1)
-            for st in add_these:
-                steptypes.append(st)
-
-        if steptable is None:
-            st = self.data.steps
-        else:
-            st = steptable
-        shdr = self.schema.steps
-
-        # Retrieving cycle numbers (if cycle_number is None, it selects all cycles)
-        if cycle_number is None:
-            cycle_numbers = self.get_cycle_numbers(steptable=steptable)
-        else:
-            if isinstance(cycle_number, collections.abc.Iterable):
-                cycle_numbers = cycle_number
-            else:
-                cycle_numbers = [cycle_number]
-
-        if trim_taper_steps is not None:
-            trim_taper_steps = -trim_taper_steps
-            _module_logger.debug("taper steps to trim given")
-
-        if pdtype:
-            if trim_taper_steps:
-                _module_logger.info(
-                    "Trimming taper steps is currently not"
-                    "possible when returning externals.pandas.DataFrame. "
-                    "Do it manually instead."
-                )
-            out = st[
-                st[shdr.step_type].isin(steptypes)
-                & st[shdr.cycle_num].isin(cycle_numbers)
-            ]
-            return out
-
-        out = dict()
-        # ustep is legacy-only (no native column); kept as a literal name
-        step_hdr = "ustep" if usteps else shdr.step_num
-        for cycle in cycle_numbers:
-            steplist = []
-            for s in steptypes:
-                mask_type_and_cycle = (st[shdr.step_type] == s) & (
-                    st[shdr.cycle_num] == cycle
-                )
-                if not any(mask_type_and_cycle):
-                    _module_logger.debug(f"Cycle {cycle} | StepType {s}: Not present!")
-                else:
-                    # Get the step numbers
-                    step = st[mask_type_and_cycle][step_hdr].tolist()
-                    for newstep in step[:trim_taper_steps]:
-                        if newstep in steps_to_skip:
-                            _module_logger.debug(f"skipping step {newstep}")
-                        else:
-                            steplist.append(int(newstep))
-
-            if not steplist:
-                steplist = [0]
-            out[cycle] = steplist
-        return out
+        return queries.get_step_numbers(
+            self,
+            steptype=steptype,
+            allctypes=allctypes,
+            pdtype=pdtype,
+            cycle_number=cycle_number,
+            trim_taper_steps=trim_taper_steps,
+            steps_to_skip=steps_to_skip,
+            steptable=steptable,
+            usteps=usteps,
+        )
 
     def load_step_specifications(self, file_name, short=False):
         """Load a table that contains step-type definitions.
@@ -1953,80 +1417,6 @@ class CellpyCell:
             sort_rows=sort_rows,
             from_data_point=from_data_point,
             nom_cap_specifics=nom_cap_specifics,
-        )
-
-    def _select_usteps(self, cycle: int, steps: Union[list, np.ndarray]):
-        # TODO: @jepe - insert sub_step here
-        s_hdr = self.schema.steps.step_num
-        us_hdr = "ustep"
-        c_txt = self.schema.raw.cycle_num
-        s_txt = self.schema.raw.step_num
-        steps = self.data.steps.loc[self.data.steps[us_hdr].isin(steps), s_hdr].unique()
-        v = self.data.raw[
-            (self.data.raw[c_txt] == cycle) & (self.data.raw[s_txt].isin(steps))
-        ]
-
-        if self._is_empty_array(v):
-            _module_logger.debug("empty dataframe")
-            return None
-        else:
-            return v
-
-    def _select_step(self, cycle, step):
-        # TODO: @jepe - insert sub_step here
-        c_txt = self.schema.raw.cycle_num
-        s_txt = self.schema.raw.step_num
-        v = self.data.raw[
-            (self.data.raw[c_txt] == cycle) & (self.data.raw[s_txt] == step)
-        ]
-
-        if self._is_empty_array(v):
-            _module_logger.debug("empty dataframe")
-            return None
-        else:
-            return v
-
-    # TODO: move this out of CellpyCell
-    # The tabular exporters live in cellpy.exporters.tabular (issue #518);
-    # thin delegates below keep the public API and subclass dispatch.
-    def _export_cycles(
-        self,
-        setname=None,
-        sep=None,
-        outname=None,
-        shifted=False,
-        method=None,
-        shift=0.0,
-        last_cycle=None,
-    ):
-        """Export voltage-capacity curves to a .csv file. See `cellpy.exporters.tabular.export_cycles`."""
-        return exporters_tabular.export_cycles(
-            self,
-            setname=setname,
-            sep=sep,
-            outname=outname,
-            shifted=shifted,
-            method=method,
-            shift=shift,
-            last_cycle=last_cycle,
-        )
-
-    def _export_normal(self, data, setname=None, sep=None, outname=None):
-        """Export the raw frame to a .csv file. See `cellpy.exporters.tabular.export_normal`."""
-        return exporters_tabular.export_normal(
-            self, data, setname=setname, sep=sep, outname=outname
-        )
-
-    def _export_stats(self, data, setname=None, sep=None, outname=None):
-        """Export the summary frame to a .csv file. See `cellpy.exporters.tabular.export_stats`."""
-        return exporters_tabular.export_stats(
-            self, data, setname=setname, sep=sep, outname=outname
-        )
-
-    def _export_steptable(self, data, setname=None, sep=None, outname=None):
-        """Export the steps frame to a .csv file. See `cellpy.exporters.tabular.export_steptable`."""
-        return exporters_tabular.export_steptable(
-            self, data, setname=setname, sep=sep, outname=outname
         )
 
     def to_excel(
@@ -2219,20 +1609,6 @@ class CellpyCell:
         )
 
     # --------------helper-functions--------------------------------------------
-    # near-dead, test-pinned only; moved to cellpy.exporters.tabular (#518),
-    # removal decision deferred to the DI pass (#520)
-    def _cap_mod_summary(self, summary, capacity_modifier="reset"):
-        """See `cellpy.exporters.tabular.cap_mod_summary`."""
-        return exporters_tabular.cap_mod_summary(
-            self, summary, capacity_modifier=capacity_modifier
-        )
-
-    def _cap_mod_normal(self, capacity_modifier="reset", allctypes=True):
-        """See `cellpy.exporters.tabular.cap_mod_normal`."""
-        return exporters_tabular.cap_mod_normal(
-            self, capacity_modifier=capacity_modifier, allctypes=allctypes
-        )
-
     def get_mass(self):
         """Returns the mass of the active material (in mg).
 
@@ -2255,8 +1631,7 @@ class CellpyCell:
         Returns:
             pandas.Series or None if empty
         """
-        header = self.schema.raw.potential
-        return self._sget(cycle, step, header)
+        return queries.sget_voltage(self, cycle=cycle, step=step)
 
     def sget_current(self, cycle, step):
         """Returns current for cycle, step.
@@ -2272,8 +1647,7 @@ class CellpyCell:
         Returns:
             pandas.Series or None if empty
         """
-        header = self.schema.raw.current
-        return self._sget(cycle, step, header)
+        return queries.sget_current(self, cycle=cycle, step=step)
 
     def get_raw(
         self,
@@ -2302,48 +1676,17 @@ class CellpyCell:
         Returns:
             pandas.DataFrame (or list of numpy arrays if as_frame=False)
         """
-        y_header = header  # Consider including some lookup handling here
-        cycle_index_header = self.schema.raw.cycle_num
-        time_header = self.schema.raw.test_time
-        step_index_header = self.schema.raw.step_num
-
-        if not as_frame:
-            with_time = False
-            with_index = True
-            with_step = False
-            additional_headers = None
-
-        y_headers = [y_header]
-        if with_time:
-            y_headers.append(time_header)
-        if with_step:
-            y_headers.append(step_index_header)
-        if with_index:
-            y_headers.append(cycle_index_header)
-
-        y_headers = reversed(y_headers)
-        if additional_headers is not None:
-            y_headers.extend(additional_headers)
-
-        data = self.data.raw
-
-        if cycle is None:
-            cycle = self.get_cycle_numbers()
-        else:
-            if not isinstance(cycle, collections.abc.Iterable):
-                cycle = [cycle]
-
-        _module_logger.debug(f"getting current for cycles {cycle}")
-        c = data.loc[(data[cycle_index_header].isin(cycle)), y_headers]
-
-        if scaler is not None:
-            c[y_header] = c[y_header] * scaler
-
-        if not as_frame:
-            gb = c.groupby(cycle_index_header)
-            c = [gb.get_group(x) for x in gb.groups]
-            c = [x[y_header].values for x in c]
-        return c
+        return queries.get_raw(
+            self,
+            header=header,
+            cycle=cycle,
+            with_index=with_index,
+            with_step=with_step,
+            with_time=with_time,
+            additional_headers=additional_headers,
+            as_frame=as_frame,
+            scaler=scaler,
+        )
 
     def get_voltage(self, cycle=None, with_index=True, with_time=False, as_frame=True):
         """Returns voltage (in raw units).
@@ -2358,18 +1701,7 @@ class CellpyCell:
         Returns:
             pandas.DataFrame (or list of pandas.Series if cycle=None and as_frame=False)
         """
-
-        y_header = self.schema.raw.potential
-        return self.get_raw(
-            y_header,
-            cycle=cycle,
-            with_index=with_index,
-            with_time=with_time,
-            as_frame=as_frame,
-            with_step=False,
-            additional_headers=None,
-            scaler=None,
-        )
+        return queries.get_voltage(self, cycle=cycle, with_index=with_index, with_time=with_time, as_frame=as_frame)
 
     def get_current(self, cycle=None, with_index=True, with_time=False, as_frame=True):
         """Returns current (in raw units).
@@ -2384,18 +1716,7 @@ class CellpyCell:
         Returns:
             ``pandas.DataFrame`` (or list of ``pandas.Series`` if cycle=None and as_frame=False)
         """
-
-        y_header = self.schema.raw.current
-        return self.get_raw(
-            y_header,
-            cycle=cycle,
-            with_index=with_index,
-            with_time=with_time,
-            as_frame=as_frame,
-            with_step=False,
-            additional_headers=None,
-            scaler=None,
-        )
+        return queries.get_current(self, cycle=cycle, with_index=with_index, with_time=with_time, as_frame=as_frame)
 
     def get_datetime(self, cycle=None, with_index=True, with_time=False, as_frame=True):
         """Returns datetime (in raw units).
@@ -2410,18 +1731,7 @@ class CellpyCell:
         Returns:
             ``pandas.DataFrame`` (or list of ``pandas.Series`` if cycle=None and as_frame=False)
         """
-
-        y_header = "date_time"
-        return self.get_raw(
-            y_header,
-            cycle=cycle,
-            with_index=with_index,
-            with_time=with_time,
-            as_frame=as_frame,
-            with_step=False,
-            additional_headers=None,
-            scaler=None,
-        )
+        return queries.get_datetime(self, cycle=cycle, with_index=with_index, with_time=with_time, as_frame=as_frame)
 
     def get_timestamp(
         self, cycle=None, with_index=True, as_frame=True, in_minutes=False, units="raw"
@@ -2440,26 +1750,13 @@ class CellpyCell:
         Returns:
             ``pandas.DataFrame`` (or list of ``pandas.Series`` if cycle=None and as_frame=False)
         """
-
-        y_header = self.schema.raw.test_time
-
-        if in_minutes:
-            units = "minutes"
-
-        if units == "raw":
-            scaler = None
-        else:
-            scaler = self.unit_scaler_from_raw(units, "time")
-
-        return self.get_raw(
-            y_header,
+        return queries.get_timestamp(
+            self,
             cycle=cycle,
             with_index=with_index,
-            with_time=False,
             as_frame=as_frame,
-            with_step=False,
-            additional_headers=None,
-            scaler=scaler,
+            in_minutes=in_minutes,
+            units=units,
         )
 
     def sget_steptime(self, cycle, step):
@@ -2476,25 +1773,7 @@ class CellpyCell:
         Returns:
             ``pandas.Series`` or None if empty
         """
-
-        header = self.schema.raw.step_time
-        return self._sget(cycle, step, header)
-
-    def _sget(self, cycle, step, header):
-        _module_logger.debug(f"searching for {header}")
-
-        cycle_index_header = self.schema.raw.cycle_num
-        step_index_header = self.schema.raw.step_num
-
-        test = self.data.raw
-
-        if not isinstance(step, (list, tuple)):
-            step = [step]
-
-        return test.loc[
-            (test[cycle_index_header] == cycle) & (test[step_index_header].isin(step)),
-            header,
-        ].reset_index(drop=True)
+        return queries.sget_steptime(self, cycle=cycle, step=step)
 
     def sget_timestamp(self, cycle, step):
         """Returns timestamp for cycle, step.
@@ -2511,9 +1790,7 @@ class CellpyCell:
         Returns:
             ``pandas.Series``
         """
-
-        header = self.schema.raw.test_time
-        return self._sget(cycle, step, header)
+        return queries.sget_timestamp(self, cycle=cycle, step=step)
 
     def sget_step_numbers(self, cycle, step):
         """Returns step number for cycle, step.
@@ -2530,14 +1807,40 @@ class CellpyCell:
         Returns:
             ``pandas.Series``
         """
+        return queries.sget_step_numbers(self, cycle=cycle, step=step)
 
-        header = self.schema.raw.step_num
-        return self._sget(cycle, step, header)
+    def get_step_data(self, cycle=None, step="charge", pick=None, time_start=0.0):
+        """Returns voltage and current versus time for selected steps (in raw units).
 
-    def _using_usteps(self):
-        if "ustep" in self.data.steps.columns:
-            return True
-        return False
+        Args:
+            cycle: cycle number, or several (all cycles if None).
+            step: step type (one of ``c.list_of_step_types``, or "ocv" for both
+                ``ocvrlx_up`` and ``ocvrlx_down``), step number, or a list of
+                these. Types must match exactly: "charge" does not include
+                ``cv_charge``; use ``["charge", "cv_charge"]`` to get both.
+            pick (int): return only one of the selected steps in each cycle:
+                0 is the first, 1 the second and -1 the last. A cycle without
+                that step gives no rows. All selected steps if None.
+            time_start (float): value of ``time`` at the first returned row of
+                each cycle. If None, ``time`` is the test time in the raw data.
+
+        Returns:
+            ``pandas.DataFrame`` with ``test_id``, ``cycle_num``, ``step_num``,
+            ``step_type``, ``time``, ``step_time``, ``test_time``, ``potential``
+            and ``current``. ``time`` runs on from step to step, also over steps
+            that were not selected; ``step_time`` is as in the raw data. Empty
+            if there are no such steps.
+
+        Raises:
+            ValueError: unknown step type, or the cell has no step table.
+
+        Examples:
+            ```python
+            first_charge = c.get_step_data(cycle=1, step="charge", pick=0)
+            first_charge.plot(x="time", y=["potential", "current"], subplots=True)
+            ```
+        """
+        return queries.get_step_data(self, cycle=cycle, step=step, pick=pick, time_start=time_start)
 
     # The capacity/curve getters live in cellpy.readers.capacity_curves
     # (issue #509); these delegates keep the public API and subclass
@@ -2849,16 +2152,7 @@ class CellpyCell:
 
     def get_number_of_cycles(self, steptable=None):
         """Get the number of cycles in the test."""
-        if steptable is None:
-            d = self.data.raw
-            number_of_cycles = externals.numpy.amax(
-                d[self.schema.raw.cycle_num]
-            )
-        else:
-            number_of_cycles = externals.numpy.amax(
-                steptable[self.schema.steps.cycle_num]
-            )
-        return number_of_cycles
+        return queries.get_number_of_cycles(self, steptable=steptable)
 
     def get_rates(self, steptable=None, agg="first", direction=None):
         """
@@ -2874,32 +2168,7 @@ class CellpyCell:
         Returns:
             ``pandas.DataFrame`` with cycle, type, and rate_avr (i.e. C-rate) columns.
         """
-
-        if steptable is None:
-            steptable = self.data.steps
-        rates = steptable[
-            [
-                self.schema.steps.cycle_num,
-                self.schema.steps.step_type,
-                self.schema.steps.c_rate,
-            ]
-        ].dropna()
-
-        if agg:
-            rates = (
-                rates.groupby(
-                    [self.schema.steps.cycle_num, self.schema.steps.step_type]
-                )
-                .agg(agg)
-                .reset_index()
-            )
-
-        if direction is not None:
-            if not isinstance(direction, (list, tuple)):
-                direction = [direction]
-            rates = rates.loc[rates[self.schema.steps.step_type].isin(direction), :]
-
-        return rates
+        return queries.get_rates(self, steptable=steptable, agg=agg, direction=direction)
 
     def get_cycle_numbers(
         self,
@@ -2936,72 +2205,35 @@ class CellpyCell:
             c.get_cycle_numbers(rate=0.061, rate_on="charge", rate_std=0.005)
             ```
         """
-
-        # TODO: add support for selecting cycles based on other criteria (for example, based on the
-        #   existence of particular step-types, or max, min values of current, voltage, etc)
-
-        _module_logger.debug("getting cycle numbers")
-
-        if steptable is None:
-            d = self.data.raw
-            cycles = d[self.schema.raw.cycle_num].dropna().unique()
-            steptable = self.data.steps
-        else:
-            _module_logger.debug("steptable is given as input parameter")
-            cycles = steptable[self.schema.steps.cycle_num].dropna().unique()
-
-        if rate is None:
-            return cycles
-
-        _module_logger.debug("filtering on rate")
-
-        if rate is None:
-            rate = 0.05
-
-        if rate_std is None:
-            rate_std = 0.1 * rate
-
-        if rate_on is None:
-            rate_on = ["charge", "discharge"]
-        rates = self.get_rates(steptable=steptable, agg=rate_agg, direction=rate_on)
-        rate_column = self.schema.steps.c_rate
-        cycles_mask = (rates[rate_column] < (rate + rate_std)) & (
-            rates[rate_column] > (rate - rate_std)
+        return queries.get_cycle_numbers(
+            self,
+            steptable=steptable,
+            rate=rate,
+            rate_on=rate_on,
+            rate_std=rate_std,
+            rate_agg=rate_agg,
+            inverse=inverse,
         )
-
-        if inverse:
-            cycles_mask = ~cycles_mask
-
-        filtered_rates = rates[cycles_mask]
-        filtered_cycles = filtered_rates[self.schema.steps.cycle_num].unique()
-
-        return filtered_cycles
 
     def get_ir(self):
         """Get the IR data (Deprecated)."""
-        raise DeprecatedFeature(
-            "CellpyCell.get_ir() was removed; the step table holds the IR "
-            "(c.data.steps, internal_resistance_* columns) and the summary "
-            "holds ir_charge / ir_discharge."
-        )
+        return queries.get_ir(self)
 
     def has_data_point_as_index(self):
         """Check if the raw data has data_point as index."""
-        return self.data.raw.index.name == self.schema.raw.datapoint_num
+        return queries.has_data_point_as_index(self)
 
     def has_data_point_as_column(self):
         """Check if the raw data has data_point as column."""
-        return self.schema.raw.datapoint_num in self.data.raw.columns
+        return queries.has_data_point_as_column(self)
 
     def has_no_full_duplicates(self):
         """Check if the raw data has no full duplicates."""
-        return not self.data.raw.duplicated().any()
+        return queries.has_no_full_duplicates(self)
 
     def has_no_partial_duplicates(self, subset="data_point"):
         """Check if the raw data has no partial duplicates."""
-        if subset == "data_point":
-            subset = self.schema.raw.datapoint_num
-        return not self.data.raw.duplicated(subset=subset).any()
+        return queries.has_no_partial_duplicates(self, subset=subset)
 
     def total_time_at_voltage_level(
         self,
@@ -3024,71 +2256,13 @@ class CellpyCell:
                     N: nanoseconds
             at (str): "low", "high", or "between" (default "low")
         """
-
-        from pandas.api.types import is_datetime64_any_dtype as is_datetime
-
-        if at not in ["low", "high", "between"]:
-            raise ValueError("at must be either 'low', 'high', or 'between'")
-
-        if sampling_unit not in ["S"]:
-            _module_logger.critical("Only 'S' (seconds) has been tested so far.")
-            _module_logger.critical(
-                f"It might work with sampling_unit='{sampling_unit}'"
-                f"however, the result you get is probably in {sampling_unit} and not"
-                f"seconds."
-            )
-
-        date_time_hdr = "date_time"
-        cycle_index_hdr = self.schema.raw.cycle_num
-        voltage_hdr = self.schema.raw.potential
-        date_time_format = config.reader.date_time_format
-
-        if cycles is not None:
-            if not isinstance(cycles, (list, tuple)):
-                cycles = [cycles]
-            v = self.data.raw.loc[
-                self.data.raw[cycle_index_hdr].isin(cycles),
-                [date_time_hdr, cycle_index_hdr, voltage_hdr],
-            ].copy()
-        else:
-            v = self.data.raw[[date_time_hdr, cycle_index_hdr, voltage_hdr]].copy()
-
-        # make sure data_time is datetime64[ns] (not sure if this works for all tester formats/loaders):
-        col_has_date_time_dtype = is_datetime(v[date_time_hdr])
-        duplicated = v[date_time_hdr].duplicated().any()
-
-        if not col_has_date_time_dtype:
-            _module_logger.debug("converting date_time to datetime64[ns]")
-            v[date_time_hdr] = externals.pandas.to_datetime(
-                v[date_time_hdr], format=date_time_format
-            )
-
-        if duplicated:
-            _module_logger.debug("removing duplicated date_time values")
-            v = v.loc[~v[date_time_hdr].duplicated(), :]
-
-        v = v.set_index(date_time_hdr, drop=True)
-        # Convert 'S' to 's' to avoid pandas FutureWarning about deprecated frequency alias
-        resample_unit = "s" if sampling_unit == "S" else sampling_unit
-        v = v.resample(resample_unit).ffill().bfill()
-        v["is_at_target"] = 0
-
-        if at == "low":
-            v.loc[v[voltage_hdr] < voltage_limit, "is_at_target"] = 1
-        elif at == "high":
-            v.loc[v[voltage_hdr] > voltage_limit, "is_at_target"] = 1
-        elif at == "between":
-            v.loc[
-                (v[voltage_hdr] > voltage_limit[0])
-                & (v[voltage_hdr] < voltage_limit[1]),
-                "is_at_target",
-            ] = 1
-        else:
-            # This will never occur, but keeping it here for completeness
-            raise ValueError("at must be either 'low' or 'high'")
-
-        # missing option - convert to seconds
-        return v.is_at_target.sum()
+        return queries.total_time_at_voltage_level(
+            self,
+            cycles=cycles,
+            voltage_limit=voltage_limit,
+            sampling_unit=sampling_unit,
+            at=at,
+        )
 
     def nominal_capacity_as_absolute(
         self,
@@ -3117,32 +2291,7 @@ class CellpyCell:
 
     def with_cellpy_unit(self, parameter, as_str=False):
         """Return quantity as `pint.Quantity` object."""
-        _look_up = {
-            "nom_cap": "nominal_capacity",
-            "active_electrode_area": "area",
-        }
-        _parameter = parameter
-        if parameter in _look_up.keys():
-            _parameter = _look_up[parameter]
-
-        try:
-            _unit = self.cellpy_units[_parameter]
-        except KeyError:
-            _module_logger.warning("Did not find any units registered for %s", parameter)
-            return
-
-        try:
-            _value = getattr(self.data, parameter)
-        except AttributeError:
-            _module_logger.warning(
-                "%s is not a valid cellpy data attribute (but the unit is %s)", parameter, _unit
-            )
-            return
-
-        if as_str:
-            return f"{_value} {_unit}"
-
-        return ds.Q(_value, _unit)
+        return cell_metadata.with_cellpy_unit(self, parameter=parameter, as_str=as_str)
 
     def to_cellpy_unit(self, value, physical_property):
         """Convert value to cellpy units.
@@ -3155,24 +2304,7 @@ class CellpyCell:
         Returns (numeric):
             the value in cellpy units
         """
-        # Delegated to cellpycore.units.convert_value (#451); pint Quantity
-        # inputs are handled here since core's public API takes plain values.
-        if isinstance(value, externals.pint.Quantity):
-            return value.to(self.cellpy_units[physical_property]).m
-        try:
-            raw_units = self.data.raw_units
-        except NoDataFound:
-            raise NoDataFound(
-                "If you dont have any cells you cannot convert"
-                " values to cellpy units without providing what"
-                " unit to convert from!"
-            )
-        return core_units.convert_value(
-            value,
-            physical_property,
-            from_units=raw_units,
-            to_units=self.cellpy_units,
-        )
+        return cell_metadata.to_cellpy_unit(self, value=value, physical_property=physical_property)
 
     def unit_scaler_from_raw(self, unit, physical_property):
         """Get the conversion factor going from raw to given unit.
@@ -3216,22 +2348,12 @@ class CellpyCell:
             become NaN instead of the load crashing (a warning is logged).
 
         """
-        # TODO @jepe: implement handling of edge-cases
-        # TODO @jepe: fix all the instrument readers (replace floats in raw_units with strings)
-        # Delegated to cellpycore.units (unit plan Phase 2); the core
-        # port is the extended verbatim copy, guarded by converter-parity
-        # fixtures on both sides.
-        if mode is None:
-            return 1.0
-        if dataset is None:
-            dataset = self.data
-        if _has_non_positive_scale(dataset, value, mode):
-            return np.nan
-        return core_units.get_converter_to_specific(
-            data=dataset,
+        return cell_metadata.get_converter_to_specific(
+            self,
+            dataset=dataset,
             value=value,
             from_units=from_units,
-            to_units=to_units or self.cellpy_units,
+            to_units=to_units,
             mode=mode,
         )
 
@@ -3244,18 +2366,7 @@ class CellpyCell:
 
         """
 
-        column_headings = df.columns
-        column_headings = column_headings.tolist()
-        try:
-            for col_name in col_names:
-                _ = column_headings.index(col_name)
-                column_headings.pop(column_headings.index(col_name))
-                column_headings.insert(0, col_name)
-
-        finally:
-            df = df.reindex(columns=column_headings)
-
-        return df
+        return summaries.set_col_first(df, col_names)
 
     def get_cycle_summary(self, cycles=None, rpt=None):
         """Return a copy of the cycle summary.
@@ -3277,32 +2388,6 @@ class CellpyCell:
         return _cycle_summary(self, cycles=cycles, rpt=rpt)
 
     # -----------internal-helpers-----------------------------------------------
-
-    @staticmethod
-    def _is_empty_array(v):
-        try:
-            if not v:
-                return True
-            else:
-                return False
-        except Exception:
-            try:
-                if v.empty:
-                    return True
-                else:
-                    return False
-            except Exception:
-                if v.isnull:
-                    return False
-                else:
-                    return True
-
-    @staticmethod
-    def _is_listtype(x):
-        if isinstance(x, (list, tuple)):
-            return True
-        else:
-            return False
 
     # ----------making-summary------------------------------------------------------
     def refresh_after(self, fields=None, **kwargs):
@@ -3789,843 +2874,6 @@ def merge_cells(cells, mode="campaign", **kwargs) -> "CellpyCell":
     return merged
 
 
-def _get_chunked(filename, *, chunk_rows, **get_kwargs):
-    """Load raw PEC files through ``build_cellpy_file`` and return the cell.
-
-    The CSV is read ``chunk_rows`` rows at a time into a temporary ``.cellpy``
-    file, which is then opened in full. ``max_raw_files_to_merge`` does not
-    apply. The temporary file is removed; ``loaded_from`` points at the raw
-    files again.
-    """
-    import tempfile
-    from pathlib import Path
-
-    from cellpy.readers.streaming import build_cellpy_file
-
-    if get_kwargs.pop("load_raw", None) is False:
-        raise ValueError(
-            "chunk_rows reads raw pec_csv files and returns the full cell; "
-            "load_raw=False applies to an existing .cellpy file"
-        )
-    get_kwargs.pop("_keep_cell", None)
-    testing = bool(get_kwargs.get("testing", False))
-    _module_logger.info(f"Loading raw file(s) in chunks of {chunk_rows} rows")
-    # v9 does not store loader custom_info; keep the in-memory cell's copy.
-    built_cell: list = []
-    with tempfile.TemporaryDirectory(prefix="cellpy-chunk-") as work:
-        built = build_cellpy_file(
-            filename,
-            Path(work) / "cell.cellpy",
-            chunk_rows=chunk_rows,
-            _keep_cell=built_cell,
-            **get_kwargs,
-        )
-        cell = get(built, testing=testing)
-    if built_cell and built_cell[0].data.custom_info:
-        cell.data.custom_info = built_cell[0].data.custom_info
-    names = [
-        f.full_name
-        for f in (cell.data.raw_data_files or [])
-        if getattr(f, "full_name", None)
-    ]
-    if len(names) == 1:
-        cell.data.loaded_from = names[0]
-    elif names:
-        cell.data.loaded_from = names
-    return cell
-
-
-def _store_requested_cell_name(cell, cell_name):
-    """Keep an explicit ``cellpy.get(cell_name=)`` on the cell.
-
-    ``None`` leaves the name invented from the filename. A given name
-    replaces that one, including ``data.cell_name``, so a later ``get`` of
-    the saved file reports it. An empty cell has no data yet; the session
-    name is what ``c.cell_name`` reads.
-    """
-    if cell is None or cell_name is None:
-        return cell
-    cell._cell_name = cell_name
-    try:
-        cell.data.cell_name = cell_name
-    except NoDataFound:
-        _module_logger.debug("cell_name set on the session; the cell has no data yet")
-    else:
-        _module_logger.debug(f"stored cell_name={cell_name!r}")
-    return cell
-
-
-#: Suffix -> the loader that usually reads it, for the hint when no
-#: ``instrument=`` was given and the default loader failed.
-_SUFFIX_LOADER_HINTS = {
-    ".res": ("arbin_res",),
-    ".mpr": ("biologics_mpr",),
-    ".nda": ("neware_nda",),
-    ".ndax": ("neware_nda",),
-    ".h5": ("arbin_sql_h5",),
-    ".csv": ("pec_csv", "neware_txt", "batmo_bdf", "arbin_sql_csv", "custom"),
-    ".txt": ("maccor_txt", "neware_txt"),
-    ".xlsx": ("neware_xlsx", "arbin_sql_xlsx", "custom"),
-}
-
-
-def _no_instrument_hint(filename, tester) -> str:
-    """Text added to a loader error when ``cellpy.get`` got no instrument."""
-    first = filename[0] if isinstance(filename, (list, tuple)) and filename else filename
-    suffix = Path(str(first)).suffix.lower()
-    guesses = [name for name in _SUFFIX_LOADER_HINTS.get(suffix, ()) if name != tester]
-    text = f" -- no instrument= was given, so the default loader {tester!r} was used"
-    if guesses:
-        text += f"; for a {suffix} file try instrument=" + " or ".join(repr(g) for g in guesses)
-    return text + " (cellpy.print_instruments() lists them all)."
-
-
-def get(
-    filename=None,
-    instrument=None,
-    instrument_file=None,
-    cellpy_file=None,
-    cycle_mode=None,
-    mass: Union[str, numbers.Number] = None,
-    nominal_capacity: Union[str, numbers.Number] = None,
-    nom_cap_specifics=None,
-    loading=None,
-    area: Union[str, numbers.Number] = None,
-    estimate_area=True,
-    logging_mode=None,
-    custom_log_dir=None,
-    custom_log_config_path=None,
-    auto_pick_cellpy_format=True,
-    auto_summary=True,
-    units=None,
-    step_kwargs=None,
-    summary_kwargs=None,
-    selector=None,
-    testing=False,
-    refuse_copying=False,
-    initialize=False,
-    debug=False,
-    source=None,
-    key=None,
-    kind="cell_name",
-    project=None,
-    source_extra=None,
-    strict=None,
-    cycle_opening=None,
-    chunk_rows: Optional[int] = None,
-    cell_name: Optional[str] = None,
-    **kwargs,
-):
-    """Create a CellpyCell object.
-
-    Args:
-        filename (str, os.PathLike, OtherPath, or list of raw-file names): path to file(s) or data-set(s) to load.
-        instrument (str): instrument to use (defaults to the one in your cellpy config file).
-        instrument_file (str or path): yaml file for custom file type.
-        cellpy_file (str, os.PathLike, or OtherPath): if both filename (a raw-file) and cellpy_file (a cellpy file)
-            is provided, cellpy will try to check if the raw file has been updated since the
-            creation of the cellpy-file and select this instead of the raw file if cellpy thinks
-            they are similar (use with care!).
-        logging_mode (str): "INFO" or "DEBUG". Logging is opt-in: cellpy sets up
-            its console and file logging only when this, ``custom_log_dir`` or
-            ``custom_log_config_path`` is given (or via
-            ``cellpy.log.setup_logging()``). It never touches the root logger.
-        cycle_mode (str): the cycle mode (e.g. "anode" or "full_cell").
-        cycle_opening (str): renumber the cycles so each one opens with this step
-            direction, ``"charge"`` or ``"discharge"`` (default ``None``: keep the
-            tester's cycle counter). Use ``"charge"`` for a full cell whose test
-            starts with a discharge. For a cellpy-file, a new value re-makes the
-            step table and summary (needs the raw rows). See
-            ``CellpyCell.cycle_opening``. Not with ``chunk_rows`` (``ValueError``).
-        chunk_rows (int): read each raw ``pec_csv`` file this many rows at a time
-            (default ``None``: read each file whole, unless a local ``pec_csv`` file
-            is at least ``config.reader.auto_chunk_mib`` MiB (256): then
-            ``config.reader.auto_chunk_rows`` (200 000), falling back to a whole
-            read with a ``UserWarning`` if the chunked read refuses the file). The CSV is parsed through
-            ``build_cellpy_file``, so the parse stays bounded by ``chunk_rows``
-            (however long the cycles are). The returned cell holds the full raw,
-            steps, and summary, matching a ``get`` without ``chunk_rows`` for
-            one file (step means and standard deviations within floating-point
-            rounding). Several files are one continued test, and
-            ``max_raw_files_to_merge`` does not apply. Only ``instrument="pec_csv"``.
-            A cellpy file, no raw file, ``load_raw=False``, ``step_kwargs``,
-            ``summary_kwargs`` other than ``find_ir``, or ``cycle_opening``
-            raises ``ValueError``. Rows with no cycle number, or cycle numbers
-            that go back, raise ``LoaderError``.
-        cell_name (str): name stored on the cell. Wins over the name taken
-            from the filename. Omit it (``None``) to keep that filename-based
-            name. A later ``get`` of the saved cellpy file reports this name
-            without the keyword. Consumed here: not forwarded to the
-            instrument loader or to ``CellpyCell.load``. ``build_cellpy_file``
-            forwards it, so the written file opens with this name.
-        mass (float or str): mass of active material in cellpy_units (default mg)
-            (defaults to mass given in cellpy-file or 1.0). Pass a string with unit
-            (e.g. "1.14 mg") to override cellpy_units.
-        nominal_capacity (float or str): nominal capacity in cellpy_units (default mAh/g;
-            used for finding C-rates). Pass a string with unit (e.g. "155 mAh/g") to
-            override cellpy_units. The expected unit depends on nom_cap_specifics
-            (gravimetric/areal/volumetric/absolute); without nom_cap_specifics, the unit
-            in the string decides it.
-        nom_cap_specifics (str): "gravimetric" (per mass), "areal" (per area) or "absolute".
-            Defaults to the unit of nominal_capacity, then to the defaults profile.
-            ("volumetric" is not fully implemented yet - let us know if you need it).
-        loading (float or str): loading in units [mass] / [area] (cellpy_units).
-        area (float or str): active electrode area in cellpy_units (default cm**2;
-            e.g. used for finding the areal capacity). Pass a string with unit
-            (e.g. "2.12 cm**2") to override cellpy_units.
-        estimate_area (bool): calculate area from loading if given (defaults to True).
-        auto_pick_cellpy_format (bool): decide if it is a cellpy-file based on suffix.
-            For ``.h5`` / ``.hdf5``, a set ``instrument=`` wins over suffix auto-pick
-            (raw loader path). ``.cellpy`` / ``.cpy`` still auto-pick when enabled.
-        auto_summary (bool): (re-) create summary.
-        units (dict): update cellpy units after the file is loaded (and after
-            a v9 file's stored ``cellpy_units`` are restored). Only the keys
-            you pass are changed. Used when creating the summary.
-        step_kwargs (dict): sent to make_steps.
-        summary_kwargs (dict): sent to make_summary. ``find_ir`` defaults to
-            True so a normal ``get`` (and ``b.plot(ir=True)``) includes
-            ``ir_charge`` / ``ir_discharge`` when the raw data has resistance.
-            Pass ``summary_kwargs={"find_ir": False}`` to skip.
-            ``calculate_ir=True`` adds the opt-in rest-jump estimate
-            (``ir_start_*`` / ``ir_end_*``); the default leaves it off.
-            ``calculate_energy=True`` adds per-cycle energy, E/Q mean
-            voltages and energy efficiency; the default leaves it off.
-        selector (dict): passed to load (when loading cellpy-files).
-        testing (bool): set to True if testing (will for example prevent making .log files)
-        refuse_copying (bool): set to True if you do not want to copy the raw-file before loading.
-        initialize (bool): set to True if you want to initialize the CellpyCell object (probably only
-            useful if you want to return a cellpy-file with no data in it).
-        debug (bool): set to True if you want to debug the loader.
-        source (str or MetadataSource): an external metadata source
-            (``"batbase"``; see ``cellpy.readers.metadata_sources.names()``).
-            The matching record's metadata is applied to the cell (below any
-            explicit keyword such as ``mass=``), and when you give no
-            ``filename`` / ``cellpy_file`` the record's file pointers are
-            opened directly — ``filefinder`` only runs when the record has
-            none (#1107).
-        key (str): lookup value for ``source``; with ``kind="cell_name"`` it
-            defaults to the stem of ``filename``.
-        kind (str): what ``key`` is: ``"cell_name"`` (default), ``"tag"``,
-            ``"serial"``, ``"external_id"``, ...
-        project (str): optional project scope for the source lookup.
-        source_extra (dict): source-specific filters.
-        strict (bool): raise when the source is unknown or unreachable.
-            Defaults to True when the source is the only way to find the data
-            (no ``filename`` / ``cellpy_file`` given), else False. An auth
-            failure raises either way.
-        **kwargs: sent to the loader.
-
-    Transferred Parameters:
-        model (str): model to use (only for loaders that supports models).
-        bad_steps (list of tuples): (c, s) tuples of steps s (in cycle c) to skip loading ("arbin_res").
-        dataset_number (int): the data set number ('Test-ID') to select if you are dealing
-            with arbin files with more than one data-set. Defaults to selecting all data-sets
-            and merging them ("arbin_res").
-        data_points (tuple of ints): load only data from data_point[0] to
-            data_point[1] (use None for infinite) ("arbin_res").
-        increment_cycle_index (bool): increment the cycle index if merging several datasets (default True)
-            ("arbin_res").
-        sep (str): separator used in the file ("maccor_txt", "neware_txt", "local_instrument", "custom").
-        skip_rows (int): number of rows to skip in the beginning of the file
-            ("maccor_txt", "neware_txt", "local_instrument", "custom").
-        header (int): row number of the header ("maccor_txt", "neware_txt", "local_instrument", "custom").
-        encoding (str): encoding of the file ("maccor_txt", "neware_txt", "local_instrument", "custom").
-        decimal (str): decimal separator ("maccor_txt", "neware_txt", "local_instrument", "custom").
-        thousand (str): thousand separator ("maccor_txt", "neware_txt", "local_instrument", "custom").
-        pre_processor_hook (callable): pre-processors to use ("maccor_txt", "neware_txt", "local_instrument", "custom").
-        bad_steps (list of tuples): (c, s) tuples of steps s (in cycle c) to skip loading
-            (not implemented yet) ("pec_csv").
-
-    Returns:
-        CellpyCell object (if successful, None if not).
-
-    Examples:
-        >>> # read an arbin .res file and create a cellpy object with
-        >>> # populated summary and step-table:
-        >>> c = cellpy.get("my_data.res", instrument="arbin_res", mass=1.14, area=2.12, loading=1.2, nominal_capacity=155.2)
-        >>>
-        >>> # load a cellpy-file:
-        >>> c = cellpy.get("my_cellpy_file.cellpy")
-        >>>
-        >>> # load a txt-file exported from Maccor:
-        >>> c = cellpy.get("my_data.txt", instrument="maccor_txt", model="one")
-        >>>
-        >>> # load a raw-file if it is newer than the corresponding cellpy-file,
-        >>> # if not, load the cellpy-file:
-        >>> c = cellpy.get("my_data.res", cellpy_file="my_data.cellpy")
-        >>>
-        >>> # load a file with a custom file-description:
-        >>> c = cellpy.get("my_file.csv", instrument_file="my_instrument.yaml")
-        >>>
-        >>> # load three subsequent raw-files (of one cell) and merge them:
-        >>> c = cellpy.get(["my_data_01.res", "my_data_02.res", "my_data_03.res"])
-        >>>
-        >>> # load a large PEC csv in row chunks (same frames as a whole read):
-        >>> c = cellpy.get("big_export.csv", instrument="pec_csv", chunk_rows=200_000)
-        >>>
-        >>> # load a data set and get the summary charge and discharge capacities
-        >>> # in Ah/g:
-        >>> c = cellpy.get("my_data.res", units=dict(capacity="Ah"))
-        >>>
-        >>> # name the cell (stored; wins over the filename):
-        >>> c = cellpy.get("my_data.res", cell_name="SAL_010")
-        >>>
-        >>> # get an empty CellpyCell instance:
-        >>> c = cellpy.get()  # or c = cellpy.get(initialize=True) if you want to initialize it.
-        >>>
-        >>> # let the lab database say where the files are and what the mass is:
-        >>> c = cellpy.get(source="batbase", key="SAL_010", kind="tag")
-
-    """
-
-    # TODO: implement volume as parameter and 'volumetric' as nom_cap_specifics option.
-
-    from cellpy import log
-
-    db_readers = list(DB_READER_INSTRUMENTS)
-
-    step_kwargs = step_kwargs or {}
-    summary_kwargs = dict(summary_kwargs or {})
-    summary_kwargs.setdefault("find_ir", True)
-    load_cellpy_file = False
-    logging_mode = "DEBUG" if testing else logging_mode
-    # Logging is opt-in: configure cellpy's own logger (never the root logger)
-    # only when the caller asks for it.
-    if logging_mode or custom_log_dir or custom_log_config_path:
-        log.setup_logging(
-            default_level=logging_mode,
-            testing=testing,
-            custom_log_dir=custom_log_dir,
-            default_json_path=custom_log_config_path,
-        )
-    _module_logger.debug("-------running-get--------")
-    cellpy_instance = CellpyCell(debug=debug, initialize=initialize)
-    _module_logger.debug("created CellpyCell instance")
-
-    _module_logger.debug(f"{cellpy_file=}")
-    _module_logger.debug(f"{filename=}")
-
-    source_record = None
-    source_files: tuple = ()
-    if source is not None:
-        filename, cellpy_file, instrument, source_record, source_files = (
-            _resolve_from_source(
-                source,
-                key=key,
-                kind=kind,
-                project=project,
-                extra=source_extra,
-                strict=strict,
-                filename=filename,
-                cellpy_file=cellpy_file,
-                instrument=instrument,
-            )
-        )
-
-    # used if all you want is an empty CellpyCell object
-    if filename is None:
-        if cellpy_file is None:
-            if chunk_rows is not None:
-                raise ValueError("chunk_rows needs one or more raw pec_csv files")
-            _module_logger.info("Running cellpy.get without a filename")
-            _module_logger.info("Returning an empty CellpyCell object.")
-            cellpy_instance = _update_meta(
-                cellpy_instance,
-                cycle_mode=cycle_mode,
-                cycle_opening=cycle_opening,
-                mass=mass,
-                nominal_capacity=nominal_capacity,
-                nom_cap_specifics=nom_cap_specifics,
-                area=area,
-                loading=loading,
-                estimate_area=estimate_area,
-                units=units,
-            )
-            return _store_requested_cell_name(cellpy_instance, cell_name)
-
-        else:
-            load_cellpy_file = True
-            filename = internals.OtherPath(cellpy_file)
-
-    if isinstance(filename, (list, tuple)):
-        _module_logger.debug("got a list or tuple of names")
-        load_cellpy_file = False
-    else:
-        _module_logger.debug("got a single name")
-        _module_logger.debug(f"{filename=}")
-        filename = internals.OtherPath(filename)
-        # .cellpy/.cpy are unambiguous. .h5/.hdf5 collide with raw loaders
-        # (e.g. arbin_sql_h5): a set instrument= wins over suffix auto-pick.
-        if auto_pick_cellpy_format:
-            suffix = filename.suffix
-            if suffix in [".cellpy", ".cpy"]:
-                load_cellpy_file = True
-            elif suffix in [".h5", ".hdf5"] and not instrument:
-                load_cellpy_file = True
-
-    if filename and cellpy_file and not load_cellpy_file:
-        try:
-            similar = cellpy_instance.check_file_ids(filename, cellpy_file)
-            _module_logger.debug("checked if the files were similar")
-            if similar:
-                load_cellpy_file = True
-                filename = internals.OtherPath(cellpy_file)
-        except Exception as e:
-            _module_logger.debug(f"Error during checking if similar: {e}")
-            _module_logger.debug("Setting load_cellpy_file to False")
-
-    if chunk_rows is not None and load_cellpy_file:
-        raise ValueError(
-            "chunk_rows reads raw pec_csv files in row chunks; this call loads a cellpy file"
-        )
-
-    if load_cellpy_file:
-        _module_logger.info(f"Loading cellpy-file: {filename}")
-        if kwargs.pop("post_processor_hook", None) is not None:
-            _module_logger.warning(
-                "post_processor_hook is not allowed when loading cellpy-files"
-            )
-
-        cellpy_instance.load(filename, selector=selector, **kwargs)
-        if source_record is not None:
-            applied = cellpy_instance._apply_meta_record(
-                source_record, files=source_files
-            )
-            summary = getattr(cellpy_instance.data, "summary", None)
-            if applied and summary is not None and not getattr(summary, "empty", False):
-                # a loaded .cellpy already has a summary: keep it consistent
-                cellpy_instance.refresh_after()
-        stored_cycle_opening = cellpy_instance.cycle_opening
-        cellpy_instance = _update_meta(
-            cellpy_instance,
-            cycle_mode=cycle_mode,
-            cycle_opening=cycle_opening,
-            mass=mass,
-            nominal_capacity=nominal_capacity,
-            nom_cap_specifics=nom_cap_specifics,
-            area=area,
-            loading=loading,
-            estimate_area=estimate_area,
-            units=units,
-        )
-        if cellpy_instance.cycle_opening != stored_cycle_opening:
-            if cellpy_instance.data.raw.empty:
-                raise ValueError(
-                    "cycle_opening renumbers the raw cycles, but this cell has no raw rows "
-                    "(load it without load_raw=False)"
-                )
-            cellpy_instance.make_step_table(**step_kwargs)
-            cellpy_instance.make_summary(**summary_kwargs)
-        return _store_requested_cell_name(cellpy_instance, cell_name)
-
-    auto_chunked = False
-    if chunk_rows is None and instrument_file is None:
-        from cellpy.readers.streaming import auto_chunk_rows
-
-        chunk_rows = auto_chunk_rows(
-            filename,
-            instrument,
-            dict(step_kwargs=step_kwargs, summary_kwargs=summary_kwargs, cycle_opening=cycle_opening, **kwargs),
-        )
-        auto_chunked = chunk_rows is not None
-
-    if chunk_rows is not None:
-        # Legacy callers put nom_cap_specifics inside summary_kwargs. Pull it
-        # out before the streaming checks, which only allow find_ir there.
-        if nom_cap_specifics is None:
-            nom_cap_specifics = summary_kwargs.pop("nom_cap_specifics", None)
-        try:
-            cell = _get_chunked(
-                filename,
-                chunk_rows=chunk_rows,
-                instrument=instrument,
-                instrument_file=instrument_file,
-                cycle_mode=cycle_mode,
-                mass=mass,
-                nominal_capacity=nominal_capacity,
-                nom_cap_specifics=nom_cap_specifics,
-                loading=loading,
-                area=area,
-                estimate_area=estimate_area,
-                logging_mode=logging_mode,
-                custom_log_dir=custom_log_dir,
-                custom_log_config_path=custom_log_config_path,
-                auto_summary=auto_summary,
-                units=units,
-                step_kwargs=step_kwargs or None,
-                summary_kwargs=summary_kwargs,
-                testing=testing,
-                refuse_copying=refuse_copying,
-                debug=debug,
-                cycle_opening=cycle_opening,
-                **kwargs,
-            )
-        except EmptyRawFile:
-            raise  # no rows to find by reading the file whole either
-        except (LoaderError, ValueError) as exc:
-            if not auto_chunked:
-                raise
-            warnings.warn(
-                f"{filename}: a chunked read (switched on for a big file) refused it ({exc}); "
-                "reading it whole instead. Set config.reader.auto_chunk_mib = None to always read whole files.",
-                UserWarning,
-                stacklevel=2,
-            )
-            cell = None
-    if chunk_rows is not None and cell is not None:
-        if source_record is not None:
-            # Same order as a raw get: source, then explicit keywords, then summary.
-            applied = cell._apply_meta_record(source_record, files=source_files)
-            cell = _update_meta(
-                cell,
-                cycle_mode=cycle_mode,
-                cycle_opening=cycle_opening,
-                mass=mass,
-                nominal_capacity=nominal_capacity,
-                nom_cap_specifics=nom_cap_specifics,
-                area=area,
-                loading=loading,
-                estimate_area=estimate_area,
-                units=units,
-            )
-            if applied and auto_summary:
-                cell.make_step_table(**step_kwargs)
-                cell.make_summary(**summary_kwargs)
-        return _store_requested_cell_name(cell, cell_name)
-
-    _module_logger.debug("Prepare for loading raw-file(s)")
-    _module_logger.debug("checking instrument and instrument_file")
-
-    if instrument_file is not None:
-        _module_logger.debug(f"got instrument file {instrument_file=}")
-        cellpy_instance.set_instrument(
-            instrument="custom", instrument_file=instrument_file
-        )
-
-    elif instrument is not None:
-        _module_logger.debug(f"got instrument in stead of instrument file, {instrument=}")
-        model = kwargs.pop("model", None)
-        cellpy_instance.set_instrument(instrument=instrument, model=model, **kwargs)
-
-    is_a_file = True
-    if cellpy_instance.tester in db_readers:
-        is_a_file = False
-
-    _module_logger.info(f"Loading raw-file: {filename}")
-    try:
-        cellpy_instance.from_raw(
-            filename, is_a_file=is_a_file, refuse_copying=refuse_copying, **kwargs
-        )
-    except LoaderError as exc:
-        if instrument is not None or instrument_file is not None:
-            raise
-        error_type = EmptyRawFile if isinstance(exc, EmptyRawFile) else LoaderError
-        raise error_type(f"{exc}{_no_instrument_hint(filename, cellpy_instance.tester)}") from exc
-
-    if not cellpy_instance:
-        _module_logger.warning("Could not load file %s: returning None", filename)
-        return
-
-    # fix for allowing for setting nom_cap_specifics the "old" way:
-    if nom_cap_specifics is None:
-        nom_cap_specifics = summary_kwargs.pop("nom_cap_specifics", None)
-
-    # lowest layer: the defaults profile of this instrument (#1248)
-    _apply_defaults_profile(cellpy_instance)
-
-    if source_record is not None:
-        # below explicit keywords (applied next), above the raw file
-        cellpy_instance._apply_meta_record(source_record, files=source_files)
-
-    cellpy_instance = _update_meta(
-        cellpy_instance,
-        cycle_mode=cycle_mode,
-        cycle_opening=cycle_opening,
-        mass=mass,
-        nominal_capacity=nominal_capacity,
-        nom_cap_specifics=nom_cap_specifics,
-        area=area,
-        loading=loading,
-        estimate_area=estimate_area,
-        units=units,
-    )
-
-    _warn_placeholder_metadata(cellpy_instance, mass=mass, nominal_capacity=nominal_capacity, area=area)
-
-    if auto_summary:
-        _module_logger.info("Creating step table")
-        cellpy_instance.make_step_table(**step_kwargs)
-        _module_logger.info("Creating summary data")
-        cellpy_instance.make_summary(**summary_kwargs)
-
-    _module_logger.info("Created CellpyCell object")
-    return _store_requested_cell_name(cellpy_instance, cell_name)
-
-
-def _resolve_from_source(
-    source,
-    *,
-    key=None,
-    kind="cell_name",
-    project=None,
-    extra=None,
-    strict=None,
-    filename=None,
-    cellpy_file=None,
-    instrument=None,
-):
-    """Ask an external metadata source for the record — and the files (#1107).
-
-    Returns ``(filename, cellpy_file, instrument, record, used_uris)``. The
-    first three are the caller's values, filled in from the record's
-    `FileRef`s only where the caller gave nothing. When the record has no
-    pointers, ``filefinder`` is asked for the cell name as usual.
-
-    Raises:
-        NoDataFound: no record matched and no file was given, or the record
-            gave no file and ``filefinder`` found none.
-    """
-    from cellpy import filefinder
-    from cellpy.readers.metadata_sources import MetaQuery, fetch_meta, local_path
-
-    has_file = filename is not None or cellpy_file is not None
-    if strict is None:
-        strict = not has_file
-
-    if key is None and kind == "cell_name" and filename is not None:
-        first = filename[0] if isinstance(filename, (list, tuple)) else filename
-        key = internals.OtherPath(first).stem
-    query = MetaQuery(key=key, kind=kind, project=project, extra=extra or {})
-    records = fetch_meta(source, query, strict=strict)
-    label = source if isinstance(source, str) else getattr(source, "name", source)
-
-    if not records:
-        if has_file:
-            _module_logger.warning(
-                f"cellpy.get: {label!r} had no record for {query.describe()}; "
-                "loading the file without it"
-            )
-            return filename, cellpy_file, instrument, None, ()
-        raise NoDataFound(
-            f"metadata source {label!r} has no record for {query.describe()} "
-            "and no filename was given"
-        )
-    if len(records) > 1:
-        _module_logger.warning(
-            f"cellpy.get: {label!r} returned {len(records)} records for "
-            f"{query.describe()}; using the first (external_id={records[0].external_id!r})"
-        )
-    record = records[0]
-
-    if has_file:
-        return filename, cellpy_file, instrument, record, ()
-
-    # ``used`` keeps the stored URIs (provenance); the opened names go through
-    # the machine's CELLPY_URI_MAP (#1222)
-    used: list[str] = []
-    cellpy_ref = record.cellpy_file()
-    raw_refs = record.raw_files()
-    if cellpy_ref is not None:
-        cellpy_file = local_path(cellpy_ref.uri)
-        used.append(cellpy_ref.uri)
-    if raw_refs:
-        uris = [ref.uri for ref in raw_refs]
-        local = [local_path(uri) for uri in uris]
-        filename = local[0] if len(local) == 1 else local
-        used.extend(uris)
-        if instrument is None:
-            instrument = next((ref.loader for ref in raw_refs if ref.loader), None)
-    if cellpy_file is not None or filename is not None:
-        _module_logger.info(
-            f"cellpy.get: opening {len(used)} file(s) pointed at by {label!r} "
-            "(filefinder skipped)"
-        )
-        return filename, cellpy_file, instrument, record, tuple(used)
-
-    cell_name = record.test.get("cell_name") or (key if kind == "cell_name" else None)
-    if not cell_name:
-        raise NoDataFound(
-            f"metadata source {label!r} record for {query.describe()} has no "
-            "file pointers and no cell_name to search for"
-        )
-    _module_logger.info(f"cellpy.get: {label!r} gave no file pointers; searching for {cell_name!r}")
-    raw_files, cellpy_found = filefinder.search_for_files(cell_name)
-    if not raw_files and not cellpy_found:
-        raise NoDataFound(
-            f"filefinder found no raw or cellpy file for {cell_name!r} "
-            f"(record from {label!r}, {query.describe()})"
-        )
-    filename = raw_files or None
-    if isinstance(filename, list) and len(filename) == 1:
-        filename = filename[0]
-    return filename, cellpy_found or None, instrument, record, ()
-
-
-class PlaceholderMetadataWarning(UserWarning):
-    """A raw load has no mass / nominal capacity / area and uses the config's placeholder (#1248)."""
-
-
-def _apply_defaults_profile(cellpy_instance):
-    """Set ``cycle_mode`` and ``nom_cap_specifics`` from the defaults profile (#1248).
-
-    Called right after a raw load, before metadata sources and explicit
-    keywords, so both of those win. See `cellpy.config.profiles`.
-    """
-    from cellpy.config import profiles
-
-    instrument = getattr(cellpy_instance, "tester", None)
-    try:
-        cellpy_instance.cycle_mode = profiles.default_cycle_mode(instrument)
-        cellpy_instance.nom_cap_specifics = profiles.default_nom_cap_specifics(instrument)
-    except NoDataFound:  # nothing was loaded
-        return
-    _module_logger.debug(
-        f"defaults profile {profiles.profile_name_for(instrument)!r} for {instrument!r}: "
-        f"cycle_mode={cellpy_instance.cycle_mode!r}, nom_cap_specifics={cellpy_instance.nom_cap_specifics!r}"
-    )
-
-
-def _warn_placeholder_metadata(cellpy_instance, mass=None, nominal_capacity=None, area=None):
-    """Warn when the summary of a raw load would rest on placeholder metadata (#1248).
-
-    Without a mass, nominal capacity or area, the cell holds the placeholders
-    from ``config.defaults`` (1.0). The specific capacity columns and C-rates
-    computed from them look like real numbers, so say so once. Only the
-    metadata the cell's ``nom_cap_specifics`` needs is checked.
-    """
-    from cellpy import config
-
-    materials = config.defaults.materials
-    try:
-        data = cellpy_instance.data
-    except NoDataFound:
-        return
-    missing = []
-    if nominal_capacity is None and data.nom_cap == materials.default_nom_cap:
-        missing.append("nominal_capacity")
-    specifics = cellpy_instance.nom_cap_specifics
-    if specifics == "gravimetric" and mass is None and data.mass == materials.default_mass:
-        missing.append("mass")
-    if (
-        specifics == "areal"
-        and area is None
-        and data.active_electrode_area == config.defaults.cell_info.active_electrode_area
-    ):
-        missing.append("area")
-    if not missing:
-        return
-    affected = "C-rates" if specifics == "absolute" else f"C-rates and {specifics} capacities"
-    warnings.warn(
-        f"No {' / '.join(missing)} given for this cell; its {affected} use the placeholder value 1.0 "
-        f"from config.defaults. Pass {', '.join(f'{m}=' for m in missing)} to cellpy.get "
-        "(or set them in the journal) for meaningful numbers.",
-        PlaceholderMetadataWarning,
-        stacklevel=3,
-    )
-
-
-#: A unit with the dimensions of each ``nom_cap_specifics``.
-_NOM_CAP_SPECIFICS_UNITS = {
-    "gravimetric": "mAh/g",
-    "areal": "mAh/cm**2",
-    "volumetric": "mAh/cm**3",
-    "absolute": "mAh",
-}
-
-
-def _nom_cap_specifics_from_unit(nominal_capacity):
-    """The ``nom_cap_specifics`` that the unit of ``nominal_capacity`` implies.
-
-    ``None`` when it has no unit (a plain number) or not one of a capacity.
-    """
-    if nominal_capacity is None or isinstance(nominal_capacity, numbers.Number):
-        return None
-    try:
-        dimensionality = ds.Q(nominal_capacity).dimensionality
-    except (ValueError, UndefinedUnitError):
-        return None
-    for specifics, unit in _NOM_CAP_SPECIFICS_UNITS.items():
-        if dimensionality == ds.Q(1.0, unit).dimensionality:
-            return specifics
-    return None
-
-
-def _update_meta(
-    cellpy_instance,
-    cycle_mode=None,
-    mass=None,
-    nominal_capacity=None,
-    nom_cap_specifics=None,
-    area=None,
-    loading=None,
-    estimate_area=None,
-    units=None,
-    volume=None,  # not implemented yet
-    cycle_opening=None,
-):
-    """Used by get to update metadata in the CellpyCell object."""
-    # Note: this is a bit messy, but it is a quick fix for now.
-    #       I will clean it up later.
-    # Note: if you want to add more metadata or similar for use by the get function,
-    #       please also add a property to the CellpyCell class (e.g. don't update
-    #       the data object directly, especially if handling units).
-
-    if cycle_mode is not None:
-        _module_logger.debug("Setting cycle mode")
-        cellpy_instance.cycle_mode = cycle_mode
-
-    if cycle_opening is not None:
-        _module_logger.debug(f"Setting cycle opening: {cycle_opening}")
-        cellpy_instance.cycle_opening = cycle_opening
-
-    if nom_cap_specifics is not None:
-        _module_logger.info(f"Setting nom_cap_specifics as given {nom_cap_specifics=}")
-        cellpy_instance.nom_cap_specifics = nom_cap_specifics
-    elif nominal_capacity is not None and units is not None:
-        # units={"nominal_capacity": "mAh/g"} with a plain number
-        specifics = _nom_cap_specifics_from_unit(units.get("nominal_capacity"))
-        if specifics is not None:
-            cellpy_instance.nom_cap_specifics = specifics
-
-    if units is not None:
-        _module_logger.debug(f"Updating units: {units}")
-        cellpy_instance.cellpy_units.update(units)
-
-    if mass is not None:
-        _module_logger.info(f"Setting mass: {mass}")
-        cellpy_instance.mass = mass
-
-    if nominal_capacity is not None:
-        _module_logger.info(f"Setting nominal capacity: {nominal_capacity}")
-        if nom_cap_specifics is None:
-            cellpy_instance.nom_cap = nominal_capacity
-        else:
-            # an explicit nom_cap_specifics is kept, whatever the unit says
-            cellpy_instance.data.nom_cap = cellpy_instance._dump_cellpy_unit(nominal_capacity, "nominal_capacity")
-
-    if area is not None:
-        _module_logger.debug(f"got area: {area}")
-        cellpy_instance.active_electrode_area = area
-
-    elif loading and estimate_area:
-        _module_logger.debug("-------------AREA-CALC----------------")
-        _module_logger.debug(f"got loading: {logging}")
-        area = cellpy_instance.data.mass / loading
-        _module_logger.debug(
-            f"calculating area from loading ({loading}) and mass ({cellpy_instance.data.mass}): {area}"
-        )
-        cellpy_instance.active_electrode_area = area
-
-    else:
-        _module_logger.debug("using default area")
-
-    if volume is not None:
-        _module_logger.debug(f"got volume: {volume}")
-        _module_logger.critical("Volume not implemented yet")
-
-    return cellpy_instance
-
-
 def instruments_dict():
     """
     Create a dictionary with the available instrument loaders.
@@ -4678,5 +2926,3 @@ def print_instruments():
             print(f"  instrument: {info['instrument']}")
             print(f"  suffixes: {', '.join(info['supported_suffixes']) or '-'}")
             print(f"  from: {info['module']}")
-
-
