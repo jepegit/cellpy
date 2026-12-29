@@ -3,13 +3,12 @@
 A collection is a product, not a side effect: `Collection` = a tidy frame
 plus provenance. Built on ``cellpy.batch.aggregate`` (Epic A), replacing the
 ``utils/collectors`` "elevated arguments" machinery and fixing the cross-cell
-cycle-narrowing bug by design. ``cellpy.utils.collectors`` is now a thin shim
-whose legacy ``Batch*Collector`` family is removed in 2.1; the shim itself is
-deprecated and removed in 2.5.
+cycle-narrowing bug by design. The ``cellpy.utils.collectors`` module is gone
+(removed in 2.5).
 
 Arcs: options/collection/collect_summaries + per-cell curves; rate/group
 pipeline; convenience class + recipes; ICA collection + plotting
-handover (Collection.plot -> cellpy.plotting) + collectors shim.
+handover (Collection.plot -> cellpy.plotting).
 """
 
 from __future__ import annotations
@@ -37,7 +36,6 @@ from cellpy.collect.ica import collect_ica
 from cellpy.collect.options import (
     CurveOptions,
     FirstRestOptions,
-    IcaOptions,
     SaveOptions,
     SummaryOptions,
 )
@@ -59,7 +57,6 @@ __all__ = [
     "SummaryOptions",
     "CurveOptions",
     "FirstRestOptions",
-    "IcaOptions",
     "SaveOptions",
     "BatchCollector",
     "summary_collector",

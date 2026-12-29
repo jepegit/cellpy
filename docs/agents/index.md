@@ -534,8 +534,8 @@ Suggested layering:
       tool, e.g. mdbtools / `libodbc.so.2`).
     - **Keep the console quiet.** cellpy logs through the `cellpy` logger; raise
       its level in an app you want silent:
-      `logging.getLogger("cellpy").setLevel(logging.ERROR)`. Suppress one-off
-      deprecation notices (e.g. `cellpy.collect.IcaOptions` → `cellpy.ica.IcaOptions`) with
+      `logging.getLogger("cellpy").setLevel(logging.ERROR)`. Suppress
+      deprecation notices with
       `warnings.filterwarnings("ignore", category=DeprecationWarning, module="cellpy")`.
 
 Skeleton (UI-agnostic):
@@ -576,8 +576,7 @@ the instruments API. Coming from cellpy 1.x:
 
 ## Recipe: incremental capacity and differential voltage
 
-Use `from cellpy import ica`. `cellpy.utils.ica` is a deprecated re-export
-(warns on import, removed in 2.5). Do not use the removed 1.x helpers (`Converter`, `dqdv_cycle`,
+Use `from cellpy import ica`. `cellpy.utils.ica` was removed in 2.5. Do not use the removed 1.x helpers (`Converter`, `dqdv_cycle`,
 `dqdv_cycles`, `dqdv_np`) or the old `dq` column.
 
 ```python

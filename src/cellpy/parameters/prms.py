@@ -393,31 +393,14 @@ Batmo = AttrDict(_Batmo)
 _github_repo_parent = "jepegit"
 _github_repo = "cellpy"
 
-# The loader settings below moved to cellpy.config in 2.3 (#1329). Loaders read
-# the config fields; a changed value here is still honoured (with a
-# DeprecationWarning) while the config field is left at its default, until 2.5:
-#   _use_local_fastnda      -> config.instruments.Neware.use_local_fastnda
-#   _odbc                   -> config.instruments.Arbin.odbc
-#   _search_for_odbc_driver -> config.instruments.Arbin.search_for_odbc_driver
-#   _sub_process_path       -> config.instruments.Arbin.sub_process_path
-#   _sort_if_subprocess     -> config.instruments.Arbin.sort_if_subprocess
-#   _date_time_format       -> config.reader.date_time_format
-#   _allow_multi_test_file  -> (no loader reads it)
-_use_local_fastnda = True
-
 _db_cols_unit = DbColsUnitClass()
 _debug = False
 _variable_that_is_not_saved_to_config = "Hei"
 _prm_default_name = ".cellpy_prms_default.conf"
 _prm_globtxt = ".cellpy_prms*.conf"
 _odbcs = ["pyodbc", "ado", "pypyodbc"]
-_odbc = "pyodbc"
-_search_for_odbc_driver = True
 _allow_multi_test_file = False
 _use_filename_cache = True
-_sub_process_path = Path(__file__) / "../../../bin/mdbtools-win/mdb-export"
-_sub_process_path = _sub_process_path.resolve()
-_sort_if_subprocess = True
 
 from cellpy.readers.cellpy_file.format import FORMAT_V8 as _cellpyfile_format
 
@@ -437,8 +420,6 @@ _cellpyfile_summary_format = _cellpyfile_format.summary_format
 _cellpyfile_stepdata_format = _cellpyfile_format.stepdata_format
 _cellpyfile_infotable_format = _cellpyfile_format.infotable_format
 _cellpyfile_fidtable_format = _cellpyfile_format.fidtable_format
-
-_date_time_format = "%Y-%m-%d %H:%M:%S:%f"
 
 
 # general settings for loaders

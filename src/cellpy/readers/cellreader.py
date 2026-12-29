@@ -54,7 +54,6 @@ from cellpy.exceptions import (
     MixedCycleModesError,
     NoDataFound,
 )
-from cellpy.parameters import prms
 from cellpy.parameters.cell_schema import CellSchema
 from cellpy.parameters.internal_settings import (
     get_cellpy_units,
@@ -3026,7 +3025,7 @@ class CellpyCell:
         date_time_hdr = "date_time"
         cycle_index_hdr = self.schema.raw.cycle_num
         voltage_hdr = self.schema.raw.potential
-        date_time_format = prms._date_time_format
+        date_time_format = config.reader.date_time_format
 
         if cycles is not None:
             if not isinstance(cycles, (list, tuple)):
