@@ -358,7 +358,8 @@ c.make_summary()
 
 The second round becomes cycle 2, and later cycles move up by one. If the cell
 was loaded from several raw files, the warning gives the data point in its own
-file: look up the row in `c.data.raw` first.
+file: look up the row in `c.data.raw` first. `c.update()` on a file that has
+grown can undo the split, so check the cycles and split again after it.
 
 ### A cycle with a pulse loop has a capacity far above nominal
 

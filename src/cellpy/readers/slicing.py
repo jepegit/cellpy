@@ -29,7 +29,8 @@ def mod_raw_split_cycle(cell: "CellpyCell", data_points: List) -> None:
     the tester restarted itself is kept as it is from the restart on.
 
     Later cycles in the cell move up by one for each split. Run
-    ``make_step_table`` and ``make_summary`` afterwards.
+    ``make_step_table`` and ``make_summary`` afterwards. The split is not
+    stored: ``update`` on a file that has grown can undo it.
 
     Args:
         cell: the CellpyCell instance.
