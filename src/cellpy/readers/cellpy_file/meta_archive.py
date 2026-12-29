@@ -372,4 +372,8 @@ def read_meta(path: PathLike) -> dict:
     if cellpy_file_v9.is_zip_cellpy(path):
         return cellpy_file_v9.read_meta(path)
 
-    return _read_meta_hdf5(path)
+    from cellpy import legacy
+
+    meta = _read_meta_hdf5(path)
+    legacy.warn_v8_format()
+    return meta

@@ -34,8 +34,10 @@ something specific. If you just want the one-liner, start with
   BatBase (or another metadata source plugin) supply mass, area, nominal
   capacity and cell type
 
-**Extending cellpy**
+**Programming with cellpy**
 
+- [Use cellpy in your own Python code](python_projects.md) — stable names,
+  errors, settings, logging and types, for scripts, packages and apps
 - [Write an instrument loader plugin](writing_a_loader_plugin.md) —
   add support for a cycler cellpy does not ship
 - [Write a CLI plugin](writing_a_cli_plugin.md) — add commands under

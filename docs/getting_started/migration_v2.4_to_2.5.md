@@ -46,3 +46,17 @@ from cellpy import config
 
 config.instruments.Arbin.odbc = "pypyodbc"
 ```
+
+## Old `.h5` cellpy files (v8)
+
+Opening or saving a cellpy file in the old HDF5 layout (v8) still works, but
+gives a `DeprecationWarning`, once per session. This is about cellpy's own old
+files; raw `.h5` files from a tester are not affected. Rewrite old files once:
+
+```console
+cellpy convert old.h5 new.cellpy
+```
+
+Direct reading and writing of v8 goes away after 2027-07-26. `cellpy convert`
+keeps reading v8 after that, and does not warn. To save in the current format,
+use a `.cellpy` file name: `c.save("my_run.cellpy")`.
