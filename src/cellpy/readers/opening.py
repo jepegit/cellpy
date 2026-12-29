@@ -156,7 +156,8 @@ def get(
         cellpy_file (str, os.PathLike, or OtherPath): if both filename (a raw-file) and cellpy_file (a cellpy file)
             is provided, cellpy will try to check if the raw file has been updated since the
             creation of the cellpy-file and select this instead of the raw file if cellpy thinks
-            they are similar (use with care!).
+            they are similar (use with care!). The step table and summary are then made again only if
+            you give other settings than the saved ones (for example another ``mass``).
         logging_mode (str): "INFO" or "DEBUG". Logging is opt-in: cellpy sets up
             its console and file logging only when this, ``custom_log_dir`` or
             ``custom_log_config_path`` is given (or via
@@ -318,8 +319,10 @@ def get(
 
     step_kwargs = step_kwargs or {}
     summary_kwargs = dict(summary_kwargs or {})
+    summary_options_given = bool(summary_kwargs)
     summary_kwargs.setdefault("find_ir", True)
     load_cellpy_file = False
+    opened_instead_of_raw = False
     logging_mode = "DEBUG" if testing else logging_mode
     # Logging is opt-in: configure cellpy's own logger (never the root logger)
     # only when the caller asks for it.
@@ -401,12 +404,13 @@ def get(
             logger.debug("checked if the files were similar")
             if similar:
                 load_cellpy_file = True
+                opened_instead_of_raw = True
                 filename = internals.OtherPath(cellpy_file)
         except Exception as e:
             logger.debug(f"Error during checking if similar: {e}")
             logger.debug("Setting load_cellpy_file to False")
 
-    if chunk_rows is not None and load_cellpy_file:
+    if chunk_rows is not None and load_cellpy_file and not opened_instead_of_raw:
         raise ValueError(
             "chunk_rows reads raw pec_csv files in row chunks; this call loads a cellpy file"
         )
@@ -419,6 +423,10 @@ def get(
             )
 
         cellpy_instance.load(filename, selector=selector, **kwargs)
+        if opened_instead_of_raw:
+            saved_settings = _summary_settings(cellpy_instance)
+            if nom_cap_specifics is None:  # the "old" way to give it, as for a raw file
+                nom_cap_specifics = summary_kwargs.pop("nom_cap_specifics", None)
         if source_record is not None:
             applied = cell_metadata.apply_meta_record(
                 cellpy_instance, source_record, files=source_files
@@ -448,6 +456,16 @@ def get(
                 )
             cellpy_instance.make_step_table(**step_kwargs)
             cellpy_instance.make_summary(**summary_kwargs)
+        elif opened_instead_of_raw and auto_summary:
+            data = cellpy_instance.data
+            if (
+                step_kwargs
+                or summary_options_given
+                or _summary_settings(cellpy_instance) != saved_settings
+                or data.steps.empty
+                or data.summary.empty
+            ):
+                _remake_steps_and_summary(cellpy_instance, step_kwargs, summary_kwargs)
         return _store_requested_cell_name(cellpy_instance, cell_name)
 
     auto_chunked = False
@@ -592,6 +610,43 @@ def get(
 
     logger.info("Created CellpyCell object")
     return _store_requested_cell_name(cellpy_instance, cell_name)
+
+
+def _summary_settings(cell):
+    """The settings that the numbers in the summary depend on."""
+    data = cell.data
+    return (
+        data.mass,
+        data.active_electrode_area,
+        data.nom_cap,
+        cell.nom_cap_specifics,
+        cell.cycle_mode,
+        cell.cellpy_units.to_frame()["value"].to_dict(),
+    )
+
+
+def _remake_steps_and_summary(cell, step_kwargs, summary_kwargs):
+    """Make the tables of an opened cellpy file again, as if its raw file had been read.
+
+    Both are made, because the C-rates in the summary come from the step table.
+    """
+    if cell.data.raw.empty:
+        logger.warning("no raw rows were loaded: only the columns that need none are updated in the summary")
+        cell.refresh_after()
+        return
+    unit = cell.cellpy_units.nominal_capacity
+    if cell_metadata.nom_cap_specifics_from_unit(unit) != cell.nom_cap_specifics:
+        # An HDF5 cellpy file does not store the units.
+        warnings.warn(
+            f"The summary is the saved one, made with the old settings: the unit of the nominal capacity ({unit}) "
+            f"does not fit a cell with nom_cap_specifics={cell.nom_cap_specifics!r}. Read the raw file alone "
+            "(without cellpy_file=) to get a new summary, and save the cell as a .cellpy file.",
+            UserWarning,
+            stacklevel=3,
+        )
+        return
+    cell.make_step_table(**step_kwargs)
+    cell.make_summary(**summary_kwargs)
 
 
 def _resolve_from_source(

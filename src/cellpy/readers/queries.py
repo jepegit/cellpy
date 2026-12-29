@@ -173,7 +173,7 @@ def get_raw(
     if with_index:
         y_headers.append(cycle_index_header)
 
-    y_headers = reversed(y_headers)
+    y_headers = list(reversed(y_headers))
     if additional_headers is not None:
         y_headers.extend(additional_headers)
 

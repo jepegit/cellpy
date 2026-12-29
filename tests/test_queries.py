@@ -59,3 +59,11 @@ def test_one_column_for_one_step(cell):
 def test_selection_without_rows_is_none(cell):
     assert queries.select_step(cell, 9999, 1) is None
     assert queries.is_empty_array(None)
+
+
+def test_additional_headers_are_added_after_the_others(cell):
+    columns = cell.schema.raw
+
+    frame = cell.get_raw(columns.potential, cycle=1, additional_headers=[columns.current])
+
+    assert frame.columns.tolist() == [columns.cycle_num, columns.potential, columns.current]

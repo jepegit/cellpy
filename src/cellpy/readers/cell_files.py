@@ -260,7 +260,7 @@ def _raw_file_ids(cell: "CellpyCell", file_names, abort_on_missing=False):
                 sys.exit(-1)
         else:
             if strip_file_names:
-                name = f.name
+                name = internals.OtherPath(f).name
             else:
                 name = f
             if check_on == "size":
