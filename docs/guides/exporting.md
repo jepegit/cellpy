@@ -203,7 +203,8 @@ fit = fitter.constrained_fit(fitter.grid_search(11).x)
 ampworks is at an early stage and its functions still change between versions.
 `to_ampworks` is tested by hand with 0.1.1 and with the development version of
 December 2026. For pulse resistance alone, `cellpy.utils.dcir.pulse_resistance`
-gives the same values without ampworks.
+gives the same values without ampworks, also with state of charge and
+resistance per area (`soc=True`, `area=True`).
 
 ## A whole batch
 

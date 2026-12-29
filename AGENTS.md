@@ -251,6 +251,10 @@ Quick facts:
   → one row per rest-then-pulse step: `r_first`, `r_<t>s`, `censored_<t>s`
   (pulse ended or went CV before t), `r_end`, `v_rest_end`, `i_pulse`, in Ω
   from the rest-end voltage. Raw-row based; `add_step_ir` is step-table based.
+  HPPC: `soc=True` adds `soc` (%) before each pulse, `area=True` (or cm²) adds
+  `r_*_areal` (Ω cm²). Select the HPPC cycles (`cycles=[3]`) and lower
+  `min_rest` for 40 s rests. Default SOC assumes the selection spans full to
+  empty; else pass `capacity=` (Ah) and `soc_start=` (%).
 - Clean raw data (#1436): `c.clean.remove_spikes(threshold=0.05, column=None,
   window=5)`, `c.clean.interpolate(every=10)`, `c.clean.downsample(every=60)`
   (seconds) each return a **new** cell with remade steps/summary; the original
