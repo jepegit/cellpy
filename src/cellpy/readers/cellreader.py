@@ -2450,6 +2450,9 @@ class CellpyCell:
 
         test_id_column = self.schema.raw.test_id
         new_raw = chunk.new_raw.with_columns(pl.lit(int(self.data.active_test_id)).alias(test_id_column))
+        # Widen first, so the cast to the cell's dtypes never cuts values.
+        shared = [name for name in new_raw.columns if name in self.data.raw.columns]
+        self._widen_raw_for(new_raw.select(shared).to_pandas())
         new_raw = _align_dtypes(new_raw, self.data.raw)
         reread = self._reread_counter_resets(new_raw)
         find_ir = self._summary_has_ir()
@@ -2843,11 +2846,17 @@ class CellpyCell:
         return new_raw[list(raw.columns)]
 
     def _widen_raw_for(self, new_raw):
-        """Widen the raw columns that ``new_raw`` needs wider (int -> float, as pd.concat would)."""
+        """Widen the raw columns that ``new_raw`` needs wider (int -> float, as pd.concat would).
+
+        A column that is empty in the cell reads as float; it gets the type of the
+        new values if they are not numbers (text, for example).
+        """
         data = self.data
         for column in new_raw.columns:
             if new_raw[column].dtype != data.raw[column].dtype:
                 common = externals.pandas.concat([data.raw[column].head(1), new_raw[column].head(1)]).dtype
+                if common == object and data.raw[column].isna().all():
+                    common = new_raw[column].dtype
                 if common != data.raw[column].dtype:
                     data.raw[column] = data.raw[column].astype(common)
 
