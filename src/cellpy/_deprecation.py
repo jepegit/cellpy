@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import inspect
+import os
 import warnings
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Set, Tuple
 
 CallSite = Tuple[str, str, int]
+
+# The import path as is (not resolved), since it is compared with the file names
+# of stack frames. The separator keeps packages like cellpy_mcp out.
+_PACKAGE_DIR = os.path.join(os.path.dirname(__file__), "")
 
 
 @dataclass(frozen=True)
@@ -40,8 +45,15 @@ def warn_once(
     removal: str = "2.1",
     introduced: str = "2.0",
     stacklevel: int = 2,
+    from_outside_cellpy: bool = False,
 ) -> None:
-    """Emit a DeprecationWarning once per call site and register in the table."""
+    """Emit a DeprecationWarning once per call site and register in the table.
+
+    ``from_outside_cellpy=True`` points the warning at the nearest caller that
+    is not cellpy code, however deep the call is (``stacklevel`` is ignored).
+    Python shows a ``DeprecationWarning`` by default only when it points at the
+    user's own script or notebook.
+    """
     _register(name, replacement, removal=removal, introduced=introduced)
 
     frame = inspect.currentframe()
@@ -56,7 +68,10 @@ def warn_once(
     _WARNED_SITES.add(site)
 
     message = f"{name} is deprecated; use {replacement} instead (removed in {removal})"
-    warnings.warn(message, DeprecationWarning, stacklevel=stacklevel + 1)
+    if from_outside_cellpy:
+        warnings.warn(message, DeprecationWarning, stacklevel=2, skip_file_prefixes=(_PACKAGE_DIR,))
+    else:
+        warnings.warn(message, DeprecationWarning, stacklevel=stacklevel + 1)
 
 
 def get_registry() -> Dict[str, DeprecationEntry]:
@@ -138,6 +153,12 @@ def _seed_known_deprecations() -> None:
     from cellpy import legacy
 
     _register(legacy.DEPRECATED_NAME, legacy.REPLACEMENT, removal=legacy.REMOVAL, introduced=legacy.INTRODUCED)
+    _register(
+        legacy.V8_FORMAT_NAME,
+        legacy.V8_FORMAT_REPLACEMENT,
+        removal=legacy.REMOVAL,
+        introduced=legacy.V8_FORMAT_INTRODUCED,
+    )
 
     # The cellpy 1 loader shell and its processors modules go in 2.6 (P4a, #1369).
     from cellpy.readers.instruments import base as _shell

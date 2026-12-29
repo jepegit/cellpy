@@ -153,8 +153,9 @@ uv pip install "cellpy[legacy-files]"          # or: python -m pip install ...
 ```
 
 The `tables` wheel bundles HDF5, so this needs neither conda nor a compiler.
-Once installed, `cellpy.get("old_file.h5")` works as before, and
-`c.save("new_file.cellpy")` converts it to the current format.
+Once installed, `cellpy convert old_file.h5 new_file.cellpy` rewrites
+it in the current format. `cellpy.get("old_file.h5")` also works, but is
+deprecated and warns since 2.5.
 
 ### The file loads but there are no cycles
 
