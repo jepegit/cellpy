@@ -9,6 +9,7 @@ import pytest
 
 import cellpy
 from cellpy.exceptions import NoDataFound
+from cellpy.readers import cell_metadata
 from cellpy.readers.cellreader import CellpyCell
 from cellpy.readers.streaming import build_cellpy_file
 
@@ -129,7 +130,7 @@ def test_cell_name_of_several_files_follows_the_file_order():
     cell = CellpyCell.vacant()
     files = [f"20210210_FC_0{i}.res" for i in (3, 1, 4, 2, 1)]
 
-    cell._invent_a_cell_name(files, override=True)
+    cell_metadata.invent_a_cell_name(cell, files, override=True)
 
     assert cell.cell_name == "20210210_FC_03-20210210_FC_01-20210210_FC_04-20210210_FC_02"
 
@@ -166,9 +167,9 @@ def test_naming_the_parts_of_a_split_cell_keeps_the_names_apart():
 def test_name_from_the_loader_is_kept_when_there_is_no_filename():
     cell = CellpyCell(initialize=True)
     cell.data.cell_name = "from_loader"
-    cell._invent_a_cell_name(None)
+    cell_metadata.invent_a_cell_name(cell, None)
     assert cell.data.cell_name == "from_loader"
 
     unnamed = CellpyCell(initialize=True)
-    unnamed._invent_a_cell_name(None)
+    cell_metadata.invent_a_cell_name(unnamed, None)
     assert unnamed.cell_name == "nameless"

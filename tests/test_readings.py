@@ -16,6 +16,7 @@ from cellpy.utils.readings import (
 )
 
 from . import fdv
+from ._isolated_config import REAL_HOME
 
 PEC_DIR = Path(fdv.raw_data_dir) / "pec_multiple_tests"
 
@@ -23,7 +24,7 @@ PEC_DIR = Path(fdv.raw_data_dir) / "pec_multiple_tests"
 _PEC_FIXTURE_CANDIDATES = [
     Path("/tmp/pec-fixtures/Test13311.csv"),
     Path("/agent/repos/cellpy-pec-fixtures/LGV_JP3_SK05A30027/pec01/Test13311.csv"),
-    Path.home() / "cellpy-pec-fixtures" / "LGV_JP3_SK05A30027" / "pec01" / "Test13311.csv",
+    REAL_HOME / "cellpy-pec-fixtures" / "LGV_JP3_SK05A30027" / "pec01" / "Test13311.csv",
 ]
 TEST13311 = next((p for p in _PEC_FIXTURE_CANDIDATES if p.is_file()), None)
 needs_test13311 = pytest.mark.skipif(

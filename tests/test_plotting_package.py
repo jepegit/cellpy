@@ -30,16 +30,10 @@ plotly_available = importlib.util.find_spec("plotly") is not None
 # --- one implementation, reachable from the old names ------------------------
 
 
-# The shim warns on import (removed in 2.5, #1327); these tests check what it
-# still re-exports, so the warning is expected here.
-_SHIM_WARNING = "ignore:cellpy.utils.collectors is deprecated:DeprecationWarning"
-
-
 @pytest.mark.essential
-@pytest.mark.filterwarnings(_SHIM_WARNING)
 def test_figure_io_is_one_implementation():
-    """These five existed as full copies in plotutils *and* collectors."""
-    from cellpy.utils import collectors, plotutils
+    """These five existed as full copies in two modules."""
+    from cellpy.utils import plotutils
 
     for name in (
         "load_figure",
@@ -50,20 +44,16 @@ def test_figure_io_is_one_implementation():
     ):
         canonical = getattr(figures, name)
         assert getattr(plotutils, name) is canonical, name
-        assert getattr(collectors, name) is canonical, name
 
 
 @pytest.mark.essential
-@pytest.mark.filterwarnings(_SHIM_WARNING)
 def test_legend_and_marker_helpers_are_one_implementation():
     """These existed in three places under two naming conventions."""
-    from cellpy.utils import collectors, plotutils
+    from cellpy.utils import plotutils
 
     assert plotutils._plotly_legend_replacer is labels.legend_replacer
-    assert collectors.legend_replacer is labels.legend_replacer
 
     assert plotutils._plotly_remove_markers is labels.remove_markers
-    assert collectors.remove_markers is labels.remove_markers
 
 
 @pytest.mark.essential
@@ -132,22 +122,22 @@ def test_plotting_package_does_not_import_plotutils():
     assert not offenders, offenders
 
 
-# --- collectors imports without the plotting extras ---------------------------
+# --- plotting imports without the plotting extras ------------------------------
 
 
 @pytest.mark.essential
-def test_collectors_has_no_import_time_plotly_calls():
-    """`import cellpy.utils.collectors` used to raise NameError: 'go'.
+@pytest.mark.parametrize("module", ["collected", "figures", "labels", "theme"])
+def test_no_import_time_plotly_calls(module):
+    """These modules must import on an install without the `batch` extra.
 
-    Four `go.layout.Template(...)` calls ran at module level, so the module was
-    simply unimportable on an install without the `batch` extra. They are built
-    lazily in theme.py now.
+    Four `go.layout.Template(...)` calls once ran at module level and raised
+    NameError: 'go'. They are built lazily in theme.py now.
     """
     import ast
     import pathlib
 
     source = (
-        pathlib.Path(__file__).resolve().parents[1] / "src" / "cellpy" / "utils" / "collectors.py"
+        pathlib.Path(__file__).resolve().parents[1] / "src" / "cellpy" / "plotting" / f"{module}.py"
     ).read_text(encoding="utf-8")
 
     plotly_aliases = {"go", "pio", "px", "plotly"}
@@ -177,7 +167,7 @@ def test_collectors_has_no_import_time_plotly_calls():
     ImportTimeVisitor().visit(ast.parse(source))
 
     assert not offenders, (
-        "plotly is touched at import time again, which makes collectors "
+        f"plotly is touched at import time again, which makes {module} "
         f"unimportable without the batch extra: {offenders}"
     )
 

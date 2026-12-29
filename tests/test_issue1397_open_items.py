@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-import warnings
 import logging
 
 import pandas as pd
@@ -69,20 +68,6 @@ def test_add_normalized_capacity_uses_cycle_numbers(cell):
     assert picked.mean() == pytest.approx(1.0)
     with pytest.raises(KeyError, match="norm_cycles"):
         helpers.add_normalized_capacity(copy.deepcopy(cell), norm_cycles=[9999])
-
-
-def test_concat_summaries_on_batch(cell):
-    from cellpy import batch
-    from cellpy.utils import helpers
-
-    other = copy.deepcopy(cell)
-    other.cell_name = "other_cell"
-    b = batch.from_cells([cell, other])
-    with warnings.catch_warnings():
-        # deprecated (warns once per process, so do not assert on the warning here)
-        warnings.simplefilter("ignore", DeprecationWarning)
-        out = helpers.concat_summaries(b)
-    assert len(out) == 2 * len(cell.data.summary)
 
 
 # -- exporters ------------------------------------------------------------------
@@ -163,7 +148,7 @@ def test_bundled_default_conf_is_not_reported_as_legacy_user_config(caplog):
 
 
 def test_no_instrument_hint_names_a_loader():
-    from cellpy.readers.cellreader import _no_instrument_hint
+    from cellpy.readers.opening import _no_instrument_hint
 
     assert "biologics_mpr" in _no_instrument_hint("x.mpr", "arbin_res")
     assert "pec_csv" in _no_instrument_hint(["a.csv", "b.csv"], "arbin_res")

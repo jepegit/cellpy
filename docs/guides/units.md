@@ -273,8 +273,11 @@ c.data.summary["equivalent_full_cycles"].head()
 2          3        0.06096           0.06045
 ```
 
-By default the nominal capacity is read as **gravimetric** (per mass). If yours
-is per area — or an absolute cell capacity — say so with `nom_cap_specifics`:
+The unit in the string decides how cellpy reads the value: `"3579 mAh/g"` is per
+mass, `"3 mAh/cm**2"` per area and `"2.5 Ah"` for the whole cell. A number
+without a unit is read as **gravimetric** (mAh/g), except for PEC, Neware and
+Maccor files, where it is the capacity of the whole cell in mAh. To be sure, give
+the unit, or say it with `nom_cap_specifics`:
 
 ```python
 c = cellpy.get("my_cell.res", area=1.77, nominal_capacity=3.0,

@@ -40,7 +40,7 @@ from typing import IO, Sequence, Union
 import numpy as np
 
 from cellpy.exceptions import EmptyRawFile, LoaderError
-from cellpy.readers import externals, raw_loading, summaries, updating
+from cellpy.readers import curation, externals, raw_loading, summaries, updating
 from cellpy.readers.cellpy_file import v9 as cellpy_file_v9
 from cellpy.readers.cellpy_file.format import V9_RAW_PARQUET
 
@@ -121,6 +121,29 @@ class _RawSpool:
             if index >= 0:
                 schema = schema.set(index, schema.field(index).with_type(kind))
         return schema
+
+    def _store_empty_columns_as_text(self) -> None:
+        """Note text as the type of columns that are empty in one part and text in another.
+
+        An empty column is stored as float, which cannot be unified with text.
+        """
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        schemas = {part: self._part_schema(part) for part in self.parts}
+        text = {
+            field.name
+            for schema in schemas.values()
+            for field in schema
+            if pa.types.is_string(field.type) or pa.types.is_large_string(field.type)
+        }
+        for part, schema in schemas.items():
+            for name in text & set(schema.names):
+                if not pa.types.is_floating(schema.field(name).type):
+                    continue
+                column = pq.read_table(part, columns=[name]).column(name)
+                if column.null_count == len(column):
+                    self.part_casts.setdefault(part, {})[name] = pa.large_string()
 
     def write_part(self, rows) -> None:
         """Write the polars frame ``rows`` as the next part (rows not kept in the cell)."""
@@ -310,6 +333,7 @@ class _RawSpool:
         import pyarrow as pa
         import pyarrow.parquet as pq
 
+        self._store_empty_columns_as_text()
         schema = pa.unify_schemas([self._part_schema(part) for part in self.parts], promote_options="permissive")
         if _polars_writes(schema):
             self._write_raw_polars(fh, schema)
@@ -1258,6 +1282,7 @@ def append_to_cellpy_file(
     _check_mode(mode)
     path = Path(path)
     cell = cellreader.get(path, load_raw=False)
+    curation.refuse_only_processed(cell.data, "append_to_cellpy_file()")
     if chunk_rows is not None:
         _check_chunk_rows(chunk_rows, _cell_instrument(cell, kwargs, mode), kwargs)
     new_files = [f for f in _as_list(file_names) if not updating.raw_file_recorded(cell, f)]

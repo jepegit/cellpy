@@ -1,6 +1,10 @@
 """pytest fixtures for cellpy"""
 
+# Must come before anything that imports cellpy: it hides the user's own settings (#242).
+from . import _isolated_config  # noqa: F401  isort: skip
+
 import logging
+import os
 import pathlib
 
 import pytest
@@ -18,6 +22,19 @@ from ._optional_deps import pytest_collection_modifyitems, pytest_runtest_makere
 #   and use those, or duplicate the fixtures inside the module
 
 # TODO: change name of 'dataset' to 'cell' (this will require changes all usage of 'dataset' to 'cell' in all modules)
+
+
+def pytest_report_header():
+    """Show which cellpy settings the tests run with."""
+    from cellpy.config import active_config_file
+    from cellpy.config.legacy import is_bundled_default
+
+    active = active_config_file()
+    chosen = os.environ.get(_isolated_config.CONFIG_VARIABLE)
+    lines = [f"cellpy settings: {'packaged defaults' if is_bundled_default(active.path) else chosen or active.path}"]
+    if active.project_path is not None:
+        lines.append(f"cellpy settings: also {active.project_path}, which can change test results")
+    return lines
 
 
 @pytest.fixture

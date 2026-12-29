@@ -106,6 +106,10 @@ def build_meta_document(
     counter_resets = getattr(data, "counter_resets", None)
     if counter_resets:
         doc["counter_resets"] = [dict(record) for record in counter_resets]
+    cleaning_steps = getattr(data, "cleaning_steps", None)
+    if cleaning_steps:
+        # raw.parquet holds the cleaned rows; the original is not in the file (#1436)
+        doc["curation"] = {"only_processed": True, "recipe": [dict(record) for record in cleaning_steps]}
     return doc
 
 
@@ -193,6 +197,7 @@ def apply_meta_document(data: "Data", meta_doc: Mapping[str, Any]) -> None:
         }
     data.cycle_opening = meta_doc.get("cycle_opening")
     data.counter_resets = [dict(record) for record in meta_doc.get("counter_resets") or []]
+    data.cleaning_steps = [dict(record) for record in (meta_doc.get("curation") or {}).get("recipe") or []]
 
     tests_doc = meta_doc.get("tests") or {}
     cell_fallback = meta_doc.get("cell") or {}
@@ -367,4 +372,8 @@ def read_meta(path: PathLike) -> dict:
     if cellpy_file_v9.is_zip_cellpy(path):
         return cellpy_file_v9.read_meta(path)
 
-    return _read_meta_hdf5(path)
+    from cellpy import legacy
+
+    meta = _read_meta_hdf5(path)
+    legacy.warn_v8_format()
+    return meta

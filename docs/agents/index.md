@@ -247,6 +247,15 @@ Useful methods on `CellpyCell` (non-exhaustive):
   → one row per rest-then-pulse step: `r_first`, `r_<t>s`, `censored_<t>s`
   (pulse ended or went CV before t), `r_end`, `v_rest_end`, `i_pulse`, in Ω
   from the rest-end voltage. Raw-row based; `add_step_ir` is step-table based.
+- Clean raw data (#1436): `c.clean.remove_spikes(threshold=0.05, column=None,
+  window=5)`, `c.clean.interpolate(every=10)`, `c.clean.downsample(every=60)`
+  (seconds) each return a **new** cell with remade steps/summary; the original
+  raw stays in memory. `c.history()` (recipe), `c.is_original()`,
+  `c.revert_to_original()` (new cell). `update()` / `append_raw()` add rows to
+  the original and apply the recipe again. `save()` on a cleaned cell raises:
+  revert, or `save(path, only_processed=True)` under a new `.cellpy` name (that
+  file has no original raw: no revert, update or more cleaning). `merge`,
+  `reset_counters_at` and `cycle_opening` go before cleaning.
 - Pulse loop that never resets the counter (#1297): opt-in
   `c.reset_counters_at(cuts=[(test_id, cycle_num, step_num[, visit])],
   columns=("discharge",))` restarts the raw capacity and energy counters at
@@ -534,8 +543,8 @@ Suggested layering:
       tool, e.g. mdbtools / `libodbc.so.2`).
     - **Keep the console quiet.** cellpy logs through the `cellpy` logger; raise
       its level in an app you want silent:
-      `logging.getLogger("cellpy").setLevel(logging.ERROR)`. Suppress one-off
-      deprecation notices (e.g. `cellpy.collect.IcaOptions` → `cellpy.ica.IcaOptions`) with
+      `logging.getLogger("cellpy").setLevel(logging.ERROR)`. Suppress
+      deprecation notices with
       `warnings.filterwarnings("ignore", category=DeprecationWarning, module="cellpy")`.
 
 Skeleton (UI-agnostic):
@@ -576,8 +585,7 @@ the instruments API. Coming from cellpy 1.x:
 
 ## Recipe: incremental capacity and differential voltage
 
-Use `from cellpy import ica`. `cellpy.utils.ica` is a deprecated re-export
-(warns on import, removed in 2.5). Do not use the removed 1.x helpers (`Converter`, `dqdv_cycle`,
+Use `from cellpy import ica`. `cellpy.utils.ica` was removed in 2.5. Do not use the removed 1.x helpers (`Converter`, `dqdv_cycle`,
 `dqdv_cycles`, `dqdv_np`) or the old `dq` column.
 
 ```python

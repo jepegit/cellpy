@@ -970,10 +970,10 @@ def _check_import_cellpy() -> _CheckOutcome:
 def _check_import_pyodbc():
     import platform
 
-    from cellpy.parameters import prms
+    from cellpy.config.models import bundled_mdb_export_path
 
-    ODBC = prms._odbc
-    SEARCH_FOR_ODBC_DRIVERS = prms._search_for_odbc_driver
+    ODBC = config.instruments.Arbin.odbc
+    SEARCH_FOR_ODBC_DRIVERS = config.instruments.Arbin.search_for_odbc_driver
 
     use_subprocess = config.instruments.Arbin.use_subprocess
     detect_subprocess_need = config.instruments.Arbin.detect_subprocess_need
@@ -1005,7 +1005,7 @@ def _check_import_pyodbc():
 
     if not is_posix:
         if not config.instruments.Arbin.sub_process_path:
-            sub_process_path = str(prms._sub_process_path)
+            sub_process_path = str(bundled_mdb_export_path())
         else:
             sub_process_path = str(config.instruments.Arbin.sub_process_path)
         _debug(f" stated path to sub-process: {sub_process_path}")

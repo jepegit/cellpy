@@ -34,7 +34,7 @@ import cellpy.internals.connections as internals
 from cellpy.exceptions import EmptyRawFile, LoaderError, NoDataFound
 from cellpy.parameters.internal_settings import raw_limits_are_recorded
 from cellpy.readers import data_structures as ds
-from cellpy.readers import externals, merger, raw_loading, summaries, summary_extras
+from cellpy.readers import curation, externals, merger, raw_loading, summaries, summary_extras
 from cellpy.readers.raw_loading import DB_READER_INSTRUMENTS
 
 if TYPE_CHECKING:
@@ -76,6 +76,12 @@ def update(cell: "CellpyCell", /, force=False, reapply_counter_resets=None, **lo
         logger.info("update: raw source(s) unchanged")
         return False
 
+    curation.refuse_only_processed(data, "update()")
+    if curation.has_original(cell):
+        return update_original(
+            cell, lambda: update(cell, force=True, reapply_counter_resets=reapply_counter_resets, **loader_kwargs)
+        )
+
     raw_loading.ensure_loader(cell, **loader_kwargs)
 
     from cellpy.readers.instruments.contract import SupportsIncrementalLoad
@@ -103,6 +109,32 @@ def update(cell: "CellpyCell", /, force=False, reapply_counter_resets=None, **lo
         except (ValueError, LoaderError) as exc:
             logger.info(f"update: incremental path declined ({exc}); reloading")
     return _update_full_reload(cell, fids, reapply_counter_resets, **loader_kwargs)
+
+
+def update_original(cell: "CellpyCell", add_rows):
+    """Run ``add_rows`` on the original data of a cleaned cell, and apply the recipe again (#1436).
+
+    ``add_rows`` takes no arguments and adds raw rows to ``cell``. Returns what
+    it returns; a false value means that no rows were added. If anything fails,
+    the cell is as it was before.
+    """
+    cleaned, load_marker, source_complete = cell.data, cell._load_marker, cell.source_complete
+    recipe = cleaned.cleaning_steps
+    cell.data = curation.copy_data(cleaned)
+    try:
+        curation.put_original_back(cell)
+        result = add_rows()
+        if result:
+            curation.apply_recipe(cell, recipe)
+    except BaseException:
+        cell.data, cell._load_marker, cell.source_complete = cleaned, load_marker, source_complete
+        raise
+    if not result:
+        # Same rows, but the size and time of the raw file may have been noted.
+        cleaned.raw_data_files = cell.data.raw_data_files
+        cleaned.raw_data_files_length = cell.data.raw_data_files_length
+        cell.data = cleaned
+    return result
 
 
 def _raw_sources_changed(cell: "CellpyCell", fids) -> bool:
@@ -202,6 +234,9 @@ def _update_incremental(cell: "CellpyCell", fid, loader, reapply_counter_resets=
 
     test_id_column = cell.schema.raw.test_id
     new_raw = chunk.new_raw.with_columns(pl.lit(int(cell.data.active_test_id)).alias(test_id_column))
+    # Widen first, so the cast to the cell's dtypes never cuts values.
+    shared = [name for name in new_raw.columns if name in cell.data.raw.columns]
+    widen_raw_for(cell, new_raw.select(shared).to_pandas())
     new_raw = align_dtypes(new_raw, cell.data.raw)
     reread = _reread_counter_resets(cell, new_raw)
     find_ir = summaries.summary_has_ir(cell)
@@ -399,6 +434,9 @@ def append_raw(cell: "CellpyCell", /, file_names, **loader_kwargs) -> list:
     if not new_files:
         logger.info("append_raw: every file is already part of this cell")
         return []
+    curation.refuse_only_processed(cell.data, "append_raw()")
+    if curation.has_original(cell):
+        return update_original(cell, lambda: append_raw(cell, new_files, **loader_kwargs))
     if len(new_files) > config.reader.max_raw_files_to_merge:
         raise ValueError(
             f"Too many new raw files to append in memory in one call ({len(new_files)}; max allowed is"
@@ -586,11 +624,17 @@ def union_raw_columns(cell: "CellpyCell", new_raw, source: str):
 
 
 def widen_raw_for(cell: "CellpyCell", new_raw):
-    """Widen the raw columns that ``new_raw`` needs wider (int -> float, as pd.concat would)."""
+    """Widen the raw columns that ``new_raw`` needs wider (int -> float, as pd.concat would).
+
+    A column that is empty in the cell reads as float; it gets the type of the
+    new values if they are not numbers (text, for example).
+    """
     data = cell.data
     for column in new_raw.columns:
         if new_raw[column].dtype != data.raw[column].dtype:
             common = externals.pandas.concat([data.raw[column].head(1), new_raw[column].head(1)]).dtype
+            if common == object and data.raw[column].isna().all():
+                common = new_raw[column].dtype
             if common != data.raw[column].dtype:
                 data.raw[column] = data.raw[column].astype(common)
 

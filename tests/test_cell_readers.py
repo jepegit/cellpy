@@ -532,15 +532,12 @@ def test_load_step_specs_short(
 def test_pack_meta_convert2fid_table(parameters):
     import collections
 
-    from cellpy import cellreader
-    from cellpy import prms
-
-    import pandas as pd
+    from cellpy.readers.cellpy_file.fids import convert2fid_table
 
     raw_file = OtherPath(parameters.res_file_path)
     c = cellpy.get(raw_file)
     data = c.data
-    fid_table = c._convert2fid_table(data)
+    fid_table = convert2fid_table(data)
     assert isinstance(fid_table, collections.OrderedDict)
     assert len(fid_table) == 9
     assert fid_table["raw_data_name"][0] == raw_file.name
@@ -967,8 +964,10 @@ def test_str_cellpy_data_object(dataset):
 
 
 def test_check_cellpy_file(cellpy_data_instance, parameters):
+    from cellpy.readers import cell_files
+
     file_name = parameters.cellpy_file_path
-    ids = cellpy_data_instance._check_cellpy_file(file_name)
+    ids = cell_files._cellpy_file_ids(cellpy_data_instance, file_name)
 
 
 def test_cellpyfile_roundtrip(tmp_path, parameters):

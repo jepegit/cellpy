@@ -139,7 +139,7 @@ class ReaderConfig(BaseModel):
     # biggest file; more is faster (about 25% with 2) and takes more memory.
     build_read_workers: int = 1
     # strftime / to_datetime format for the date strings the Arbin SQL and
-    # Neware xlsx loaders write and parse. Was ``prms._date_time_format`` (#1329).
+    # Neware xlsx loaders write and parse.
     date_time_format: str = "%Y-%m-%d %H:%M:%S:%f"
 
 
@@ -228,20 +228,16 @@ class ArbinConfig(BaseModel):
     sub_process_path: str | None = None
     office_version: str = "64bit"
     # Python module used to open .res files over ODBC on Windows
-    # ("pyodbc" or "pypyodbc"). Was ``prms._odbc`` before 2.3 (#1329).
+    # ("pyodbc" or "pypyodbc").
     odbc: str = "pyodbc"
     # Look up the "Microsoft Access Driver" among the installed ODBC drivers.
-    # Was ``prms._search_for_odbc_driver`` (#1329).
     search_for_odbc_driver: bool = True
-    # Sort the mdb-export output on data point. Was ``prms._sort_if_subprocess``.
+    # Sort the mdb-export output on data point.
     sort_if_subprocess: bool = True
 
 
 def bundled_mdb_export_path() -> Path:
-    """Path of the mdb-export shipped for Windows (``ArbinConfig.sub_process_path`` None).
-
-    Same path as the old ``prms._sub_process_path``.
-    """
+    """Path of the mdb-export shipped for Windows (``ArbinConfig.sub_process_path`` None)."""
     import cellpy.parameters as _parameters
 
     return (Path(_parameters.__file__).parent / "../../bin/mdbtools-win/mdb-export").resolve()
@@ -258,7 +254,7 @@ class NewareConfig(BaseModel):
 
     default_model: str = "one"
     # neware_nda: use the fastnda copy bundled with cellpy (cellpy.libs) instead
-    # of the installed ``fastnda`` package. Was ``prms._use_local_fastnda`` (#1329).
+    # of the installed ``fastnda`` package.
     use_local_fastnda: bool = True
 
 
