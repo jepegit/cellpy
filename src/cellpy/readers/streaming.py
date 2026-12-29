@@ -40,7 +40,7 @@ from typing import IO, Sequence, Union
 import numpy as np
 
 from cellpy.exceptions import EmptyRawFile, LoaderError
-from cellpy.readers import externals, raw_loading, summaries, updating
+from cellpy.readers import curation, externals, raw_loading, summaries, updating
 from cellpy.readers.cellpy_file import v9 as cellpy_file_v9
 from cellpy.readers.cellpy_file.format import V9_RAW_PARQUET
 
@@ -1282,6 +1282,7 @@ def append_to_cellpy_file(
     _check_mode(mode)
     path = Path(path)
     cell = cellreader.get(path, load_raw=False)
+    curation.refuse_only_processed(cell.data, "append_to_cellpy_file()")
     if chunk_rows is not None:
         _check_chunk_rows(chunk_rows, _cell_instrument(cell, kwargs, mode), kwargs)
     new_files = [f for f in _as_list(file_names) if not updating.raw_file_recorded(cell, f)]

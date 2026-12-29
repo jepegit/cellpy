@@ -34,7 +34,7 @@ import cellpy.internals.connections as internals
 from cellpy.exceptions import EmptyRawFile, LoaderError, NoDataFound
 from cellpy.parameters.internal_settings import raw_limits_are_recorded
 from cellpy.readers import data_structures as ds
-from cellpy.readers import externals, merger, raw_loading, summaries, summary_extras
+from cellpy.readers import curation, externals, merger, raw_loading, summaries, summary_extras
 from cellpy.readers.raw_loading import DB_READER_INSTRUMENTS
 
 if TYPE_CHECKING:
@@ -75,6 +75,12 @@ def update(cell: "CellpyCell", /, force=False, reapply_counter_resets=None, **lo
     if not force and not _raw_sources_changed(cell, fids):
         logger.info("update: raw source(s) unchanged")
         return False
+
+    curation.refuse_only_processed(data, "update()")
+    if curation.has_original(cell):
+        return curation.run_on_original(
+            cell, lambda: update(cell, force=True, reapply_counter_resets=reapply_counter_resets, **loader_kwargs)
+        )
 
     raw_loading.ensure_loader(cell, **loader_kwargs)
 
@@ -402,6 +408,9 @@ def append_raw(cell: "CellpyCell", /, file_names, **loader_kwargs) -> list:
     if not new_files:
         logger.info("append_raw: every file is already part of this cell")
         return []
+    curation.refuse_only_processed(cell.data, "append_raw()")
+    if curation.has_original(cell):
+        return curation.run_on_original(cell, lambda: append_raw(cell, new_files, **loader_kwargs))
     if len(new_files) > config.reader.max_raw_files_to_merge:
         raise ValueError(
             f"Too many new raw files to append in memory in one call ({len(new_files)}; max allowed is"

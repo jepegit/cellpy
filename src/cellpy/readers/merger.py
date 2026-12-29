@@ -44,7 +44,7 @@ from cellpycore.config import default_schema
 
 from cellpy.parameters.internal_settings import get_headers_normal
 from cellpy.readers import data_structures as ds
-from cellpy.readers import test_meta
+from cellpy.readers import curation, test_meta
 from cellpy.readers.cellpy_file import translate
 
 from . import externals as externals
@@ -66,6 +66,8 @@ def merge(cell: "CellpyCell", cells, mode="campaign", renumber_cycles=True, **kw
     if isinstance(cells, (type(cell), ds.Data)):
         cells = [cells]
     sources = [c if isinstance(c, ds.Data) else c.data for c in cells]
+    for data in (cell.data, *sources):
+        curation.refuse_cleaned(data, "merge()")
 
     logger.info(f"Merging ({mode})")
     if mode == "continuation":

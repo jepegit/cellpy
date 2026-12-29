@@ -17,6 +17,8 @@ something specific. If you just want the one-liner, start with
   and how to save the figure
 - [Understand the step table](step_table.md) — how cellpy decides what a
   step is, and how to correct it when it gets it wrong
+- [Clean raw data](cleaning.md) — remove spikes, interpolate or downsample,
+  and get the original back
 - [Compute incremental capacity and differential voltage](ica.md) — dQ/dV
   (`dqdv`) and dV/dQ (`dvdq`), plus plot and collect
 - [Get your data out](exporting.md) — cellpy files, Excel, CSV, BDF, and

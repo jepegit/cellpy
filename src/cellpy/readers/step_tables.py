@@ -106,6 +106,7 @@ def _renumber_cycles(cell: "CellpyCell", opening: str) -> bool:
     from cellpycore import renumber_cycles
     from cellpycore.cell_core import Data as CoreData
 
+    from cellpy.readers import curation
     from cellpy.readers.native_core import _core_raw
 
     if not cell.native_schema:
@@ -120,6 +121,7 @@ def _renumber_cycles(cell: "CellpyCell", opening: str) -> bool:
     cycle_col = schema.raw.cycle_num
     if (new_raw[cycle_col].to_numpy() == raw[cycle_col].to_numpy()).all():
         return False
+    curation.refuse_cleaned(cell.data, "renumbering the cycles (cycle_opening)")
     columns = [
         cycle_col,
         schema.raw.cumulative_charge_capacity,

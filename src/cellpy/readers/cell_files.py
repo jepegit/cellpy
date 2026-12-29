@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 import cellpy.internals.connections as internals
 from cellpy.parameters.internal_settings import PICKLE_PROTOCOL
 from cellpy.readers import data_structures as ds
-from cellpy.readers import cell_metadata, raw_loading
+from cellpy.readers import cell_metadata, curation, raw_loading
 from cellpy.readers.cellpy_file import fids as cellpy_file_fids
 from cellpy.readers.cellpy_file import read as cellpy_file_read
 from cellpy.readers.cellpy_file import write as cellpy_file_write
@@ -105,9 +105,12 @@ def save(
     ensure_step_table=None,
     ensure_summary_table=None,
     cellpy_file_format=None,
+    only_processed=False,
 ):
     """See ``CellpyCell.save``."""
     from cellpy.readers.cellpy_file import v9 as cellpy_file_v9
+
+    curation.check_save(cell, only_processed)
 
     logger.debug(f"Trying to save cellpy-file to {filename}")
     logger.info(f" -> {filename}")
@@ -164,6 +167,7 @@ def save(
         logger.critical("File exists - did not save")
         logger.info(outfile_all)
         return
+    curation.check_target(cell, outfile_all, fmt)
 
     if ensure_step_table:
         logger.debug("ensure_step_table is on")
