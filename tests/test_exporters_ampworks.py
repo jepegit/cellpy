@@ -76,6 +76,19 @@ def test_capacity_runs_on_over_a_counter_that_restarts():
     assert _ampworks_frame(c, [1, 2], "charge")["Ah"].tolist() == [0, 2, 3, 5]
 
 
+def test_a_small_dip_in_the_counter_adds_no_capacity():
+    c = _cell([(1, t, 1, 3, q, 0) for t, q in enumerate([0, 2, 1.9, 2.5, 3])])
+    assert _ampworks_frame(c, 1, "charge")["Ah"].tolist() == [0, 2, 2, 2.5, 3]
+
+
+def test_without_rests_time_and_capacity_start_at_the_first_row_with_current():
+    c = _cell([(1, 0, 0, 3, 0, 0), (1, 5, 1, 3, 1, 0), (1, 6, 1, 3.1, 2, 0), (1, 7, 1, 3.2, 3, 0), (1, 8, 0, 3, 3, 0)])
+    frame = _ampworks_frame(c, 1, "charge", rests=False)
+    assert frame["Seconds"].tolist() == [0, 1, 2]
+    assert frame["Ah"].tolist() == [0, 1, 2]
+    assert frame["SOC"].tolist() == [0, 0.5, 1]
+
+
 def test_capacity_that_the_loader_books_on_the_other_counter():
     c = _cell([(1, 0, 1, 3, 0, 0), (1, 1, 1, 3.1, 0, 2)])
     assert _ampworks_frame(c, 1, "charge")["Ah"].tolist() == [0, 2]

@@ -122,17 +122,27 @@ def _ampworks_frame(cell, cycles, direction, *, rests=True, zero_below=None) -> 
     if direction is not None:
         # Both counters: current runs in one direction only, and some loaders
         # book it on the other counter.
-        moved = _increments(raw[cols.cumulative_charge_capacity]) + _increments(raw[cols.cumulative_discharge_capacity])
-        frame["Ah"] = moved.to_numpy() * cell.unit_scaler_from_raw("Ah", "charge")
-        frame = _add_soc(_one_direction(frame, direction), direction)
+        gained = sum(
+            _increments(raw[counter], raw[cols.cycle_num])
+            for counter in (cols.cumulative_charge_capacity, cols.cumulative_discharge_capacity)
+        )
+        frame["Ah"] = gained.cumsum().to_numpy() * cell.unit_scaler_from_raw("Ah", "charge")
+        frame = _one_direction(frame, direction)
 
     if (frame["Seconds"].diff() < 0).any():
         raise ValueError("the time goes backwards in the selected data; select cycles from one test")
-    frame["Seconds"] -= frame["Seconds"].iloc[0]
-
     if not rests:
         frame = frame[frame["State"] != "R"]
-    return frame.reset_index(drop=True)
+        if frame.empty:
+            raise ValueError("no current in the selected cycles")
+    frame = frame.reset_index(drop=True)
+
+    frame["Seconds"] -= frame["Seconds"].iloc[0]
+    if direction is not None:
+        frame["Ah"] -= frame["Ah"].iloc[0]
+        share = frame["Ah"] / frame["Ah"].iloc[-1]
+        frame["SOC"] = share if direction == "charge" else 1.0 - share
+    return frame
 
 
 def _one_direction(frame: pd.DataFrame, direction: Direction) -> pd.DataFrame:
@@ -154,17 +164,16 @@ def _one_direction(frame: pd.DataFrame, direction: Direction) -> pd.DataFrame:
     return frame.iloc[start:stop].copy()
 
 
-def _increments(counter: pd.Series) -> pd.Series:
-    """What a capacity counter gained at each row, also when it restarts from 0."""
-    gained = counter.astype(float).diff().fillna(0.0)
-    return gained.where(gained >= 0, counter)
+def _increments(counter: pd.Series, cycle: pd.Series) -> pd.Series:
+    """What a capacity counter gained at each row.
 
-
-def _add_soc(frame: pd.DataFrame, direction: Direction) -> pd.DataFrame:
-    """Sum the capacity increments in ``Ah`` from 0, and add ``SOC``."""
-    gained = frame["Ah"].to_numpy(copy=True)
-    gained[0] = 0.0
-    frame["Ah"] = gained.cumsum()
-    share = frame["Ah"] / frame["Ah"].iloc[-1]
-    frame["SOC"] = share if direction == "charge" else 1.0 - share
-    return frame
+    A counter that falls below half its value, or falls at all where a new
+    cycle starts, has restarted from 0. Another drop is noise, and counts as no gain until the counter has passed its
+    earlier highest value.
+    """
+    values = counter.astype(float)
+    before = values.shift()
+    restarted = (values < 0.5 * before) | ((values < before) & (cycle != cycle.shift()))
+    highest = values.groupby(restarted.cumsum()).cummax()
+    gained = highest.diff().fillna(0.0)
+    return gained.where(~restarted, values)
