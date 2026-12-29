@@ -104,14 +104,9 @@ b.pages
 
 
 
-<div><style>
-.dataframe > thead > tr,
-.dataframe > tbody > tr {
-  text-align: right;
-  white-space: pre-wrap;
-}
-</style>
-<small>shape: (7, 20)</small><table border="1" class="dataframe"><thead><tr><th>filename</th><th>argument</th><th>mass</th><th>total_mass</th><th>nom_cap_specifics</th><th>file_name_indicator</th><th>loading</th><th>nom_cap</th><th>area</th><th>experiment</th><th>fixed</th><th>label</th><th>cell_type</th><th>instrument</th><th>comment</th><th>group</th><th>raw_file_names</th><th>cellpy_file_name</th><th>group_label</th><th>sub_group</th></tr><tr><td>str</td><td>object</td><td>f64</td><td>f64</td><td>str</td><td>str</td><td>f64</td><td>f64</td><td>f64</td><td>str</td><td>i64</td><td>str</td><td>str</td><td>str</td><td>str</td><td>i64</td><td>list[str]</td><td>str</td><td>null</td><td>i64</td></tr></thead><tbody><tr><td>&quot;20180418_sf033_2_cc&quot;</td><td>{}</td><td>0.337149</td><td>0.56</td><td>&quot;gravimetric&quot;</td><td>&quot;20180418_sf033_2_cc&quot;</td><td>0.190787</td><td>3118.817466</td><td>1.767146</td><td>&quot;cycling&quot;</td><td>0</td><td>&quot;sf033_2&quot;</td><td>&quot;anode&quot;</td><td>&quot;arbin_res&quot;</td><td>&quot;SF12 Filter D micro-slurry&quot;</td><td>1</td><td>[&quot;data/raw/20180418_sf033_2_cc_01.res&quot;]</td><td>&quot;data/cellpyfiles/20180418_sf03…</td><td>null</td><td>1</td></tr><tr><td>&quot;20180418_sf033_3_cc&quot;</td><td>{}</td><td>0.343169</td><td>0.57</td><td>&quot;gravimetric&quot;</td><td>&quot;20180418_sf033_3_cc&quot;</td><td>0.194194</td><td>3118.817466</td><td>1.767146</td><td>&quot;cycling&quot;</td><td>0</td><td>&quot;sf033_3&quot;</td><td>&quot;anode&quot;</td><td>&quot;arbin_res&quot;</td><td>&quot;SF12 Filter D micro-slurry&quot;</td><td>1</td><td>[&quot;data/raw/20180418_sf033_3_cc_01.res&quot;]</td><td>&quot;data/cellpyfiles/20180418_sf03…</td><td>null</td><td>2</td></tr><tr><td>&quot;20180418_sf033_4_cc&quot;</td><td>{}</td><td>0.288984</td><td>0.48</td><td>&quot;gravimetric&quot;</td><td>&quot;20180418_sf033_4_cc&quot;</td><td>0.163532</td><td>3118.817466</td><td>1.767146</td><td>&quot;cycling&quot;</td><td>0</td><td>&quot;sf033_4&quot;</td><td>&quot;anode&quot;</td><td>&quot;arbin_res&quot;</td><td>&quot;SF12 Filter D micro-slurry&quot;</td><td>1</td><td>[&quot;data/raw/20180418_sf033_4_cc_01.res&quot;]</td><td>&quot;data/cellpyfiles/20180418_sf03…</td><td>null</td><td>3</td></tr><tr><td>&quot;20180418_sf033_5_cc&quot;</td><td>{}</td><td>0.295005</td><td>0.49</td><td>&quot;gravimetric&quot;</td><td>&quot;20180418_sf033_5_cc&quot;</td><td>0.166939</td><td>3118.817466</td><td>1.767146</td><td>&quot;cycling&quot;</td><td>0</td><td>&quot;sf033_5&quot;</td><td>&quot;anode&quot;</td><td>&quot;arbin_res&quot;</td><td>&quot;SF12 Filter D micro-slurry&quot;</td><td>1</td><td>[&quot;data/raw/20180418_sf033_5_cc_01.res&quot;]</td><td>&quot;data/cellpyfiles/20180418_sf03…</td><td>null</td><td>4</td></tr><tr><td>&quot;20180420_sf036_2_cc&quot;</td><td>{}</td><td>0.572383</td><td>0.95</td><td>&quot;gravimetric&quot;</td><td>&quot;20180420_sf036_2_cc&quot;</td><td>0.323902</td><td>3122.348698</td><td>1.767146</td><td>&quot;cycling&quot;</td><td>0</td><td>&quot;sf036_2&quot;</td><td>&quot;anode&quot;</td><td>&quot;arbin_res&quot;</td><td>&quot;SF12 Filter 1 micro-slurry&quot;</td><td>2</td><td>[&quot;data/raw/20180420_sf036_2_cc_01.res&quot;]</td><td>&quot;data/cellpyfiles/20180420_sf03…</td><td>null</td><td>1</td></tr><tr><td>&quot;20180420_sf036_3_cc&quot;</td><td>{}</td><td>0.716985</td><td>1.19</td><td>&quot;gravimetric&quot;</td><td>&quot;20180420_sf036_3_cc&quot;</td><td>0.40573</td><td>3122.348698</td><td>1.767146</td><td>&quot;cycling&quot;</td><td>0</td><td>&quot;sf036_3&quot;</td><td>&quot;anode&quot;</td><td>&quot;arbin_res&quot;</td><td>&quot;SF12 Filter 1 micro-slurry&quot;</td><td>2</td><td>[&quot;data/raw/20180420_sf036_3_cc_01.res&quot;]</td><td>&quot;data/cellpyfiles/20180420_sf03…</td><td>null</td><td>2</td></tr><tr><td>&quot;20180420_sf036_4_cc&quot;</td><td>{}</td><td>0.584433</td><td>0.97</td><td>&quot;gravimetric&quot;</td><td>&quot;20180420_sf036_4_cc&quot;</td><td>0.330721</td><td>3122.348698</td><td>1.767146</td><td>&quot;cycling&quot;</td><td>0</td><td>&quot;sf036_4&quot;</td><td>&quot;anode&quot;</td><td>&quot;arbin_res&quot;</td><td>&quot;SF12 Filter 1 micro-slurry&quot;</td><td>2</td><td>[&quot;data/raw/20180420_sf036_4_cc_01.res&quot;]</td><td>&quot;data/cellpyfiles/20180420_sf03…</td><td>null</td><td>3</td></tr></tbody></table></div>
+<div class="cellpy-dataframe">
+<small>shape: (7, 20)</small><table border="1" class="dataframe"><thead><tr><th>filename</th><th>argument</th><th>mass</th><th>total_mass</th><th>nom_cap_specifics</th><th>file_name_indicator</th><th>loading</th><th>nom_cap</th><th>area</th><th>experiment</th><th>fixed</th><th>label</th><th>cell_type</th><th>instrument</th><th>comment</th><th>group</th><th>raw_file_names</th><th>cellpy_file_name</th><th>group_label</th><th>sub_group</th></tr><tr><td>str</td><td>object</td><td>f64</td><td>f64</td><td>str</td><td>str</td><td>f64</td><td>f64</td><td>f64</td><td>str</td><td>i64</td><td>str</td><td>str</td><td>str</td><td>str</td><td>i64</td><td>list[str]</td><td>str</td><td>null</td><td>i64</td></tr></thead><tbody><tr><td>&quot;20180418_sf033_2_cc&quot;</td><td>{}</td><td>0.337149</td><td>0.56</td><td>&quot;gravimetric&quot;</td><td>&quot;20180418_sf033_2_cc&quot;</td><td>0.190787</td><td>3118.817466</td><td>1.767146</td><td>&quot;cycling&quot;</td><td>0</td><td>&quot;sf033_2&quot;</td><td>&quot;anode&quot;</td><td>&quot;arbin_res&quot;</td><td>&quot;SF12 Filter D micro-slurry&quot;</td><td>1</td><td>[&quot;data/raw/20180418_sf033_2_cc_01.res&quot;]</td><td>&quot;data/cellpyfiles/20180418_sf03…</td><td>null</td><td>1</td></tr><tr><td>&quot;20180418_sf033_3_cc&quot;</td><td>{}</td><td>0.343169</td><td>0.57</td><td>&quot;gravimetric&quot;</td><td>&quot;20180418_sf033_3_cc&quot;</td><td>0.194194</td><td>3118.817466</td><td>1.767146</td><td>&quot;cycling&quot;</td><td>0</td><td>&quot;sf033_3&quot;</td><td>&quot;anode&quot;</td><td>&quot;arbin_res&quot;</td><td>&quot;SF12 Filter D micro-slurry&quot;</td><td>1</td><td>[&quot;data/raw/20180418_sf033_3_cc_01.res&quot;]</td><td>&quot;data/cellpyfiles/20180418_sf03…</td><td>null</td><td>2</td></tr><tr><td>&quot;20180418_sf033_4_cc&quot;</td><td>{}</td><td>0.288984</td><td>0.48</td><td>&quot;gravimetric&quot;</td><td>&quot;20180418_sf033_4_cc&quot;</td><td>0.163532</td><td>3118.817466</td><td>1.767146</td><td>&quot;cycling&quot;</td><td>0</td><td>&quot;sf033_4&quot;</td><td>&quot;anode&quot;</td><td>&quot;arbin_res&quot;</td><td>&quot;SF12 Filter D micro-slurry&quot;</td><td>1</td><td>[&quot;data/raw/20180418_sf033_4_cc_01.res&quot;]</td><td>&quot;data/cellpyfiles/20180418_sf03…</td><td>null</td><td>3</td></tr><tr><td>&quot;20180418_sf033_5_cc&quot;</td><td>{}</td><td>0.295005</td><td>0.49</td><td>&quot;gravimetric&quot;</td><td>&quot;20180418_sf033_5_cc&quot;</td><td>0.166939</td><td>3118.817466</td><td>1.767146</td><td>&quot;cycling&quot;</td><td>0</td><td>&quot;sf033_5&quot;</td><td>&quot;anode&quot;</td><td>&quot;arbin_res&quot;</td><td>&quot;SF12 Filter D micro-slurry&quot;</td><td>1</td><td>[&quot;data/raw/20180418_sf033_5_cc_01.res&quot;]</td><td>&quot;data/cellpyfiles/20180418_sf03…</td><td>null</td><td>4</td></tr><tr><td>&quot;20180420_sf036_2_cc&quot;</td><td>{}</td><td>0.572383</td><td>0.95</td><td>&quot;gravimetric&quot;</td><td>&quot;20180420_sf036_2_cc&quot;</td><td>0.323902</td><td>3122.348698</td><td>1.767146</td><td>&quot;cycling&quot;</td><td>0</td><td>&quot;sf036_2&quot;</td><td>&quot;anode&quot;</td><td>&quot;arbin_res&quot;</td><td>&quot;SF12 Filter 1 micro-slurry&quot;</td><td>2</td><td>[&quot;data/raw/20180420_sf036_2_cc_01.res&quot;]</td><td>&quot;data/cellpyfiles/20180420_sf03…</td><td>null</td><td>1</td></tr><tr><td>&quot;20180420_sf036_3_cc&quot;</td><td>{}</td><td>0.716985</td><td>1.19</td><td>&quot;gravimetric&quot;</td><td>&quot;20180420_sf036_3_cc&quot;</td><td>0.40573</td><td>3122.348698</td><td>1.767146</td><td>&quot;cycling&quot;</td><td>0</td><td>&quot;sf036_3&quot;</td><td>&quot;anode&quot;</td><td>&quot;arbin_res&quot;</td><td>&quot;SF12 Filter 1 micro-slurry&quot;</td><td>2</td><td>[&quot;data/raw/20180420_sf036_3_cc_01.res&quot;]</td><td>&quot;data/cellpyfiles/20180420_sf03…</td><td>null</td><td>2</td></tr><tr><td>&quot;20180420_sf036_4_cc&quot;</td><td>{}</td><td>0.584433</td><td>0.97</td><td>&quot;gravimetric&quot;</td><td>&quot;20180420_sf036_4_cc&quot;</td><td>0.330721</td><td>3122.348698</td><td>1.767146</td><td>&quot;cycling&quot;</td><td>0</td><td>&quot;sf036_4&quot;</td><td>&quot;anode&quot;</td><td>&quot;arbin_res&quot;</td><td>&quot;SF12 Filter 1 micro-slurry&quot;</td><td>2</td><td>[&quot;data/raw/20180420_sf036_4_cc_01.res&quot;]</td><td>&quot;data/cellpyfiles/20180420_sf03…</td><td>null</td><td>3</td></tr></tbody></table>
+</div>
 
 
 
@@ -147,14 +142,9 @@ b.report()
 
 
 
-<div><style>
-.dataframe > thead > tr,
-.dataframe > tbody > tr {
-  text-align: right;
-  white-space: pre-wrap;
-}
-</style>
-<small>shape: (7, 11)</small><table border="1" class="dataframe"><thead><tr><th>cell</th><th>empty</th><th>n_raw</th><th>n_steps</th><th>n_summary</th><th>n_cycles</th><th>max_cap</th><th>min_cap</th><th>avg_cap</th><th>std_cap</th><th>pass</th></tr><tr><td>str</td><td>bool</td><td>i64</td><td>i64</td><td>i64</td><td>i64</td><td>f64</td><td>f64</td><td>f64</td><td>f64</td><td>bool</td></tr></thead><tbody><tr><td>&quot;20180418_sf033_2_cc&quot;</td><td>false</td><td>160059</td><td>1578</td><td>304</td><td>304</td><td>2079.481739</td><td>0.0</td><td>1567.198001</td><td>209.150717</td><td>true</td></tr><tr><td>&quot;20180418_sf033_3_cc&quot;</td><td>false</td><td>160980</td><td>1587</td><td>304</td><td>304</td><td>2103.339517</td><td>0.0</td><td>1597.665927</td><td>205.046181</td><td>true</td></tr><tr><td>&quot;20180418_sf033_4_cc&quot;</td><td>false</td><td>155754</td><td>1567</td><td>304</td><td>304</td><td>1952.530597</td><td>0.0</td><td>1493.788287</td><td>189.297846</td><td>true</td></tr><tr><td>&quot;20180418_sf033_5_cc&quot;</td><td>false</td><td>169567</td><td>1588</td><td>304</td><td>304</td><td>2302.442797</td><td>0.0</td><td>1741.579324</td><td>227.149486</td><td>true</td></tr><tr><td>&quot;20180420_sf036_2_cc&quot;</td><td>false</td><td>157750</td><td>1586</td><td>304</td><td>304</td><td>2319.709751</td><td>0.0</td><td>1479.043916</td><td>474.42122</td><td>true</td></tr><tr><td>&quot;20180420_sf036_3_cc&quot;</td><td>false</td><td>134496</td><td>1571</td><td>304</td><td>304</td><td>2323.285459</td><td>0.0</td><td>1062.506245</td><td>622.550951</td><td>true</td></tr><tr><td>&quot;20180420_sf036_4_cc&quot;</td><td>false</td><td>128547</td><td>1561</td><td>304</td><td>304</td><td>2608.773865</td><td>0.0</td><td>880.014288</td><td>889.235451</td><td>true</td></tr></tbody></table></div>
+<div class="cellpy-dataframe">
+<small>shape: (7, 11)</small><table border="1" class="dataframe"><thead><tr><th>cell</th><th>empty</th><th>n_raw</th><th>n_steps</th><th>n_summary</th><th>n_cycles</th><th>max_cap</th><th>min_cap</th><th>avg_cap</th><th>std_cap</th><th>pass</th></tr><tr><td>str</td><td>bool</td><td>i64</td><td>i64</td><td>i64</td><td>i64</td><td>f64</td><td>f64</td><td>f64</td><td>f64</td><td>bool</td></tr></thead><tbody><tr><td>&quot;20180418_sf033_2_cc&quot;</td><td>false</td><td>160059</td><td>1578</td><td>304</td><td>304</td><td>2079.481739</td><td>0.0</td><td>1567.198001</td><td>209.150717</td><td>true</td></tr><tr><td>&quot;20180418_sf033_3_cc&quot;</td><td>false</td><td>160980</td><td>1587</td><td>304</td><td>304</td><td>2103.339517</td><td>0.0</td><td>1597.665927</td><td>205.046181</td><td>true</td></tr><tr><td>&quot;20180418_sf033_4_cc&quot;</td><td>false</td><td>155754</td><td>1567</td><td>304</td><td>304</td><td>1952.530597</td><td>0.0</td><td>1493.788287</td><td>189.297846</td><td>true</td></tr><tr><td>&quot;20180418_sf033_5_cc&quot;</td><td>false</td><td>169567</td><td>1588</td><td>304</td><td>304</td><td>2302.442797</td><td>0.0</td><td>1741.579324</td><td>227.149486</td><td>true</td></tr><tr><td>&quot;20180420_sf036_2_cc&quot;</td><td>false</td><td>157750</td><td>1586</td><td>304</td><td>304</td><td>2319.709751</td><td>0.0</td><td>1479.043916</td><td>474.42122</td><td>true</td></tr><tr><td>&quot;20180420_sf036_3_cc&quot;</td><td>false</td><td>134496</td><td>1571</td><td>304</td><td>304</td><td>2323.285459</td><td>0.0</td><td>1062.506245</td><td>622.550951</td><td>true</td></tr><tr><td>&quot;20180420_sf036_4_cc&quot;</td><td>false</td><td>128547</td><td>1561</td><td>304</td><td>304</td><td>2608.773865</td><td>0.0</td><td>880.014288</td><td>889.235451</td><td>true</td></tr></tbody></table>
+</div>
 
 
 
@@ -226,14 +216,9 @@ discharge_capacity.head()
 
 
 
-<div><style>
-.dataframe > thead > tr,
-.dataframe > tbody > tr {
-  text-align: right;
-  white-space: pre-wrap;
-}
-</style>
-<small>shape: (5, 8)</small><table border="1" class="dataframe"><thead><tr><th>cycle_num</th><th>20180418_sf033_2_cc</th><th>20180418_sf033_3_cc</th><th>20180418_sf033_4_cc</th><th>20180418_sf033_5_cc</th><th>20180420_sf036_2_cc</th><th>20180420_sf036_3_cc</th><th>20180420_sf036_4_cc</th></tr><tr><td>i64</td><td>f64</td><td>f64</td><td>f64</td><td>f64</td><td>f64</td><td>f64</td><td>f64</td></tr></thead><tbody><tr><td>1</td><td>2410.344052</td><td>2470.919948</td><td>2319.703848</td><td>2738.528722</td><td>2741.669006</td><td>2716.346428</td><td>3025.053861</td></tr><tr><td>2</td><td>2084.742948</td><td>2113.488897</td><td>1991.10792</td><td>2351.284743</td><td>2359.465284</td><td>2365.12461</td><td>2631.741818</td></tr><tr><td>3</td><td>2063.335009</td><td>2089.558613</td><td>1975.797964</td><td>2328.242558</td><td>2359.648097</td><td>2348.338226</td><td>2612.730491</td></tr><tr><td>4</td><td>1963.377783</td><td>1987.847841</td><td>1879.833318</td><td>2215.186859</td><td>2251.088259</td><td>2235.185286</td><td>2475.062489</td></tr><tr><td>5</td><td>1940.375824</td><td>1959.532358</td><td>1864.076532</td><td>2190.237154</td><td>2199.538629</td><td>2186.971316</td><td>2423.963912</td></tr></tbody></table></div>
+<div class="cellpy-dataframe">
+<small>shape: (5, 8)</small><table border="1" class="dataframe"><thead><tr><th>cycle_num</th><th>20180418_sf033_2_cc</th><th>20180418_sf033_3_cc</th><th>20180418_sf033_4_cc</th><th>20180418_sf033_5_cc</th><th>20180420_sf036_2_cc</th><th>20180420_sf036_3_cc</th><th>20180420_sf036_4_cc</th></tr><tr><td>i64</td><td>f64</td><td>f64</td><td>f64</td><td>f64</td><td>f64</td><td>f64</td><td>f64</td></tr></thead><tbody><tr><td>1</td><td>2410.344052</td><td>2470.919948</td><td>2319.703848</td><td>2738.528722</td><td>2741.669006</td><td>2716.346428</td><td>3025.053861</td></tr><tr><td>2</td><td>2084.742948</td><td>2113.488897</td><td>1991.10792</td><td>2351.284743</td><td>2359.465284</td><td>2365.12461</td><td>2631.741818</td></tr><tr><td>3</td><td>2063.335009</td><td>2089.558613</td><td>1975.797964</td><td>2328.242558</td><td>2359.648097</td><td>2348.338226</td><td>2612.730491</td></tr><tr><td>4</td><td>1963.377783</td><td>1987.847841</td><td>1879.833318</td><td>2215.186859</td><td>2251.088259</td><td>2235.185286</td><td>2475.062489</td></tr><tr><td>5</td><td>1940.375824</td><td>1959.532358</td><td>1864.076532</td><td>2190.237154</td><td>2199.538629</td><td>2186.971316</td><td>2423.963912</td></tr></tbody></table>
+</div>
 
 
 
@@ -319,18 +304,15 @@ cell_labels = b.cell_names
 print(cell_labels)
 ```
 
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"><span style="font-weight: bold">[</span>
-    <span style="color: #008000; text-decoration-color: #008000">'20180418_sf033_2_cc'</span>,
-    <span style="color: #008000; text-decoration-color: #008000">'20180418_sf033_3_cc'</span>,
-    <span style="color: #008000; text-decoration-color: #008000">'20180418_sf033_4_cc'</span>,
-    <span style="color: #008000; text-decoration-color: #008000">'20180418_sf033_5_cc'</span>,
-    <span style="color: #008000; text-decoration-color: #008000">'20180420_sf036_2_cc'</span>,
-    <span style="color: #008000; text-decoration-color: #008000">'20180420_sf036_3_cc'</span>,
-    <span style="color: #008000; text-decoration-color: #008000">'20180420_sf036_4_cc'</span>
-<span style="font-weight: bold">]</span>
-</pre>
-
+    [
+        '20180418_sf033_2_cc',
+        '20180418_sf033_3_cc',
+        '20180418_sf033_4_cc',
+        '20180418_sf033_5_cc',
+        '20180420_sf036_2_cc',
+        '20180420_sf036_3_cc',
+        '20180420_sf036_4_cc'
+    ]
 
 
 Select one cell to look at:
@@ -359,20 +341,7 @@ cap.head(2)
 
 
 
-<div>
-<style scoped>
-    .dataframe tbody tr th:only-of-type {
-        vertical-align: middle;
-    }
-
-    .dataframe tbody tr th {
-        vertical-align: top;
-    }
-
-    .dataframe thead th {
-        text-align: right;
-    }
-</style>
+<div class="cellpy-dataframe">
 <table border="1" class="dataframe">
   <thead>
     <tr style="text-align: right;">

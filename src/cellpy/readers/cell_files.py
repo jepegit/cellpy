@@ -13,6 +13,7 @@ import warnings
 from typing import TYPE_CHECKING
 
 import cellpy.internals.connections as internals
+from cellpy import legacy
 from cellpy.parameters.internal_settings import PICKLE_PROTOCOL
 from cellpy.readers import data_structures as ds
 from cellpy.readers import cell_metadata, raw_loading
@@ -62,6 +63,7 @@ def load(
     data = result.data
     limits = result
     logger.debug("cellpy-file loaded")
+    legacy.warn_v8_format(result.file_version)
 
     if data:
         cell.data = data
@@ -184,14 +186,13 @@ def save(
         raise ValueError("a cell loaded with load_raw=False can only be saved as v9 .cellpy")
     try:
         if fmt == "hdf5":
+            legacy.warn_v8_format()
             data_to_write = my_data
             if cell.native_schema:
                 # the legacy HDF5 (v8) writer expects legacy column names;
                 # translate a shallow copy back to legacy (to_legacy replaces
                 # frames, so cell.data stays native).
                 import copy as _copy
-
-                from cellpy import legacy
 
                 data_to_write = legacy.to_legacy(_copy.copy(my_data))
             cellpy_file_write.save(data_to_write, outfile_all)

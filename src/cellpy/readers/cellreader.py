@@ -871,6 +871,9 @@ class CellpyCell:
         object in ``meta.json``. HDF5 files do not store that object, so the
         units already on the cell stay as they are.
 
+        Opening an HDF5 (v8) file is deprecated and warns; rewrite it with
+        ``cellpy convert``.
+
         Args:
             cellpy_file (OtherPath, str): Full path to the cellpy file.
             parent_level (str, optional): Parent level. Warning! Deprecating this soon!
@@ -914,7 +917,8 @@ class CellpyCell:
 
         Default on-disk format is **v9** (zip-of-parquet + ``meta.json``,
         ``.cellpy``). Pass ``cellpy_file_format="hdf5"`` / ``"v8"`` or a
-        ``.h5`` / ``.hdf5`` path to write the legacy HDF5 layout.
+        ``.h5`` / ``.hdf5`` path to write the legacy HDF5 layout (deprecated,
+        warns).
 
         The write is atomic: a staged file next to the destination replaces it
         only once complete, so an interrupted save leaves an existing file

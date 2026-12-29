@@ -108,12 +108,12 @@ c.data.summary.head()
 
 ## Save the cell
 
-Save in HDF5 / cellpy format.
+Save in the cellpy format.
 
 
 
 ```python
-c.save("pec_data.h5")
+c.save("pec_data.cellpy")
 
 ```
 
