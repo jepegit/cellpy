@@ -241,9 +241,10 @@ def _absolute_path(fid) -> str:
     if "://" in path or is_absolute:
         return path
     current = ds.FileID(path)
-    if current.name is not None and current.size == fid.size:
+    # The file of a running test grows after it was loaded; a smaller one is another file with that name.
+    if current.name is not None and current.size >= (fid.size or 0):
         return str(pathlib.Path(path).resolve())
-    logger.warning(f"push_meta: {path!r} is a relative path, and the file is not found from this folder")
+    logger.warning(f"push_meta: {path!r} is a relative path, and the loaded file is not found from this folder")
     return path
 
 

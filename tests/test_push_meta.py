@@ -116,10 +116,17 @@ def test_a_relative_path_is_sent_as_an_absolute_path(raw_file, labdb, monkeypatc
     c = cellpy.get(raw_file.name, instrument="pec_csv", mass=1.0, testing=True)
     assert c.push_meta("labdb", dry_run=True).files[0].uri == str(raw_file.resolve())
 
+    with raw_file.open("a") as fh:  # the test is still running
+        fh.write("\n")
+    assert c.push_meta("labdb", dry_run=True).files[0].uri == str(raw_file.resolve())
+
     (raw_file.parent / "other").mkdir()
     monkeypatch.chdir(raw_file.parent / "other")
     assert c.push_meta("labdb", dry_run=True).files[0].uri == raw_file.name
     assert "relative path" in caplog.text
+
+    pathlib.Path(raw_file.name).write_text("another file with the same name")
+    assert c.push_meta("labdb", dry_run=True).files[0].uri == raw_file.name
 
 
 def test_a_file_the_source_pointed_at_keeps_the_uri_of_the_source(raw_file, clean_registry, monkeypatch):
