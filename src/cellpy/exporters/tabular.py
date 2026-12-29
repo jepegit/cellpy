@@ -1,10 +1,8 @@
 """Tabular exporters for CellpyCell.
 
 Functions take the ``CellpyCell`` instance as their first argument;
-``CellpyCell`` keeps thin delegate methods with identical signatures, so the
-public API is unchanged. Cross-calls go through the instance
-(``cell.get_cap(...)``, ``cell._export_normal(...)`` ...) to preserve subclass
-dispatch.
+``CellpyCell`` keeps thin delegate methods for the public ones, with identical
+signatures.
 
 ``cap_mod_summary`` / ``cap_mod_normal`` are not exporters but live in the
 same module; they are near-dead (test-pinned only).
@@ -388,20 +386,21 @@ def to_csv(
 
     if raw:
         outname_normal = firstname + "_normal.csv"
-        cell._export_normal(data, outname=outname_normal, sep=sep)
+        export_normal(cell, data, outname=outname_normal, sep=sep)
         if data.has_steps is True:
             outname_steps = firstname + "_steps.csv"
-            cell._export_steptable(data, outname=outname_steps, sep=sep)
+            export_steptable(cell, data, outname=outname_steps, sep=sep)
         else:
             logger.debug("steps_made is not True")
 
     if summary:
         outname_stats = firstname + "_stats.csv"
-        cell._export_stats(data, outname=outname_stats, sep=sep)
+        export_stats(cell, data, outname=outname_stats, sep=sep)
 
     if cycles:
         outname_cycles = firstname + "_cycles.csv"
-        cell._export_cycles(
+        export_cycles(
+            cell,
             outname=outname_cycles,
             sep=sep,
             shifted=shifted,

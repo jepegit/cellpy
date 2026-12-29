@@ -11,6 +11,7 @@ subclass dispatch exactly as before the move.
 import logging
 from typing import TYPE_CHECKING, List, Optional, Union
 
+from cellpy.readers import curation
 from cellpy.readers import data_structures as ds
 from cellpy.readers import externals
 
@@ -37,6 +38,7 @@ def mod_raw_split_cycle(cell: "CellpyCell", data_points: List) -> None:
 
 
 def _mod_raw_split_cycle(cell: "CellpyCell", data_point: int) -> None:
+    curation.refuse_cleaned(cell.data, "splitting a cycle in the raw data")
     r = cell.data.raw
 
     hdr_data_point = cell.schema.raw.datapoint_num
@@ -142,6 +144,7 @@ def split_many(
     steptable = dataset.steps
     data = dataset.raw
     summary = dataset.summary
+    original = dataset._original_raw  # None unless the cell is cleaned
 
     # In case Cycle_Index has been promoted to index [#index]
     if h_summary_index not in summary.columns:
@@ -156,6 +159,12 @@ def split_many(
             data[data[h_raw_index] < b_cycle],
             data[data[h_raw_index] >= b_cycle],
         ]
+        original0 = None
+        if original is not None:
+            original0, original = [
+                original[original[h_raw_index] < b_cycle],
+                original[original[h_raw_index] >= b_cycle],
+            ]
         summary0, summary = [
             summary[summary[h_summary_index] < b_cycle],
             summary[summary[h_summary_index] >= b_cycle],
@@ -171,11 +180,13 @@ def split_many(
 
         new_cell.data.steps = steptable0
         new_cell.data.raw = data0
+        new_cell.data._original_raw = original0
         new_cell.data.summary = summary0
         new_cell.data = ds.identify_last_data_point(new_cell.data)
 
         old_cell.data.steps = steptable
         old_cell.data.raw = data
+        old_cell.data._original_raw = original
         old_cell.data.summary = summary
         old_cell.data = ds.identify_last_data_point(old_cell.data)
 
@@ -210,6 +221,7 @@ def with_cycles(cell: "CellpyCell", cycles: Union[int, List[int]]) -> "CellpyCel
     steptable = dataset.steps
     data = dataset.raw
     summary = dataset.summary
+    original = dataset._original_raw  # None unless the cell is cleaned
 
     # In case Cycle_Index has been promoted to index [#index]
     if h_summary_index not in summary.columns:
@@ -224,6 +236,8 @@ def with_cycles(cell: "CellpyCell", cycles: Union[int, List[int]]) -> "CellpyCel
     new_cell = cell.vacant(cell=cell)
     new_cell.data.steps = new_steptable
     new_cell.data.raw = new_data
+    if original is not None:
+        new_cell.data._original_raw = original[original[h_raw_index].isin(cycles)]
     new_cell.data.summary = new_summary
     new_cell.data = ds.identify_last_data_point(new_cell.data)
 

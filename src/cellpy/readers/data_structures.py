@@ -567,6 +567,12 @@ class Data:
         # Options of the opt-in summary columns ("soc", "energy"), so that
         # CellpyCell.update can make them again (#1433). In memory only.
         self.summary_extra_options: Dict[str, Dict[str, Any]] = {}
+        # The recipe of a cleaned cell (#1436): CleaningStep records, see
+        # cellpy.readers.curation. ``raw`` then holds the cleaned rows and
+        # ``_original_raw`` the original ones (None: not cleaned, or read from
+        # a file that has only the cleaned rows).
+        self.cleaning_steps: List[Dict[str, Any]] = []
+        self._original_raw: Optional[Any] = None
         # True while cellpy.readers.streaming holds only some of the raw rows.
         self.raw_is_reduced: bool = False
         # Compact per-test grouping key of the active test (0 = single,

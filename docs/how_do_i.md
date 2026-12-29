@@ -189,6 +189,16 @@ c.push_meta("batbase")                 # needs a connector that can receive it
 
 → [Send the file list back](guides/metadata_sources.md#6-send-the-file-list-back)
 
+**…remove spikes from the raw data, or make it smaller?**
+
+```python
+cleaned = c.clean.remove_spikes(threshold=0.05)   # volt
+smaller = c.clean.downsample(every=60)            # seconds
+original = cleaned.revert_to_original()
+```
+
+`c` itself is not changed. → [Clean raw data](guides/cleaning.md)
+
 ---
 
 ## Find the numbers
