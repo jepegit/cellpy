@@ -8,7 +8,8 @@ exporters from here only - it never imports export logic from
 ``cellpy.utils``.
 """
 
+from cellpy.exporters.ampworks import to_ampworks
 from cellpy.exporters.bdf import to_bdf
 from cellpy.exporters.tabular import to_csv, to_excel
 
-__all__ = ["to_bdf", "to_csv", "to_excel"]
+__all__ = ["to_ampworks", "to_bdf", "to_csv", "to_excel"]

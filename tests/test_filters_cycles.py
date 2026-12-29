@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -37,6 +38,12 @@ def test_scalar_cycle() -> None:
     out = filter_cycles(df, cycles=2)
     assert set(out["cycle_index"]) == {2}
     assert len(out) == 2
+
+
+def test_numpy_scalar_cycle() -> None:
+    """``c.get_cycle_numbers()`` gives numpy integers."""
+    df = _make_df([1, 2, 2, 3, 4])
+    assert len(filter_cycles(df, cycles=np.int64(2))) == 2
 
 
 def test_iterable_cycles() -> None:
