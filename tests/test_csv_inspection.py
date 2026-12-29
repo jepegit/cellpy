@@ -74,6 +74,21 @@ def test_boundaries(tmp_path, text, status):
     assert inspect_text(tmp_path, text).status == status
 
 
+def test_large_cr_only_export(tmp_path):
+    source = tmp_path / "cycling.csv"
+    source.write_bytes((PEC + "\r" + (ROW + "\r") * 3000).encode())
+    assert source.stat().st_size > 65536
+    assert inspect_csv(source).status == "match"
+
+
+def test_pec_header_must_be_one_physical_line(tmp_path):
+    header = PEC.replace("Real Time", '"Real\nTime"')
+    # A logical CSV record can span two lines. The PEC header finder
+    # checks each physical line separately and cannot use this header.
+    assert inspect_text(tmp_path, header + "\n" + ROW).status == "unknown"
+    assert inspect_text(tmp_path, PEC + "\n" + ROW.replace("Jan 1", "Jan\n1")).status == "match"
+
+
 def test_models_with_same_columns_are_not_aliases(tmp_path):
     header = (
         "Cycle Index;Step Index;Step Type;DataPoint;Time;Total Time;Date;Current(mA);"

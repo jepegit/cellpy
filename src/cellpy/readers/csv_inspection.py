@@ -127,7 +127,8 @@ def _sample(path):
     cut = len(prefix) > _MAX_BYTES
     if cut:
         prefix = prefix[:_MAX_BYTES]
-        prefix = prefix[: prefix.rfind(b"\n") + 1]
+        end = max(prefix.rfind(b"\n"), prefix.rfind(b"\r"))
+        prefix = prefix[: end + 1]
     text = io.StringIO(prefix.decode("utf-8-sig", errors="replace"), newline="")
     lines = list(islice(text, _MAX_LINES + 1))
     return lines[:_MAX_LINES], cut or len(lines) > _MAX_LINES
@@ -163,21 +164,19 @@ def inspect_csv(path: str | Path) -> CsvInspection:
     lines, cut = _sample(path)
     profiles = tuple(_profiles())
     found = []
-    for sep in (",", "\t", ";", "|"):
-        if not any(sep in line for line in lines):
-            continue
-        records = csv.reader(lines, delimiter=sep, strict=True)
-        try:
-            while True:
-                start = records.line_num
-                row = next(records, None)
-                if row is None:
-                    break
-                for candidate, strip in _candidates(row, sep, lines[:start], profiles):
-                    result = replace(candidate, delimiter=sep, header_line=start + 1)
-                    found.append(_check_first(result, lines[records.line_num :], cut, len(row), strip))
-        except csv.Error:
-            continue
+    # PEC looks for a header on one physical line. Only data records
+    # may span lines, so a quoted preamble cannot consume the header.
+    for start, line in enumerate(lines):
+        for sep in (",", "\t", ";", "|"):
+            if sep not in line:
+                continue
+            try:
+                row = next(csv.reader([line], delimiter=sep, strict=True))
+            except csv.Error:
+                continue
+            for candidate, strip in _candidates(row, sep, lines[:start], profiles):
+                result = replace(candidate, delimiter=sep, header_line=start + 1)
+                found.append(_check_first(result, lines[start + 1 :], cut, len(row), strip))
 
     matches = [r for r in found if r.status != "incomplete" or r.models or r.cell_count]
     choices = matches or found
