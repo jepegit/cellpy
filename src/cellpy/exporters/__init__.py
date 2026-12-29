@@ -9,6 +9,7 @@ exporters from here only - it never imports export logic from
 """
 
 from cellpy.exporters.bdf import to_bdf
+from cellpy.exporters.eis import to_eis_arrays, to_eis_csv
 from cellpy.exporters.tabular import to_csv, to_excel
 
-__all__ = ["to_bdf", "to_csv", "to_excel"]
+__all__ = ["to_bdf", "to_csv", "to_eis_arrays", "to_eis_csv", "to_excel"]

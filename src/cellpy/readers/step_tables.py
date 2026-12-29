@@ -14,6 +14,7 @@ import warnings
 from typing import TYPE_CHECKING
 
 import cellpy.config as config
+from cellpy import eis
 from cellpy.readers import cell_metadata, externals, summaries
 
 if TYPE_CHECKING:
@@ -81,6 +82,8 @@ def make_step_table(
         raise ValueError("cycle_opening does not support usteps=True")
     earlier_steps = cell.data.steps
     result = cell.core.make_core_step_table(cell.data, **core_kwargs)
+    if from_data_point is None:
+        eis.label_eis_steps(cell)
 
     if from_data_point is None and cell.cycle_opening is not None:
         try:
@@ -90,6 +93,7 @@ def make_step_table(
             raise
         if renumbered:
             cell.core.make_core_step_table(cell.data, **core_kwargs)
+            eis.label_eis_steps(cell)
 
     logger.debug(f"(dt: {(time.time() - time_00):4.2f}s)")
 
