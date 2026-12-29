@@ -56,6 +56,18 @@ def _profiles():
             yield loader.LOADER.name, aliases, anchor, fields, mapped, config
 
 
+def _pec_missing_conversion(reader, field, column):
+    # Alias matching ignores punctuation. The converter only sees units in
+    # parentheses, so e.g. [mAh] would silently fall back to unscaled Ah.
+    token = reader._normalize_header_token(column)
+    unit = reader._normalize_header_token(reader._extract_unit_label(column))
+    factors = reader._UNIT_FACTORS.get(field, {})
+    if field in {"test_time", "step_time"}:
+        # Clock strings require parsing even though they have no numeric factor.
+        factors = {**reader._TIME_FACTORS, "hoursinhhmmssxxx": None}
+    return any(factor != 1 and token.endswith(suffix) and unit != suffix for suffix, factor in factors.items())
+
+
 def _pec(row, sep):
     # Ignore ordinary measurement rows without constructing a PEC reader.
     if not any(PecCsvReader._normalize_header_token(field) == "test" for field in row):
@@ -75,6 +87,9 @@ def _pec(row, sep):
         for field, keys in reader._HEADER_ALIASES.items():
             if sum(labels[key] for key in keys) > 1:
                 return CsvInspection("ambiguous", f"Several PEC columns supply {field} in one cell.", "pec_csv")
+        for field, column in reader._find_pec_columns(row[start:stop]).items():
+            if _pec_missing_conversion(reader, field, column):
+                return CsvInspection("incomplete", f"PEC expects the {field} unit in parentheses.", "pec_csv")
     if blocks:
         return CsvInspection(
             "choose_cell", "Select a cell before loading this PEC table.", "pec_csv", cell_count=len(blocks)

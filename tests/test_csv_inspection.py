@@ -37,6 +37,33 @@ def test_select_cell_before_reading():
     assert (result.status, result.cell_count, result.header_line) == ("choose_cell", 5, 49)
 
 
+@pytest.mark.essential
+def test_pec_capacity_alias_requires_readable_scale(tmp_path):
+    source = DATA / "pec_multiple_tests/Test25205.csv"
+    text = source.read_text(encoding="utf-8-sig")
+    assert inspect_text(tmp_path, text).status == "match"
+    # The reader recognizes both column names but only scales the first to Ah.
+    result = inspect_text(tmp_path, text.replace("Charge Capacity (mAh)", "Charge Capacity [mAh]"))
+    assert (result.status, result.instrument, result.header_line) == ("incomplete", "pec_csv", 46)
+    assert "charge_capacity" in result.reason
+
+
+@pytest.mark.parametrize(
+    "original,alternate,status",
+    [
+        ("Voltage (V)", "Voltage [mV]", "incomplete"),
+        ("Current (A)", "Current mA", "incomplete"),
+        ("Total Time (Seconds)", "Total Time [Minutes]", "incomplete"),
+        ("Step Time (Seconds)", "Step Time [Hours in hh:mm:ss.xxx]", "incomplete"),
+        ("Step Time (Seconds)", "Step Time (Minutes)", "match"),
+        ("Total Time (Seconds)", "Total Time [Seconds]", "match"),
+        ("Current (A)", "Current A", "match"),
+    ],
+)
+def test_pec_unit_syntax(tmp_path, original, alternate, status):
+    assert inspect_text(tmp_path, PEC.replace(original, alternate) + "\n" + ROW).status == status
+
+
 def test_do_not_join_headers_from_a_hierarchical_export():
     assert inspect_csv(DATA / "nw_regular_export_ife_example.csv").status == "unknown"
 
