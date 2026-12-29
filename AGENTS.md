@@ -221,6 +221,10 @@ Quick facts:
   loader; a `UserWarning` names the columns and how many cycles carried over
   (#989). `.cellpy` files written by cellpy ≤ 2.1.5 keep the un-rebased raw;
   regenerate them from raw (`batch.load(..., force_raw_file=True)`).
+- One step versus time: `c.get_step_data(cycle=1, step="charge", pick=0)` →
+  `time` (from 0; `time_start=None` = raw test time), `potential`, `current`,
+  `step_time`, `test_time`, ids. `step` = exact type, `"ocv"`, step number or
+  a list; `pick` = one of the matching steps per cycle (#155).
 - Opt-in SOC: `c.add_soc()` adds `soc_start` / `soc_end` and `ah_balance_*`
   (Ah) on the summary from per-cycle charge−discharge vs `nom_cap_abs`
   (default anchor `first_full_state`; resets per `test_id`).
