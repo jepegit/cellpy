@@ -202,6 +202,9 @@ def _update_incremental(cell: "CellpyCell", fid, loader, reapply_counter_resets=
 
     test_id_column = cell.schema.raw.test_id
     new_raw = chunk.new_raw.with_columns(pl.lit(int(cell.data.active_test_id)).alias(test_id_column))
+    # Widen first, so the cast to the cell's dtypes never cuts values.
+    shared = [name for name in new_raw.columns if name in cell.data.raw.columns]
+    widen_raw_for(cell, new_raw.select(shared).to_pandas())
     new_raw = align_dtypes(new_raw, cell.data.raw)
     reread = _reread_counter_resets(cell, new_raw)
     find_ir = summaries.summary_has_ir(cell)
@@ -586,11 +589,17 @@ def union_raw_columns(cell: "CellpyCell", new_raw, source: str):
 
 
 def widen_raw_for(cell: "CellpyCell", new_raw):
-    """Widen the raw columns that ``new_raw`` needs wider (int -> float, as pd.concat would)."""
+    """Widen the raw columns that ``new_raw`` needs wider (int -> float, as pd.concat would).
+
+    A column that is empty in the cell reads as float; it gets the type of the
+    new values if they are not numbers (text, for example).
+    """
     data = cell.data
     for column in new_raw.columns:
         if new_raw[column].dtype != data.raw[column].dtype:
             common = externals.pandas.concat([data.raw[column].head(1), new_raw[column].head(1)]).dtype
+            if common == object and data.raw[column].isna().all():
+                common = new_raw[column].dtype
             if common != data.raw[column].dtype:
                 data.raw[column] = data.raw[column].astype(common)
 
