@@ -34,7 +34,7 @@ from cellpy.parameters.internal_settings import (
     merge_raw_units,
     raw_limits_are_recorded,
 )
-from cellpy.readers import externals, merger, test_meta
+from cellpy.readers import cell_metadata, externals, merger, test_meta
 from cellpy.readers.cellpy_file import translate
 
 if TYPE_CHECKING:
@@ -311,7 +311,7 @@ def _record_source(cell: "CellpyCell", data) -> None:
 
 def _take_loaded_data(cell: "CellpyCell", data) -> None:
     cell.data = data
-    cell._invent_a_cell_name(cell.file_names)  # TODO (v1.0.0): fix me
+    cell_metadata.invent_a_cell_name(cell, cell.file_names)  # TODO (v1.0.0): fix me
     cell.last_uploaded_from = "raw"
     cell.last_uploaded_at = datetime.datetime.now()
 

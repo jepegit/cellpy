@@ -13,33 +13,26 @@ Examples:
 
 import cellpy.config as config
 
-import collections
 import copy
 import logging
 import numbers
-import os
-import sys
-import time
 import datetime
 import warnings
 from pathlib import Path
 from typing import Union, List, Optional, Iterable, Any
-
-import numpy as np
-from pint import UndefinedUnitError
 
 from . import externals as externals
 from cellpy.readers import data_structures as ds
 from cellpy.exporters import tabular as exporters_tabular
 from cellpy.readers import capacity_curves
 from cellpy.readers import cell_files
-from cellpy.readers import queries
+from cellpy.readers import cell_metadata
 from cellpy.readers import merger
+from cellpy.readers import queries
 from cellpy.readers import raw_loading
 from cellpy.readers import slicing
 from cellpy.readers import step_tables
 from cellpy.readers import summaries
-from cellpy.readers import test_meta
 from cellpy.readers import updating
 import cellpy.internals.connections as internals
 
@@ -50,10 +43,8 @@ from cellpy.readers.summaries import (  # noqa: F401 - imported from here by app
     normalize_summary_meta_fields,
 )
 from cellpy.exceptions import (
-    DeprecatedFeature,
     EmptyRawFile,
     LoaderError,
-    MixedCycleModesError,
     NoDataFound,
 )
 from cellpy.parameters.cell_schema import CellSchema
@@ -64,7 +55,6 @@ from cellpy.parameters.internal_settings import (
     headers_summary,
     raw_limits_are_recorded,
     get_default_output_units,
-    PICKLE_PROTOCOL,
     CellpyUnits,
 )
 
@@ -74,10 +64,6 @@ from cellpy.parameters.internal_settings import (
 # cellpy-core's __init__ is intentionally empty, so import submodules.
 from cellpycore import units as core_units
 from cellpycore.config import STEP_TYPES, StepDirection
-
-from cellpy.readers.cellpy_file import fids as cellpy_file_fids
-from cellpy.readers.cellpy_file import read as cellpy_file_read
-from cellpy.readers.cellpy_file import write as cellpy_file_write
 
 
 
@@ -99,42 +85,6 @@ _module_logger = logging.getLogger(__name__)
 #     """Convert value to pint quantity."""
 #     ureg, Q = ds.get_pint_unit_registry()
 #     return Q(value, *args, **kwargs)
-
-
-# The cell attribute each specific mode scales on (#1223).
-_SCALE_ATTRIBUTES = {
-    "gravimetric": "mass",
-    "areal": "active_electrode_area",
-    "volumetric": "volume",
-}
-
-
-def _has_non_positive_scale(dataset, value, mode) -> bool:
-    """Check if the value a specific mode scales on is zero or negative.
-
-    A metadata source can give a mass (or area, volume) of 0 when the value
-    is not stored. It cannot be used for scaling, so it is treated as missing
-    and a warning is logged (#1223).
-    """
-    attribute = _SCALE_ATTRIBUTES.get(mode)
-    if attribute is None:
-        return False
-    if value is not None:
-        scale, source = value, "given as value"
-    else:
-        scale, source = getattr(dataset, attribute, None), "from the cell metadata"
-    if isinstance(scale, str):
-        try:
-            scale = core_units.Q(scale).magnitude
-        except Exception:
-            # cellpycore reports strings it cannot parse
-            return False
-    if not isinstance(scale, numbers.Real) or scale > 0:
-        return False
-    _module_logger.warning(
-        f"{attribute} is {scale} ({source}): {mode} values will be NaN"
-    )
-    return True
 
 
 class CellpyCell:
@@ -439,25 +389,6 @@ class CellpyCell:
         self._cell_name = n
         self.data.cell_name = n
 
-    def _invent_a_cell_name(self, filename=None, override=False):
-        if filename is None:
-            self.cell_name = self.data.cell_name or "nameless"
-            return
-        if self.cell_name and not override:
-            return
-        if isinstance(filename, (list, tuple)):
-            names = [internals.OtherPath(n).stem for n in filename]
-            names = [
-                n.replace(" ", "_").replace("-", "_").replace(".", "_") for n in names
-            ]
-            names = list(dict.fromkeys(names))  # unique, in file order
-            if len(names) == 1:
-                self.cell_name = names[0]
-            else:
-                self.cell_name = "-".join(names)
-        else:
-            self.cell_name = internals.OtherPath(filename).stem
-
     @property
     def mass(self):
         """Active-material mass.
@@ -470,7 +401,7 @@ class CellpyCell:
 
     @mass.setter
     def mass(self, m):
-        self.data.mass = self._dump_cellpy_unit(m, "mass")
+        self.data.mass = cell_metadata.parse_cellpy_unit(self, m, "mass")
 
     @property
     def active_mass(self):
@@ -479,7 +410,7 @@ class CellpyCell:
 
     @active_mass.setter
     def active_mass(self, m):
-        self.data.mass = self._dump_cellpy_unit(m, "mass")
+        self.data.mass = cell_metadata.parse_cellpy_unit(self, m, "mass")
 
     @property
     def tot_mass(self):
@@ -488,7 +419,7 @@ class CellpyCell:
 
     @tot_mass.setter
     def tot_mass(self, m):
-        self.data.tot_mass = self._dump_cellpy_unit(m, "mass")
+        self.data.tot_mass = cell_metadata.parse_cellpy_unit(self, m, "mass")
 
     @property
     def active_electrode_area(self):
@@ -502,7 +433,7 @@ class CellpyCell:
 
     @active_electrode_area.setter
     def active_electrode_area(self, a):
-        self.data.active_electrode_area = self._dump_cellpy_unit(a, "area")
+        self.data.active_electrode_area = cell_metadata.parse_cellpy_unit(self, a, "area")
 
     @property
     def nom_cap(self):
@@ -512,10 +443,10 @@ class CellpyCell:
     @nom_cap.setter
     def nom_cap(self, c):
         # "350 mAh/g" says that the capacity is gravimetric; a number says nothing
-        specifics = _nom_cap_specifics_from_unit(c)
+        specifics = cell_metadata.nom_cap_specifics_from_unit(c)
         if specifics is not None:
             self.nom_cap_specifics = specifics
-        self.data.nom_cap = self._dump_cellpy_unit(c, "nominal_capacity")
+        self.data.nom_cap = cell_metadata.parse_cellpy_unit(self, c, "nominal_capacity")
 
     @property
     def nominal_capacity(self):
@@ -536,23 +467,6 @@ class CellpyCell:
         self.nom_cap = c
 
     # TODO: move this outside of the class
-    def _dump_cellpy_unit(self, value, parameter):
-        """Parse for unit, update cellpy_units class, and return magnitude."""
-        if isinstance(value, numbers.Number):
-            return value
-        _module_logger.critical(f"Parsing {parameter} ({value})")
-
-        try:
-            c = ds.Q(value)
-            c_unit = c.units
-            self.cellpy_units[parameter] = f"{c_unit}"
-            _module_logger.critical(f"Updated your cellpy_units['{parameter}'] to '{c_unit}'")
-            c = c.magnitude
-        except ValueError:
-            _module_logger.debug(f"Could not parse {value}")
-            return
-        return c
-
     @property
     def nom_cap_specifics(self):
         """Returns the nominal capacity specific"""
@@ -560,24 +474,7 @@ class CellpyCell:
 
     @nom_cap_specifics.setter
     def nom_cap_specifics(self, c):
-        if c.lower() == "areal":
-            self.cellpy_units.nominal_capacity = (
-                f"{self.cellpy_units.charge}/{self.cellpy_units.specific_areal}"
-            )
-        elif c.lower() == "gravimetric":
-            self.cellpy_units.nominal_capacity = (
-                f"{self.cellpy_units.charge}/{self.cellpy_units.specific_gravimetric}"
-            )
-        elif c.lower() == "volumetric":
-            self.cellpy_units.nominal_capacity = (
-                f"{self.cellpy_units.charge}/{self.cellpy_units.specific_volumetric}"
-            )
-        elif c.lower() == "absolute":
-            self.cellpy_units.nominal_capacity = f"{self.cellpy_units.charge}"
-        else:
-            _module_logger.warning(f"Unknown nominal capacity specific: {c}")
-            return
-        self.data.meta_common.nom_cap_specifics = c.lower()
+        cell_metadata.set_nom_cap_specifics(self, c)
 
     @property
     def raw_units(self):
@@ -661,26 +558,7 @@ class CellpyCell:
 
         new_cell = cls(initialize=True)
         if cell is not None:
-            # A copy, so that naming the new cell does not rename the original.
-            new_cell.data.meta_common = copy.copy(cell.data.meta_common)
-            new_cell.data.meta_test_dependent = cell.data.meta_test_dependent
-            new_cell.data._extra_tests = dict(cell.data._extra_tests)
-            new_cell.data._active_test_id = cell.data._active_test_id
-            new_cell.data._provenance = dict(cell.data._provenance)
-            new_cell.data.external_links = dict(
-                getattr(cell.data, "external_links", None) or {}
-            )
-            new_cell.data.cycle_opening = getattr(cell.data, "cycle_opening", None)
-            new_cell.data.counter_resets = list(getattr(cell.data, "counter_resets", None) or [])
-
-            new_cell.data.raw_data_files = cell.data.raw_data_files
-            new_cell.data.raw_data_files_length = cell.data.raw_data_files_length
-            new_cell.data.raw_units = cell.data.raw_units
-            new_cell.data.raw_limits = cell.data.raw_limits
-            new_cell.data.raw_limits_recorded = getattr(cell.data, "raw_limits_recorded", False)
-
-            new_cell.data.loaded_from = cell.data.loaded_from
-            new_cell.data._raw_id = cell.data.raw_id
+            cell_metadata.copy_metadata(cell, new_cell)
         return new_cell
 
     # The split/drop-cycle helpers live in cellpy.readers.slicing (issue
@@ -879,26 +757,6 @@ class CellpyCell:
         except NoDataFound:
             pass
         self._cycle_opening = opening
-
-    def _guard_mixed_cycle_modes(self):
-        """Refuse engine compute when tests present carry different cycle_modes.
-
-        The engine applies one global charge/discharge convention; running it
-        on a merged object mixing e.g. anode and cathode tests would silently
-        apply the wrong convention to some tests (per-test engine
-        polarity is future work).
-        """
-        try:
-            modes = test_meta.cycle_modes_in_data(self.data)
-        except NoDataFound:
-            return
-        if len(modes) > 1:
-            raise MixedCycleModesError(
-                f"tests in this object carry different cycle_modes {sorted(modes)} "
-                f"(test_ids: {self.data.tests.test_ids}); the engine applies one "
-                "global convention, so computing steps/summary would be wrong for "
-                "some tests. Per-test engine polarity is tracked in #507/#510."
-            )
 
     def set_raw_datadir(self, directory=None):
         """Set the directory containing the raw data files.
@@ -1265,71 +1123,16 @@ class CellpyCell:
             >>> c.fetch_meta("batbase", kind="tag", key="SAL_010")
             >>> c.data.meta_common.mass
         """
-        from cellpy.readers.metadata_sources import MetaQuery, fetch_meta
-
-        if key is None:
-            key = self.cell_name
-        query = MetaQuery(key=key, kind=kind, project=project, extra=extra)
-        records = fetch_meta(source, query, strict=strict)
-        if not records:
-            _module_logger.info(f"fetch_meta: {source!r} had nothing for {query.describe()}")
-            return records
-        if apply:
-            if len(records) > 1:
-                _module_logger.warning(
-                    f"fetch_meta: {source!r} returned {len(records)} records for "
-                    f"{query.describe()}; applying the first "
-                    f"(external_id={records[0].external_id!r})"
-                )
-            self._apply_meta_record(records[0])
-        return records
-
-    def _apply_meta_record(self, record, files=()) -> tuple:
-        """Write one ``MetaRecord`` onto the legacy meta boxes and link it.
-
-        ``files`` are the URIs cellpy opened because the record pointed at
-        them (#1107); they are kept on the `ExternalLink`. Returns the
-        applied field names.
-        """
-        from cellpycore.metadata.models import CellMeta, TestMeta
-
-        from cellpy.readers.meta_resolver import resolve_cell_meta, resolve_test_meta
-
-        cell_record, cell_res = resolve_cell_meta(CellMeta(), external=record)
-        test_record, test_res = resolve_test_meta(TestMeta(), external=record)
-        test_record.cell = cell_record
-        test_record.test_id = self.data.active_test_id
-        # ``test_meta`` here is the helper module imported at the top.
-        test_meta.apply_test_meta_to_legacy(
-            test_record, self.data.meta_common, self.data.meta_test_dependent
+        return cell_metadata.fetch_meta(
+            self,
+            source=source,
+            key=key,
+            kind=kind,
+            project=project,
+            apply=apply,
+            strict=strict,
+            **extra,
         )
-        applied = tuple(
-            sorted(
-                set(cell_res.fields_from_origin(record.source_name))
-                | set(test_res.fields_from_origin(record.source_name))
-            )
-        )
-        if "cell_name" in applied and test_record.cell_name:
-            self._cell_name = test_record.cell_name
-        link = record.link(files=files)
-        from dataclasses import replace
-
-        if not files:
-            # A re-fetch on a loaded cell: keep only the refs that point at
-            # the raw files this cell was read from, so they can serve as
-            # ``update()`` hints (#1124) without claiming files we never opened.
-            loaded = {str(f.full_name) for f in (self.data.raw_data_files or []) if f is not None and f.full_name}
-            if loaded:
-                link = replace(link, file_refs=tuple(ref for ref in link.file_refs if updating.ref_points_at(ref, loaded)))
-        link = replace(link, fields=applied)
-        if not hasattr(self.data, "external_links") or self.data.external_links is None:
-            self.data.external_links = {}
-        self.data.external_links[record.source_name] = link
-        _module_logger.info(
-            f"fetch_meta: applied {len(applied)} field(s) from {record.source_name!r} "
-            f"(external_id={record.external_id!r}): {', '.join(applied) or '-'}"
-        )
-        return applied
 
     def merge(self, cells, mode="campaign", renumber_cycles=True, **kwargs):
         """Merge other cells/datasets into this one.
@@ -2404,32 +2207,7 @@ class CellpyCell:
 
     def with_cellpy_unit(self, parameter, as_str=False):
         """Return quantity as `pint.Quantity` object."""
-        _look_up = {
-            "nom_cap": "nominal_capacity",
-            "active_electrode_area": "area",
-        }
-        _parameter = parameter
-        if parameter in _look_up.keys():
-            _parameter = _look_up[parameter]
-
-        try:
-            _unit = self.cellpy_units[_parameter]
-        except KeyError:
-            _module_logger.warning("Did not find any units registered for %s", parameter)
-            return
-
-        try:
-            _value = getattr(self.data, parameter)
-        except AttributeError:
-            _module_logger.warning(
-                "%s is not a valid cellpy data attribute (but the unit is %s)", parameter, _unit
-            )
-            return
-
-        if as_str:
-            return f"{_value} {_unit}"
-
-        return ds.Q(_value, _unit)
+        return cell_metadata.with_cellpy_unit(self, parameter=parameter, as_str=as_str)
 
     def to_cellpy_unit(self, value, physical_property):
         """Convert value to cellpy units.
@@ -2442,24 +2220,7 @@ class CellpyCell:
         Returns (numeric):
             the value in cellpy units
         """
-        # Delegated to cellpycore.units.convert_value (#451); pint Quantity
-        # inputs are handled here since core's public API takes plain values.
-        if isinstance(value, externals.pint.Quantity):
-            return value.to(self.cellpy_units[physical_property]).m
-        try:
-            raw_units = self.data.raw_units
-        except NoDataFound:
-            raise NoDataFound(
-                "If you dont have any cells you cannot convert"
-                " values to cellpy units without providing what"
-                " unit to convert from!"
-            )
-        return core_units.convert_value(
-            value,
-            physical_property,
-            from_units=raw_units,
-            to_units=self.cellpy_units,
-        )
+        return cell_metadata.to_cellpy_unit(self, value=value, physical_property=physical_property)
 
     def unit_scaler_from_raw(self, unit, physical_property):
         """Get the conversion factor going from raw to given unit.
@@ -2503,22 +2264,12 @@ class CellpyCell:
             become NaN instead of the load crashing (a warning is logged).
 
         """
-        # TODO @jepe: implement handling of edge-cases
-        # TODO @jepe: fix all the instrument readers (replace floats in raw_units with strings)
-        # Delegated to cellpycore.units (unit plan Phase 2); the core
-        # port is the extended verbatim copy, guarded by converter-parity
-        # fixtures on both sides.
-        if mode is None:
-            return 1.0
-        if dataset is None:
-            dataset = self.data
-        if _has_non_positive_scale(dataset, value, mode):
-            return np.nan
-        return core_units.get_converter_to_specific(
-            data=dataset,
+        return cell_metadata.get_converter_to_specific(
+            self,
+            dataset=dataset,
             value=value,
             from_units=from_units,
-            to_units=to_units or self.cellpy_units,
+            to_units=to_units,
             mode=mode,
         )
 
@@ -2531,18 +2282,7 @@ class CellpyCell:
 
         """
 
-        column_headings = df.columns
-        column_headings = column_headings.tolist()
-        try:
-            for col_name in col_names:
-                _ = column_headings.index(col_name)
-                column_headings.pop(column_headings.index(col_name))
-                column_headings.insert(0, col_name)
-
-        finally:
-            df = df.reindex(columns=column_headings)
-
-        return df
+        return summaries.set_col_first(df, col_names)
 
     def get_cycle_summary(self, cycles=None, rpt=None):
         """Return a copy of the cycle summary.
@@ -3449,7 +3189,8 @@ def get(
 
         cellpy_instance.load(filename, selector=selector, **kwargs)
         if source_record is not None:
-            applied = cellpy_instance._apply_meta_record(
+            applied = cell_metadata.apply_meta_record(
+                cellpy_instance,
                 source_record, files=source_files
             )
             summary = getattr(cellpy_instance.data, "summary", None)
@@ -3536,7 +3277,7 @@ def get(
     if chunk_rows is not None and cell is not None:
         if source_record is not None:
             # Same order as a raw get: source, then explicit keywords, then summary.
-            applied = cell._apply_meta_record(source_record, files=source_files)
+            applied = cell_metadata.apply_meta_record(cell, source_record, files=source_files)
             cell = _update_meta(
                 cell,
                 cycle_mode=cycle_mode,
@@ -3596,7 +3337,7 @@ def get(
 
     if source_record is not None:
         # below explicit keywords (applied next), above the raw file
-        cellpy_instance._apply_meta_record(source_record, files=source_files)
+        cell_metadata.apply_meta_record(cellpy_instance, source_record, files=source_files)
 
     cellpy_instance = _update_meta(
         cellpy_instance,
@@ -3785,32 +3526,6 @@ def _warn_placeholder_metadata(cellpy_instance, mass=None, nominal_capacity=None
     )
 
 
-#: A unit with the dimensions of each ``nom_cap_specifics``.
-_NOM_CAP_SPECIFICS_UNITS = {
-    "gravimetric": "mAh/g",
-    "areal": "mAh/cm**2",
-    "volumetric": "mAh/cm**3",
-    "absolute": "mAh",
-}
-
-
-def _nom_cap_specifics_from_unit(nominal_capacity):
-    """The ``nom_cap_specifics`` that the unit of ``nominal_capacity`` implies.
-
-    ``None`` when it has no unit (a plain number) or not one of a capacity.
-    """
-    if nominal_capacity is None or isinstance(nominal_capacity, numbers.Number):
-        return None
-    try:
-        dimensionality = ds.Q(nominal_capacity).dimensionality
-    except (ValueError, UndefinedUnitError):
-        return None
-    for specifics, unit in _NOM_CAP_SPECIFICS_UNITS.items():
-        if dimensionality == ds.Q(1.0, unit).dimensionality:
-            return specifics
-    return None
-
-
 def _update_meta(
     cellpy_instance,
     cycle_mode=None,
@@ -3844,7 +3559,7 @@ def _update_meta(
         cellpy_instance.nom_cap_specifics = nom_cap_specifics
     elif nominal_capacity is not None and units is not None:
         # units={"nominal_capacity": "mAh/g"} with a plain number
-        specifics = _nom_cap_specifics_from_unit(units.get("nominal_capacity"))
+        specifics = cell_metadata.nom_cap_specifics_from_unit(units.get("nominal_capacity"))
         if specifics is not None:
             cellpy_instance.nom_cap_specifics = specifics
 
@@ -3862,7 +3577,9 @@ def _update_meta(
             cellpy_instance.nom_cap = nominal_capacity
         else:
             # an explicit nom_cap_specifics is kept, whatever the unit says
-            cellpy_instance.data.nom_cap = cellpy_instance._dump_cellpy_unit(nominal_capacity, "nominal_capacity")
+            cellpy_instance.data.nom_cap = cell_metadata.parse_cellpy_unit(
+                cellpy_instance, nominal_capacity, "nominal_capacity"
+            )
 
     if area is not None:
         _module_logger.debug(f"got area: {area}")
