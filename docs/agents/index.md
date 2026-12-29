@@ -215,6 +215,8 @@ placeholder 1.0 would drive the C-rates. Profile table:
 Useful methods on `CellpyCell` (non-exhaustive):
 
 - `get_cycle_numbers()` — list of cycle indices
+- `get_step_data(cycle=1, step="charge", pick=0)`: voltage and current versus
+  time for one step (`time` starts at 0; `time_start=None` keeps the test time).
 - `get_cap(...)` / capacity–voltage style extracts (see API / examples).
   After a raw load, each cycle's raw capacity starts at 0. Testers that forgot
   a reset (1.x plotted doubled capacity) are rebased on load for every loader;
