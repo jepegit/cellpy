@@ -39,7 +39,7 @@ c.save("my_run.h5")                                # suffix decides
 c.save("out.cellpy", cellpy_file_format="hdf5")    # or say so explicitly
 ```
 
-That path needs `pip install "cellpy[legacy-files]"`. See
+This is deprecated and warns since 2.5. That path needs `pip install "cellpy[legacy-files]"`. See
 [File formats](../fundamentals/file_formats.md).
 
 ## Excel

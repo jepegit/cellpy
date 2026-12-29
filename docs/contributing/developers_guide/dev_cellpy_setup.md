@@ -13,60 +13,50 @@ Good alternatives are
 PyCharm (<https://www.jetbrains.com/pycharm/>) and
 VSCode (<https://code.visualstudio.com/>).
 
-## Install python 3.13 or higher
-
-There are many ways to install python. We recommend using the Miniconda distribution.
-You can download it from here: <https://docs.conda.io/en/latest/miniconda.html>
-
-> From the conda website:
-> *"Miniconda is a free minimal installer for conda. It is a small, bootstrap version of Anaconda
-> that includes only conda, Python, the packages they depend on, and a small number of other useful
-> packages, including pip, zlib and a few others."*
-
-The main benefit of using conda is that it makes it easy to install and manage packages and
-environments. It also makes it easy to install packages that are not available on PyPI (the
-Python Package Index), including for example `pandoc` which is needed to build the documentation.
-
 ## Create a development environment
 
-Once you have installed conda, you should create a new environment for developing `cellpy`. Take a
-look at the [documentation for conda] to learn more about environments and how to use them if you
-are not familiar with this concept.
+We use [uv](https://docs.astral.sh/uv/). It installs Python and all the packages
+in a folder called `.venv` inside the repository, so nothing else on your
+computer is changed.
 
-The easiest way to create a working environment is to use the `environment_dev.yml` file in the
-root of the `cellpy` repository. This will generate an environment called `cellpy_dev_313` with all the
-packages needed to develop `cellpy`.
-You can create the environment by running the following command in a terminal:
+1. [Install uv](https://docs.astral.sh/uv/getting-started/installation/).
+2. Run this in the root folder of `cellpy`:
 
-```
-conda env create -f environment_dev.yml
-```
+    ```shell
+    uv sync --extra batch
+    ```
 
-You can then activate the environment by running:
+`--extra batch` adds the plotting packages. Without them, the tests that draw
+figures are skipped.
 
-```
-conda activate cellpy_dev_313
-```
+`cellpy` is installed in development mode: when you edit the code, the change is
+there the next time you import `cellpy`. Put `uv run` in front of a command to run
+it in this environment, for example `uv run python` or `uv run cellpy info --check`.
 
-Next, you need to install `cellpy` in development mode. This is done by running the following from
-the root folder of `cellpy`:
+The tests that read Arbin `.res` files need one more program:
 
-```
-python -m pip install -e . # the dot is important!
-```
+- **Linux and macOS:** `mdbtools` (`sudo apt install mdbtools` or
+  `brew install mdbtools`). Without it those tests are skipped.
+- **Windows:** the Microsoft Access Database Engine driver.
 
-Installing `cellpy` in development mode means that you can edit the code and the changes
-will be reflected when you import `cellpy` in python. This is very useful when developing code,
-since you can test your changes without having to reinstall the package every time you make a change.
+??? note "If you prefer conda"
+    The file `environment_dev.yml` in the root folder makes an environment called
+    `cellpy_dev_313`:
 
-As a final check, you should check if the tests don't fail (still being in the root directory of `cellpy`):
+    ```shell
+    conda env create -f environment_dev.yml
+    conda activate cellpy_dev_313
+    python -m pip install -e .   # the dot is important
+    ```
 
-```
-pytest .
+    Then leave out `uv run` in the commands in this guide.
+
+## Check that the tests pass
+
+Still in the root folder of `cellpy`, run:
+
+```shell
+uv run pytest
 ```
 
 Fingers crossed! If the tests pass, you are ready to start developing!
-
-% links
-
-[documentation for conda]: https://docs.conda.io/projects/conda/en/latest/user-guide/tasks/manage-environments.html

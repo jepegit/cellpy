@@ -17,6 +17,13 @@ c.load("my_run.cellpy")                 # sniffs v9 vs HDF5
 ## Legacy HDF5
 
 Older **v8** (and, with care, earlier) **HDF5** layouts remain readable.
+
+!!! warning "Deprecated since 2.5"
+    Opening or saving an HDF5 (v8) cellpy file directly gives a
+    `DeprecationWarning` (once per session). Convert old files with
+    `cellpy convert old.h5 new.cellpy`. Direct reading and writing goes away
+    after 2027-07-26; `cellpy convert` keeps reading v8.
+
 To write HDF5 explicitly:
 
 ```python
