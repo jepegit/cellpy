@@ -13,6 +13,7 @@ each of those.
 | open it in Origin, MATLAB, or anything else | `c.to_csv("out_folder")` |
 | do your own analysis in Python | the frames on `c.data` |
 | share or archive it in a standard format | `c.to_bdf("cell.bdf.csv")` |
+| run GITT, ICI, HPPC or half-cell fits in ampworks | `to_ampworks(c, cycles=5)` |
 | get the whole batch's cycle summaries | `b.summaries` |
 | hand a colleague a working batch | `b.export_project("bundle")` |
 | save a figure | see [Plot one cell](plotting.md#saving-a-figure) |
@@ -155,6 +156,54 @@ Charging Capacity / Ah,Discharging Capacity / Ah,Charging Energy / Wh,...
 
 cellpy can also *read* BDF files — see
 [BatMo BDF files](../examples/08_batmo_bdf.md).
+
+## ampworks — GITT, ICI, HPPC and half-cell fits
+
+[ampworks](https://github.com/NatLabRockies/ampworks) is a Python package from
+the National Laboratory of the Rockies with analyses that cellpy does not have.
+`to_ampworks` gives it the data of a loaded cell with the columns, units and
+signs it expects. Install it with `pip install ampworks`.
+
+```python
+import ampworks as amp
+from cellpy.exporters import to_ampworks
+
+# GITT and ICI take one direction at a time
+gitt = to_ampworks(c, cycles=5, direction="charge")
+params = amp.gitt.extract_params(gitt, radius=1.8e-6)   # SOC, Ds, Eeq
+
+# HPPC has pulses in both directions
+hppc = to_ampworks(c, cycles=3)
+resistance = amp.hppc.extract_impedance(hppc, tmax=31)
+
+# Half-cell fit of dQ/dV: one curve, without rests
+fitter = amp.dqdv.DqdvFitter(
+    neg=to_ampworks(graphite, cycles=2, direction="discharge", rests=False),
+    pos=to_ampworks(nmc, cycles=2, direction="discharge", rests=False),
+    cell=to_ampworks(c, cycles=2, direction="discharge", rests=False),
+)
+fit = fitter.constrained_fit(fitter.grid_search(11).x)
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `cycles` | cycle number, or several (default: all) |
+| `direction` | `"charge"` or `"discharge"`: only that part, with the rests around it, plus the columns `Ah` and `SOC`. It follows the tester's current, also for half-cells: the voltage goes up in a charge |
+| `rests` | `False` leaves out the rows without current |
+| `zero_below` | currents (in A) below this become 0, which is how ampworks finds rests. Default: 0.1 % of the largest current |
+
+!!! warning "Check these before you trust the numbers"
+    - `SOC` runs from 0 to 1 over the part you select. It is only the state of
+      charge of the cell if that part is a full charge or discharge.
+    - The GITT and ICI diffusivity is for one electrode with one particle
+      radius. On a full cell without a reference electrode it mixes both.
+    - The fit needs smooth curves. Leave out a constant-voltage step, where
+      dV/dQ is 0.
+
+ampworks is at an early stage and its functions still change between versions.
+`to_ampworks` is tested by hand with 0.1.1 and with the development version of
+December 2026. For pulse resistance alone, `cellpy.utils.dcir.pulse_resistance`
+gives the same values without ampworks.
 
 ## A whole batch
 
