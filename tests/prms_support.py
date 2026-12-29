@@ -137,7 +137,7 @@ EXPECTED_PRMS_INVENTORY: list[tuple[str, str, object]] = [
     ("Instruments", "Neware.default_model", "one"),
     ("Instruments", "Neware.use_local_fastnda", True),
     ("Instruments", "custom_instrument_definitions_file", None),
-    ("Instruments", "tester", None),
+    ("Instruments", "tester", "arbin_res"),
     ("Batch", "auto_use_file_list", False),
     ("Batch", "backend", "plotly"),
     ("Batch", "color_style_label", "seaborn-deep"),
@@ -213,7 +213,7 @@ def fresh_section_defaults() -> dict[str, dict]:
         "Materials": prmreader._convert_to_dict(prms.MaterialsClass()),
         "Instruments": prmreader._convert_instruments_to_dict(
             prms.InstrumentsClass(
-                tester=None,
+                tester="arbin_res",
                 custom_instrument_definitions_file=None,
                 Arbin=prms.Arbin,
                 Maccor=prms.Maccor,
