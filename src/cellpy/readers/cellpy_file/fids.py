@@ -105,6 +105,16 @@ def read_fid_table(path) -> tuple[list["FileID"], list[int]] | None:
 
 
 def _read_local_fid_table(resolved) -> tuple[list["FileID"], list[int]] | None:
+    from cellpy.readers.cellpy_file import v9
+
+    if v9.is_zip_cellpy(resolved):
+        try:
+            data = v9.read_frames(resolved, frames=("fid",)).data
+        except Exception as e:
+            logger.debug(f"could not read the fid-table of the cellpy-file ({e})")
+            return None
+        return data.raw_data_files, data.raw_data_files_length
+
     try:
         version = cellpy_file_meta.get_cellpy_file_version(resolved)
         fmt = get_format(version)
