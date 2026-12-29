@@ -67,4 +67,8 @@ measured Q(V) curve and not to the differentiated data, and finds the number
 of peaks itself. Needs `lmfit` (`pip install cellpy[fit]`).
 Recipe: [Fit peaks](../guides/ica.md#fit-peaks).
 
+`ica.fit_silicon_delithiation` fits the two-phase silicon model of Huld et
+al. (Batteries 2023, 9, 251) and gives the capacity of each phase and the
+reservoir. Recipe: [Silicon delithiation](../guides/ica.md#silicon-delithiation).
+
 ::: cellpy.ica_fit

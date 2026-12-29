@@ -627,7 +627,10 @@ Peaks in dQ/dV: `fit = ica.fit_peaks(c, cycles=[2, 3, 4], direction="charge")`
 `fwhm`, each with `_se`), `fit.report` one row per half-cycle (`n_peaks`,
 `identifiable`, `restarted`, `message`), `fit.curves` the model to plot. The
 default fits the measured Q(V) curve, not the smoothed dQ/dV. Check
-`identifiable` before quoting a peak. Recipe:
+`identifiable` before quoting a peak. Silicon half-cell, charge step:
+`ica.fit_silicon_delithiation(c, cycles=...)` gives `.phases` (capacity and
+share of phase I and II) and `.report` (`capacity_model`, `reservoir`,
+`at_bound`). Recipe:
 [Fit peaks](../guides/ica.md#fit-peaks).
 Worked notebook: [Incremental capacity analysis](../examples/04_incremental_capacity_analysis.md).
 API: [ICA and DVA](../api/ica.md).

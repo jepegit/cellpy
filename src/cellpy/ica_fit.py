@@ -29,6 +29,11 @@ until the peaks only describe each other.
 Peak areas are empirical. They say how much capacity the model puts in each
 peak, not how much of a phase there is.
 
+For the delithiation of silicon there is also a named model,
+[`fit_silicon_delithiation`][cellpy.ica_fit.fit_silicon_delithiation]: two
+phases, each a skewed pseudo-Voigt, with the capacity of each phase and the
+"reservoir" as results.
+
 Needs `lmfit` (`pip install cellpy[fit]`).
 """
 
@@ -41,7 +46,7 @@ from typing import Any, Literal
 import numpy as np
 import pandas as pd
 from scipy.ndimage import gaussian_filter1d
-from scipy.special import erf
+from scipy.special import erf, ndtr, owens_t
 
 from cellpy import ica
 
@@ -54,8 +59,15 @@ __all__ = [
     "PEAK_COLS",
     "REPORT_COLS",
     "CURVE_COLS",
+    "SILICON_PHASE_COLS",
+    "SILICON_REPORT_COLS",
+    "SiliconFit",
+    "SiliconFitResult",
     "fit_half_cycle",
     "fit_peaks",
+    "fit_silicon_delithiation",
+    "fit_silicon_half_cycle",
+    "silicon_delithiation_capacity",
     "pseudo_voigt",
     "pseudo_voigt_integral",
 ]
@@ -631,3 +643,414 @@ def fit_peaks(
         logger.warning("%d of %d half-cycles could not be fitted; see the report", len(not_fitted), len(report))
     fits = {key: value for key, value in outcomes.items() if isinstance(value, HalfCycleFit)}
     return IcaFitResult(peaks=peaks, curves=curves, report=report, fits=fits, options=options)
+
+
+# ---------------------------------------------------------------------------
+# the silicon delithiation model
+# ---------------------------------------------------------------------------
+
+#: Columns of [`SiliconFitResult.phases`][cellpy.ica_fit.SiliconFitResult].
+SILICON_PHASE_COLS = (
+    "cycle",
+    "phase",
+    "capacity",
+    "capacity_se",
+    "share",
+    "center",
+    "center_se",
+    "scale",
+    "scale_se",
+    "skew",
+    "skew_se",
+    "hwhm",
+    "hwhm_se",
+    "weight",
+    "weight_se",
+)
+
+#: Columns of [`SiliconFitResult.report`][cellpy.ica_fit.SiliconFitResult].
+SILICON_REPORT_COLS = (
+    "cycle",
+    "n_points",
+    "capacity_measured",
+    "capacity_model",
+    "capacity_model_se",
+    "reservoir",
+    "reservoir_fraction",
+    "capacity_above_window",
+    "rms_residual",
+    "max_residual_fraction",
+    "at_bound",
+    "message",
+)
+
+_SILICON_PHASES = ("I", "II")
+#: One row per parameter of a phase: name, start value (phase I, phase II), lower and upper bound.
+#: The centres are the positions given in the paper. The capacity starts at the
+#: share of the measured capacity that full conversion Li3.5Si -> Li2Si -> Si gives.
+_SILICON_PARAMETERS = (
+    ("capacity", (1.5 / 3.5, 2.0 / 3.5), 0.0, np.inf),
+    ("center", (0.30, 0.48), 0.0, 1.5),
+    ("scale", (0.06, 0.06), 1e-3, 1.0),
+    ("skew", (1.0, 1.0), -30.0, 30.0),
+    ("hwhm", (0.02, 0.02), 1e-3, 1.0),
+    ("weight", (0.7, 0.5), 0.0, 1.0),
+)
+_SILICON_PARAMETER_NAMES = tuple(row[0] for row in _SILICON_PARAMETERS)
+#: The fit can end in different places from different start values, so it is
+#: started from each of these (changes to the defaults above, the same for
+#: both phases unless a pair is given) and the lowest residual is kept.
+_SILICON_STARTS: tuple[tuple[dict[str, float], dict[str, float]], ...] = (
+    ({}, {}),
+    ({"scale": 0.15, "skew": 5.0, "weight": 1.0}, {"scale": 0.15, "skew": 5.0}),
+    ({"scale": 0.15}, {"scale": 0.15}),
+)
+#: A fit that has not converged by now is on its way to a poor result.
+_SILICON_MAX_EVALUATIONS = 2000
+
+
+def _silicon_parts(voltage, center, scale, skew, hwhm):
+    """Cumulative skew-Gaussian and Lorentzian part of one phase, each from 0 to 1."""
+    z = (voltage - center) / scale
+    skew_gaussian = ndtr(z) - 2 * owens_t(z, skew)
+    lorentzian = np.arctan((voltage - center) / hwhm) / np.pi + 0.5
+    return skew_gaussian, lorentzian
+
+
+def silicon_delithiation_capacity(voltage, phases) -> np.ndarray:
+    """Capacity against voltage for the delithiation of silicon.
+
+    The empirical function of Huld et al., Batteries 2023, 9, 251, equation 1:
+    every phase is a step in Q(V) made of a cumulative skew-Gaussian (weight
+    `weight`) and a cumulative Lorentzian (weight `1 - weight`) at the same
+    position.
+
+    The skew-Gaussian is the skew-normal distribution (as in `scipy.stats`),
+    with `scale` as its scale. Equation 1 as printed has a factor of the square
+    root of two in the second (Owen's T) term that the skew-normal
+    distribution does not have.
+
+    Args:
+        voltage: Voltage, in volts.
+        phases: One mapping per phase with `capacity`, `center`, `scale`,
+            `skew`, `hwhm` and `weight`.
+    """
+    voltage = np.asarray(voltage, dtype=float)
+    total = np.zeros(len(voltage))
+    for phase in phases:
+        skew_gaussian, lorentzian = _silicon_parts(
+            voltage, phase["center"], phase["scale"], phase["skew"], phase["hwhm"]
+        )
+        total += phase["capacity"] * (phase["weight"] * skew_gaussian + (1 - phase["weight"]) * lorentzian)
+    return total
+
+
+@dataclass
+class SiliconFit:
+    """The silicon delithiation fit of one half-cycle.
+
+    Attributes:
+        phases: One dict per phase (I: Li3.5Si to Li2Si, II: Li2Si to Si) with
+            `capacity`, `center`, `scale`, `skew`, `hwhm`, `weight`, the
+            standard error of each (`capacity_se`, ...) and `share`, the
+            phase's part of `capacity_model`.
+        capacity_measured: Capacity of the half-cycle.
+        capacity_model: Sum of the phase capacities.
+        capacity_model_se: Standard error of `capacity_model`.
+        reservoir: `capacity_model - capacity_measured`, as in the paper.
+        capacity_above_window: The part of `capacity_model` above the highest
+            voltage: what the model says is still in the electrode at the end
+            of the step. The rest of the reservoir lies below the first
+            voltage.
+        rms_residual: Root mean square of the residual, in capacity units.
+        max_residual_fraction: Largest residual as a fraction of
+            `capacity_measured`.
+        at_bound: Names of parameters that ended on a bound. A weight of 0
+            or 1 is common (the phase then has only one of its two parts);
+            the unused part is held at its start value and has no standard error. Any
+            other name is a warning.
+        voltage_window: Lowest and highest voltage of the data.
+        result: The `lmfit` result, for a closer look.
+    """
+
+    phases: list[dict[str, float]]
+    capacity_measured: float
+    capacity_model: float
+    capacity_model_se: float
+    reservoir: float
+    capacity_above_window: float
+    rms_residual: float
+    max_residual_fraction: float
+    at_bound: list[str]
+    voltage_window: tuple[float, float]
+    result: Any = field(repr=False)
+
+    def start_values(self) -> list[dict[str, float]]:
+        """The fitted parameters of every phase, to start another fit from."""
+        return [{name: phase[name] for name in _SILICON_PARAMETER_NAMES} for phase in self.phases]
+
+    def capacity(self, voltage) -> np.ndarray:
+        """The fitted capacity at *voltage*."""
+        return silicon_delithiation_capacity(voltage, self.phases)
+
+    def model(self, voltage) -> dict[str, np.ndarray]:
+        """The fitted dQ/dV at *voltage*.
+
+        Keys: `model`, and for every phase `phase_I` (the whole phase),
+        `phase_I_skew_gaussian` and `phase_I_lorentzian` (its two parts).
+        """
+        voltage = np.asarray(voltage, dtype=float)
+        parts: dict[str, np.ndarray] = {}
+        total = np.zeros(len(voltage))
+        for label, phase in zip(_SILICON_PHASES, self.phases, strict=True):
+            z = (voltage - phase["center"]) / phase["scale"]
+            skew_normal_density = np.sqrt(2 / np.pi) * np.exp(-0.5 * z**2) * ndtr(phase["skew"] * z) / phase["scale"]
+            skew_gaussian = phase["capacity"] * phase["weight"] * skew_normal_density
+            lorentzian = (
+                phase["capacity"]
+                * (1 - phase["weight"])
+                * (phase["hwhm"] / np.pi / ((voltage - phase["center"]) ** 2 + phase["hwhm"] ** 2))
+            )
+            parts[f"phase_{label}"] = skew_gaussian + lorentzian
+            parts[f"phase_{label}_skew_gaussian"] = skew_gaussian
+            parts[f"phase_{label}_lorentzian"] = lorentzian
+            total += skew_gaussian + lorentzian
+        return {"model": total, **parts}
+
+
+def _silicon_phases_from_params(params) -> list[dict[str, float]]:
+    return [{name: params[f"{label}_{name}"].value for name in _SILICON_PARAMETER_NAMES} for label in _SILICON_PHASES]
+
+
+def _sum_standard_error(result, names) -> float:
+    """Standard error of the sum of the parameters *names*, from the covariance matrix."""
+    if result.covar is None:
+        return float("nan")
+    index = [result.var_names.index(name) for name in names]
+    return float(np.sqrt(result.covar[np.ix_(index, index)].sum()))
+
+
+def _silicon_fit_once(lmfit, voltage, capacity, measured, start, zero_at_start):
+    params = lmfit.Parameters()
+    for number, label in enumerate(_SILICON_PHASES):
+        for name, defaults, low, high in _SILICON_PARAMETERS:
+            default = defaults[number] * measured if name == "capacity" else defaults[number]
+            value = float(np.clip(start[number].get(name, default), low, high))
+            params.add(f"{label}_{name}", value=value, min=low, max=high)
+    first = np.argmin(voltage)
+
+    def residual(p):
+        model = silicon_delithiation_capacity(voltage, _silicon_phases_from_params(p))
+        return model - (model[first] if zero_at_start else 0.0) - capacity
+
+    result = lmfit.minimize(residual, params, method="least_squares", max_nfev=_SILICON_MAX_EVALUATIONS)
+    at_bound = [
+        name
+        for name, parameter in result.params.items()
+        if np.isclose(parameter.value, parameter.min) or np.isclose(parameter.value, parameter.max)
+    ]
+    # A weight of 0 or 1 leaves one part of the phase without any capacity. Its
+    # shape then cannot be determined, and no standard errors can be estimated
+    # for the rest. Hold the weight and the unused shape fixed and fit again.
+    unused_shape = {1.0: ("hwhm",), 0.0: ("scale", "skew")}
+    refit = result.params.copy()
+    for label in _SILICON_PHASES:
+        weight = refit[f"{label}_weight"]
+        if f"{label}_weight" in at_bound:
+            weight.set(value=round(weight.value), vary=False)
+            for name in unused_shape[weight.value]:
+                refit[f"{label}_{name}"].set(value=params[f"{label}_{name}"].value, vary=False)
+    if any(not parameter.vary for parameter in refit.values()):
+        result = lmfit.minimize(residual, refit, method="least_squares", max_nfev=_SILICON_MAX_EVALUATIONS)
+    return result, at_bound
+
+
+def fit_silicon_half_cycle(
+    voltage, capacity, *, start=None, zero_at_start: bool = False, min_points: int = 30
+) -> SiliconFit:
+    """Fit the silicon delithiation model to one half-cycle given as arrays.
+
+    Args:
+        voltage: Voltage of the delithiation step, rising.
+        capacity: Capacity of the step, starting near zero and growing.
+        start: One mapping per phase with start values for any of `capacity`,
+            `center`, `scale`, `skew`, `hwhm` and `weight`. Missing values
+            and `None` use the defaults (positions 0.30 V and 0.48 V,
+            capacities 43 % and 57 % of the measured capacity). `None` tries
+            a few sets of start values and keeps the lowest residual.
+        zero_at_start: `False` fits the function as it stands in the paper.
+            `True` fits the function minus its own value at the first
+            voltage, which is what a capacity counted from the start of the
+            step is. See
+            [`fit_silicon_delithiation`][cellpy.ica_fit.fit_silicon_delithiation].
+        min_points: Fewer usable points raise a `ValueError`.
+
+    Returns:
+        A [`SiliconFit`][cellpy.ica_fit.SiliconFit].
+    """
+    lmfit = _import_lmfit()
+    voltage = np.asarray(voltage, dtype=float)
+    capacity = np.asarray(capacity, dtype=float)
+    keep = np.isfinite(voltage) & np.isfinite(capacity)
+    voltage, capacity = voltage[keep], capacity[keep]
+    if len(voltage) < min_points:
+        raise ValueError(f"half-cycle has {len(voltage)} usable points, need {min_points}")
+    if voltage[np.argmax(capacity)] < voltage[np.argmin(capacity)]:
+        raise ValueError("the capacity must grow with the voltage (a delithiation step)")
+    measured = float(capacity.max() - capacity.min())
+
+    starts = [start] if start is not None else _SILICON_STARTS
+    attempts = [_silicon_fit_once(lmfit, voltage, capacity, measured, one, zero_at_start) for one in starts]
+    result, at_bound = min(attempts, key=lambda attempt: float(np.sum(attempt[0].residual ** 2)))
+
+    phases = _silicon_phases_from_params(result.params)
+    model_capacity = sum(phase["capacity"] for phase in phases)
+    for label, phase in zip(_SILICON_PHASES, phases, strict=True):
+        for name in _SILICON_PARAMETER_NAMES:
+            parameter = result.params[f"{label}_{name}"]
+            phase[f"{name}_se"] = _value_or_nan(parameter.stderr) if parameter.vary else float("nan")
+        phase["share"] = phase["capacity"] / model_capacity if model_capacity > 0 else float("nan")
+    return SiliconFit(
+        phases=phases,
+        capacity_measured=measured,
+        capacity_model=float(model_capacity),
+        capacity_model_se=_sum_standard_error(result, [f"{label}_capacity" for label in _SILICON_PHASES]),
+        reservoir=float(model_capacity - measured),
+        capacity_above_window=float(model_capacity - silicon_delithiation_capacity([voltage.max()], phases)[0]),
+        rms_residual=float(np.sqrt(np.mean(result.residual**2))),
+        max_residual_fraction=float(np.max(np.abs(result.residual)) / measured),
+        at_bound=at_bound,
+        voltage_window=(float(voltage.min()), float(voltage.max())),
+        result=result,
+    )
+
+
+@dataclass
+class SiliconFitResult:
+    """What [`fit_silicon_delithiation`][cellpy.ica_fit.fit_silicon_delithiation] returns.
+
+    Attributes:
+        phases: One row per cycle and phase, columns `SILICON_PHASE_COLS`.
+        report: One row per cycle, columns `SILICON_REPORT_COLS`, with the
+            measured and the modelled capacity and the reservoir.
+            `reservoir_fraction` is the reservoir divided by the measured
+            capacity, `capacity_above_window` the part of the modelled
+            capacity above the highest voltage. `message` says why a cycle has no fit.
+        curves: The fitted dQ/dV in long format, columns `CURVE_COLS`.
+            `component` is `model`, `phase_I`, `phase_II` or one part of a
+            phase (`phase_I_skew_gaussian`, `phase_I_lorentzian`, ...).
+        fits: The [`SiliconFit`][cellpy.ica_fit.SiliconFit] of every fitted
+            cycle, keyed by cycle number.
+    """
+
+    phases: pd.DataFrame
+    report: pd.DataFrame
+    curves: pd.DataFrame
+    fits: dict[int, SiliconFit] = field(repr=False)
+
+
+def fit_silicon_delithiation(
+    source,
+    cycles=None,
+    *,
+    zero_at_start: bool = False,
+    min_points: int = 30,
+    cycle_mode: str | None = None,
+    n_curve_points: int = 400,
+) -> SiliconFitResult:
+    """Fit the two phases of silicon delithiation to the charge curves of a half-cell.
+
+    The model is the empirical function of Huld et al., "Unravelling the
+    (De)lithiation Mechanism of Silicon Anodes with Empirical Fitting",
+    Batteries 2023, 9, 251: phase I (Li3.5Si to Li2Si, near 0.3 V) and phase
+    II (Li2Si to Si, near 0.48 V), each a skewed pseudo-Voigt, fitted to the
+    measured Q(V) of the delithiation step. See
+    [`silicon_delithiation_capacity`][cellpy.ica_fit.silicon_delithiation_capacity].
+    Every cycle is fitted on its own, from the same sets of start values.
+
+    The reservoir is the modelled capacity minus the measured capacity: the
+    part of the two steps that lies outside the voltage window.
+
+    The function runs from zero far below the first voltage, while a measured
+    capacity is zero at the first voltage. `zero_at_start=True` takes that
+    into account by fitting the function minus its value at the first
+    voltage. On curves made from the function itself this gives the phase
+    capacities back, where the function as printed is off by several per cent
+    of the total. On measured curves it follows the data more closely, but
+    the split between the two phases can then become poorly determined: look
+    at the standard errors and at how steady the result is from cycle to
+    cycle.
+
+    The areas are empirical. A good fit does not prove that the two parts are
+    the two phases.
+
+    Args:
+        source: A `CellpyCell` of a silicon half-cell, a curve frame from
+            `get_cap(categorical_column=True, label_cycle_number=True)`, or a
+            `(voltage, capacity)` pair of arrays.
+        cycles: Cycle number or list of cycle numbers. `None` fits all.
+        zero_at_start: Fit the function minus its value at the first voltage
+            (see above). `False` is the function as it stands in the paper.
+        min_points: Cycles with fewer points are reported and skipped.
+        cycle_mode: Overrides the cell's own `cycle_mode`.
+        n_curve_points: Number of voltage points per cycle in `curves`.
+
+    Returns:
+        A [`SiliconFitResult`][cellpy.ica_fit.SiliconFitResult].
+
+    Examples:
+        >>> fit = fit_silicon_delithiation(c, cycles=range(2, 18))
+        >>> fit.report[["cycle", "capacity_measured", "capacity_model", "reservoir_fraction"]]
+        >>> fit.phases[["cycle", "phase", "capacity", "share", "center"]]
+    """
+    half_cycles, _ = ica._resolve_source(source, cycles, ica.CHARGE, cycle_mode, None)
+    half_cycles = sorted(half_cycles, key=lambda half_cycle: half_cycle.cycle)
+
+    fits: dict[int, SiliconFit] = {}
+    phase_rows, report_rows, curve_frames = [], [], []
+    for half_cycle in half_cycles:
+        key = {"cycle": half_cycle.cycle}
+        n_points = int(np.isfinite(half_cycle.voltage).sum())
+        try:
+            fit = fit_silicon_half_cycle(
+                half_cycle.voltage, half_cycle.capacity, zero_at_start=zero_at_start, min_points=min_points
+            )
+        except ValueError as error:
+            report_rows.append({**key, "n_points": n_points, "message": str(error)})
+            continue
+        fits[half_cycle.cycle] = fit
+        report_rows.append(
+            {
+                **key,
+                "n_points": n_points,
+                "capacity_measured": fit.capacity_measured,
+                "capacity_model": fit.capacity_model,
+                "capacity_model_se": fit.capacity_model_se,
+                "reservoir": fit.reservoir,
+                "reservoir_fraction": fit.reservoir / fit.capacity_measured,
+                "capacity_above_window": fit.capacity_above_window,
+                "rms_residual": fit.rms_residual,
+                "max_residual_fraction": fit.max_residual_fraction,
+                "at_bound": ", ".join(fit.at_bound),
+                "message": "",
+            }
+        )
+        for label, phase in zip(_SILICON_PHASES, fit.phases, strict=True):
+            phase_rows.append({**key, "phase": label, **phase})
+        voltage = np.linspace(*fit.voltage_window, n_curve_points)
+        for component, values in fit.model(voltage).items():
+            curve_frames.append(
+                pd.DataFrame(
+                    {**key, "direction": ica.CHARGE, "voltage": voltage, "component": component, "dqdv": values}
+                )
+            )
+
+    not_fitted = len(half_cycles) - len(fits)
+    if not_fitted:
+        logger.warning("%d of %d cycles could not be fitted; see the report", not_fitted, len(half_cycles))
+    return SiliconFitResult(
+        phases=pd.DataFrame(phase_rows, columns=list(SILICON_PHASE_COLS)),
+        report=pd.DataFrame(report_rows, columns=list(SILICON_REPORT_COLS)),
+        curves=pd.concat(curve_frames, ignore_index=True) if curve_frames else pd.DataFrame(columns=list(CURVE_COLS)),
+        fits=fits,
+    )

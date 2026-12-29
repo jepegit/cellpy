@@ -171,6 +171,47 @@ model = fit.curves[(fit.curves.cycle == 5) & (fit.curves.component == "model")]
 One half-cycle as arrays, without a cell:
 [`fit_half_cycle`][cellpy.ica_fit.fit_half_cycle]`(voltage, capacity)`.
 
+## Silicon delithiation
+
+For the delithiation of a silicon half-cell there is a named model, the
+empirical function of Huld et al.,
+[Batteries 2023, 9, 251](https://doi.org/10.3390/batteries9050251). It has
+two phases, I (Li3.5Si to Li2Si, near 0.3 V) and II (Li2Si to Si, near
+0.48 V). Each is a skewed pseudo-Voigt: a skew-Gaussian and a Lorentzian at
+the same position. The function is fitted to the measured Q(V) of the charge
+step.
+
+```python
+fit = ica.fit_silicon_delithiation(c, cycles=range(2, 18))
+
+fit.report   # per cycle: capacity_measured, capacity_model, reservoir, residual
+fit.phases   # per cycle and phase: capacity, share, center, scale, skew, hwhm, weight (+ _se)
+fit.curves   # dQ/dV of the model, of each phase and of each part of a phase
+```
+
+- `capacity` is the capacity the model gives a phase, `share` its part of
+  `capacity_model` (full conversion would give 43 % and 57 %).
+- `reservoir` is `capacity_model - capacity_measured`: the part of the two
+  steps outside the voltage window. `capacity_above_window` is the part above
+  the end voltage, the lithium the model says is still in the electrode.
+- `at_bound` names parameters that ended on a limit. A `weight` of 1 or 0 is
+  normal (that phase has no Lorentzian or no skew-Gaussian part). Anything
+  else there is a warning.
+
+The function starts from zero far below the first voltage, but a measured
+capacity is zero *at* the first voltage. `zero_at_start=True` fits the
+function minus its own value at the first voltage. On curves made from the
+function itself, only this gives the phase capacities back. On the silicon
+cell in the test data it follows the curve three times closer, but the split
+between the phases then jumps from cycle to cycle, while the function as
+printed gives a steady split. So try both, and trust a split only when it is
+steady and its standard errors are small. The default is the function as
+printed in the paper.
+
+Every cycle is fitted on its own from three sets of start values, and the
+lowest residual is kept. One half-cycle as arrays:
+[`fit_silicon_half_cycle`][cellpy.ica_fit.fit_silicon_half_cycle]`(voltage, capacity)`.
+
 ## See also
 
 - [Tutorial notebook](../examples/04_incremental_capacity_analysis.md)

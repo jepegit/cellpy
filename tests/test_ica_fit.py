@@ -255,3 +255,111 @@ def test_silicon_half_cell_has_two_delithiation_peaks_in_every_cycle(cell):
     capacity = capacity.loc[capacity["direction"] == 1, "capacity"].max()
     in_window = fit.peaks.loc[fit.peaks["cycle"] == cycles[0], "area_in_window"].sum()
     assert 0.5 * capacity < in_window <= capacity
+
+
+# --- the silicon delithiation model -------------------------------------------
+
+# Phase I has no Lorentzian part (weight 1), as on real silicon data.
+SILICON_PHASES = [
+    {"capacity": 750.0, "center": 0.23, "scale": 0.12, "skew": 5.0, "hwhm": 0.02, "weight": 1.0},
+    {"capacity": 800.0, "center": 0.47, "scale": 0.21, "skew": 6.0, "hwhm": 0.04, "weight": 0.5},
+]
+
+
+def _silicon_curve(v_max=1.0, noise=0.5, seed=0, n=600):
+    """A delithiation curve from the model, starting at zero capacity like a measured one."""
+    voltage = np.linspace(0.05, v_max, n)
+    capacity = ica_fit.silicon_delithiation_capacity(voltage, SILICON_PHASES)
+    capacity = capacity - capacity[0] + np.random.default_rng(seed).normal(0, noise, n)
+    return voltage, capacity
+
+
+def test_silicon_model_is_a_sum_of_steps_from_zero_to_the_phase_capacity():
+    voltage = np.array([-50.0, 50.0])
+    assert ica_fit.silicon_delithiation_capacity(voltage, SILICON_PHASES) == pytest.approx([0, 1550], abs=1)
+
+
+def test_silicon_model_without_skew_or_lorentzian_is_a_gaussian_step():
+    voltage = np.linspace(0, 1, 50)
+    phase = {"capacity": 1.0, "center": 0.4, "scale": 0.1, "skew": 0.0, "hwhm": 0.02, "weight": 1.0}
+    sigma_as_fwhm = 0.1 * 2 * np.sqrt(2 * np.log(2))
+    expected = ica_fit.pseudo_voigt_integral(voltage, 0.4, sigma_as_fwhm, 0)
+    assert ica_fit.silicon_delithiation_capacity(voltage, [phase]) == pytest.approx(expected, abs=1e-9)
+
+
+def test_silicon_fit_dqdv_is_the_derivative_of_its_capacity():
+    fit = ica_fit.fit_silicon_half_cycle(*_silicon_curve())
+    voltage = np.linspace(0.05, 1.0, 2000)
+    parts = fit.model(voltage)
+    assert parts["model"] == pytest.approx(np.gradient(fit.capacity(voltage), voltage), rel=0.01, abs=5)
+    assert parts["model"] == pytest.approx(parts["phase_I"] + parts["phase_II"])
+    assert parts["phase_II"] == pytest.approx(parts["phase_II_skew_gaussian"] + parts["phase_II_lorentzian"])
+
+
+def test_silicon_fit_gives_the_phase_capacities_back():
+    """A measured capacity is zero at the first voltage; `zero_at_start` takes that into account."""
+    fit = ica_fit.fit_silicon_half_cycle(*_silicon_curve(), zero_at_start=True)
+
+    for found, true in zip(fit.phases, SILICON_PHASES, strict=True):
+        assert found["capacity"] == pytest.approx(true["capacity"], rel=0.02)
+        assert found["center"] == pytest.approx(true["center"], abs=0.01)
+    assert fit.rms_residual == pytest.approx(0.5, rel=0.2)  # the noise that was added
+    assert fit.capacity_model == pytest.approx(1550, rel=0.01)
+
+
+def test_silicon_function_as_printed_is_biased_on_a_curve_that_starts_at_zero():
+    """Without `zero_at_start` the tail below the first voltage is pushed into the phases."""
+    fit = ica_fit.fit_silicon_half_cycle(*_silicon_curve())
+
+    assert fit.rms_residual > 1.5  # three times the noise
+    assert abs(fit.phases[0]["capacity"] - 750) > 50
+
+
+def test_silicon_phase_without_a_lorentzian_part_has_no_error_for_its_width():
+    fit = ica_fit.fit_silicon_half_cycle(*_silicon_curve())
+
+    assert fit.at_bound == ["I_weight"]
+    assert fit.phases[0]["weight"] == 1.0
+    assert np.isnan(fit.phases[0]["hwhm_se"])
+    assert np.isfinite(fit.phases[0]["capacity_se"])
+    assert np.isfinite(fit.phases[1]["hwhm_se"])
+
+
+def test_silicon_reservoir_grows_when_the_step_stops_early():
+    full = ica_fit.fit_silicon_half_cycle(*_silicon_curve(v_max=1.0), zero_at_start=True)
+    cut = ica_fit.fit_silicon_half_cycle(*_silicon_curve(v_max=0.7), zero_at_start=True)
+
+    assert cut.capacity_measured < full.capacity_measured
+    assert cut.reservoir > full.reservoir > 0
+    assert cut.reservoir == pytest.approx(cut.capacity_model - cut.capacity_measured)
+    assert 0 < cut.capacity_above_window < cut.reservoir
+    # the modelled capacity is still that of the two phases
+    assert cut.capacity_model == pytest.approx(1550, rel=0.02)
+
+
+def test_silicon_fit_refuses_a_lithiation_curve_and_a_short_curve():
+    voltage, capacity = _silicon_curve()
+    with pytest.raises(ValueError, match="delithiation"):
+        ica_fit.fit_silicon_half_cycle(voltage[::-1], capacity)
+    with pytest.raises(ValueError, match="usable points"):
+        ica_fit.fit_silicon_half_cycle(voltage[:10], capacity[:10])
+
+
+def test_silicon_delithiation_of_the_test_cell(cell):
+    """Pins the result on the silicon half-cell in the test data."""
+    fit = ica.fit_silicon_delithiation(cell, cycles=[6, 7])
+
+    assert list(fit.phases.columns) == list(ica_fit.SILICON_PHASE_COLS)
+    assert list(fit.report.columns) == list(ica_fit.SILICON_REPORT_COLS)
+    assert list(fit.curves.columns) == list(ica_fit.CURVE_COLS)
+    report = fit.report.set_index("cycle")
+    assert sorted(fit.fits) == [6, 7]
+
+    fitted = report.loc[[6, 7]]
+    assert (fitted["max_residual_fraction"] < 0.015).all()
+    assert fitted["reservoir_fraction"].between(0.003, 0.012).all()
+    phases = fit.phases.set_index(["cycle", "phase"])
+    assert phases.xs("I", level="phase")["share"].between(0.45, 0.52).all()
+    assert phases.xs("I", level="phase")["center"].between(0.21, 0.25).all()
+    assert phases.xs("II", level="phase")["center"].between(0.45, 0.49).all()
+    assert ((phases["capacity_se"] / phases["capacity"]) < 0.05).all()
