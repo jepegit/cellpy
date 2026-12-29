@@ -147,6 +147,11 @@ def test_interpolate_keeps_the_first_row_when_times_are_equal():
     assert out.potential.tolist() == [7.0, 8.5, 9.0]
 
 
+def test_interpolate_keeps_both_ends_when_all_times_are_equal():
+    out = cleaning.interpolate(frame([7.0, 8.0, 9.0], time=[5.0, 5.0, 5.0]), Names, every=1)
+    assert out.potential.tolist() == [7.0, 9.0]
+
+
 def test_interpolate_refuses_a_time_that_goes_backwards():
     with pytest.raises(ValueError, match="cycle 1, step 1"):
         cleaning.interpolate(frame([1, 2, 3], time=[0.0, 2.0, 1.0]), Names, every=1)

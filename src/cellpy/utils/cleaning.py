@@ -132,7 +132,8 @@ def _grid(raw: pd.DataFrame, schema, every: float) -> tuple[np.ndarray, np.ndarr
                 f"cannot interpolate: the test time is missing or goes backwards in "
                 f"cycle {raw[schema.cycle_num].iloc[start]}, step {raw[schema.step_num].iloc[start]}"
             )
-        n = max(int(np.ceil((t[-1] - t[0]) / every - _ROUNDING)), 0)
+        # Rows before the last one: at least the first row, also if all have the same time.
+        n = max(int(np.ceil((t[-1] - t[0]) / every - _ROUNDING)), min(len(t) - 1, 1))
         grid = t[0] + every * np.arange(n)
         left = np.searchsorted(t, grid, side="right") - 1
         gap = t[np.minimum(left + 1, len(t) - 1)] - t[left]
