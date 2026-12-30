@@ -252,6 +252,21 @@ def test_soc_with_counters_in_milliampere_hours():
     assert table.soc.tolist() == pytest.approx(SOC_FROM_FULL)
 
 
+def test_soc_with_the_old_column_names():
+    raw, steps = _hppc()
+    raw = raw.rename(
+        columns={
+            "datapoint_num": "data_point",
+            "cycle_num": "cycle_index",
+            "potential": "voltage",
+            "cumulative_charge_capacity": "charge_capacity",
+            "cumulative_discharge_capacity": "discharge_capacity",
+        }
+    )
+    table = pulse_resistance_frames(raw, steps, soc=True)
+    assert table.soc.tolist() == pytest.approx(SOC_FROM_FULL)
+
+
 def test_soc_says_what_is_wrong():
     raw, steps = _hppc()
     with pytest.raises(ValueError, match="cumulative_charge_capacity"):

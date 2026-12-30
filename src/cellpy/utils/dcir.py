@@ -111,7 +111,7 @@ _RAW_NAMES = {
     "potential": ("potential", "voltage"),
 }
 _COUNTER_NAMES = {
-    "cycle": ("cycle_num", "cycle"),
+    "cycle": ("cycle_num", "cycle", "cycle_index"),
     "charge": ("cumulative_charge_capacity", "charge_capacity"),
     "discharge": ("cumulative_discharge_capacity", "discharge_capacity"),
 }
