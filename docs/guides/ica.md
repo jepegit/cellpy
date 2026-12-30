@@ -107,6 +107,9 @@ Savitzky-Golay smoothing (`capacity_resolution`, `max_points`,
 raise a `ValueError`, and so does `dvdq`. `ica_plot` and `collect_ica` accept
 the method too.
 
+Thanks to Asbjørn Uvestad, who showed us how to make dQ/dV plots with the
+histogram method.
+
 Wide (cycle-per-column) layout is an explicit conversion:
 
 ```python
