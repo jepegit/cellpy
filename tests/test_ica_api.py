@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+import cellpy
 from cellpy import ica
 from cellpy.exceptions import NullData
 
@@ -52,9 +53,14 @@ def test_options_reject_nonsense_normalize():
         ica.IcaOptions(normalize="nom_cap")
 
 
-def test_options_reject_the_unfinished_hist_method():
-    with pytest.raises(ValueError, match="hist"):
-        ica.IcaOptions(increment_method="hist")
+def test_options_reject_an_unknown_increment_method():
+    with pytest.raises(ValueError, match="'diff' or 'hist'"):
+        ica.IcaOptions(increment_method="histogram")
+
+
+def test_options_reject_a_non_positive_voltage_resolution_for_hist():
+    with pytest.raises(ValueError, match="voltage_resolution"):
+        ica.IcaOptions(increment_method="hist", voltage_resolution=0.0)
 
 
 @pytest.mark.parametrize(
@@ -402,3 +408,33 @@ def test_the_two_derivatives_are_reciprocal_on_a_real_half_cycle(dataset):
     # Tight enough to catch a wrong grid spacing: a 5% error in the dV/dQ step
     # lands at 0.95 and fails here, but passes at abs=0.05.
     assert np.median(product) == pytest.approx(1.0, abs=0.02)
+
+
+# --- full cells --------------------------------------------------------------
+
+
+@pytest.mark.parametrize("cycle_mode", ["full_cell", "full-cell", "full", "standard", "Full_Cell"])
+@pytest.mark.parametrize("verb", [ica.dqdv, ica.dvdq])
+def test_a_full_cell_is_charged_first(cycle_mode, verb):
+    """Every spelling of full cell labels the first half-cycle as charge."""
+    from cellpycore.config import CurveCols
+
+    cols = CurveCols()
+    capacity = np.linspace(0.0, 1.0, 50)
+    curves = pd.concat(
+        pd.DataFrame({cols.cycle_num: 1, cols.direction: code, cols.potential: voltage, cols.capacity: capacity})
+        for code, voltage in ((-1, 3.0 + capacity), (1, 4.0 - capacity))
+    )
+    frame = verb(curves, cycle_mode=cycle_mode, options=RAW)
+    slope = "dqdv" if verb is ica.dqdv else "dvdq"
+    assert (frame.loc[frame["direction"] == "charge", slope] > 0).all()
+    assert (frame.loc[frame["direction"] == "discharge", slope] < 0).all()
+    assert set(frame["direction"]) == {"charge", "discharge"}
+
+
+def test_a_raw_pec_file_gets_the_right_direction(parameters):
+    """PEC files load as full_cell by default; the voltage must rise in a charge."""
+    cell = cellpy.get(parameters.pec_file_path, instrument="pec_csv")
+    assert cell.cycle_mode == "full_cell"
+    charge = ica.dqdv(cell, cycles=2, direction="charge", normalize=False)
+    assert charge["dqdv"].median() > 0

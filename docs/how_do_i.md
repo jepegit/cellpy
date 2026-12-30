@@ -328,6 +328,38 @@ dva_frame = ica.dvdq(c, cycles=2, direction="charge")
 → [Compute ICA / DVA](guides/ica.md) ·
 [ICA tutorial](examples/04_incremental_capacity_analysis.md)
 
+**…find the peaks in dQ/dV?**
+
+```python
+from cellpy import ica
+
+fit = ica.fit_peaks(c, cycles=[2, 3, 4], direction="charge")  # needs cellpy[fit]
+fit.peaks[["cycle", "peak", "center", "area", "fwhm"]]
+```
+
+→ [Fit peaks](guides/ica.md#fit-peaks)
+
+**…get diffusivity and equilibrium voltage from GITT?**
+
+```python
+from cellpy import gitt
+
+table = gitt.pulses(c, cycles=5, radius=1.8e-6)  # one row per pulse, radius in m
+table[["direction", "capacity", "v_eq", "diffusivity"]]
+```
+
+→ [GITT](guides/gitt.md)
+
+**…split the delithiation of silicon into its two phases?**
+
+```python
+fit = ica.fit_silicon_delithiation(c, cycles=[2, 3, 4])  # needs cellpy[fit]
+fit.phases[["cycle", "phase", "capacity", "share", "center"]]
+fit.report[["cycle", "capacity_model", "reservoir_fraction"]]
+```
+
+→ [Silicon delithiation](guides/ica.md#silicon-delithiation)
+
 **…pick out only the cycles run at a given C-rate?**
 
 ```python

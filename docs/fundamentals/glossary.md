@@ -116,12 +116,12 @@ column is in [Summary columns](../reference/summary_columns.md).
 |---|---|---|
 | ICA / dQ/dV | `ica.dqdv(c)` | `from cellpy import ica`. |
 | DVA / dV/dQ | `ica.dvdq(c)` | Same module. |
-| GITT | the GITT tutorial | No dedicated `c.gitt()` helper in 2.x. |
+| GITT | `gitt.pulses(c)` | `from cellpy import gitt`. Equilibrium voltage and diffusivity per pulse. |
 | plot cycle life | `summary_plot(c)` | Or `b.plot()` for a batch. |
 
 → [Compute ICA / DVA](../guides/ica.md) ·
 [Plot one cell](../guides/plotting.md) ·
-[GITT](../examples/05_GITT.md)
+[GITT](../guides/gitt.md)
 
 ---
 

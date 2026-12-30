@@ -20,6 +20,7 @@
 
 - [How do I…?](https://cellpy.readthedocs.io/en/latest/how_do_i/)
 - [Compute ICA / DVA](https://cellpy.readthedocs.io/en/latest/guides/ica/)
+- [Get impedance spectra (EIS)](https://cellpy.readthedocs.io/en/latest/guides/eis/)
 - [Pull cell metadata from a lab database](https://cellpy.readthedocs.io/en/latest/guides/metadata_sources/)
 - [Batch processing](https://cellpy.readthedocs.io/en/latest/examples/batch_utility/cellpy_batch_processing/)
 - [Use cellpy in your own Python code](https://cellpy.readthedocs.io/en/latest/guides/python_projects/)
