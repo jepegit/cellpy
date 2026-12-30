@@ -160,7 +160,8 @@ cellpy can also *read* BDF files — see
 ## ampworks — GITT, ICI, HPPC and half-cell fits
 
 [ampworks](https://github.com/NatLabRockies/ampworks) is a Python package from
-the National Laboratory of the Rockies with analyses that cellpy does not have.
+the National Laboratory of the Rockies with analyses that cellpy mostly does not
+have.
 `to_ampworks` gives it the data of a loaded cell with the columns, units and
 signs it expects. Install it with `pip install ampworks`.
 
@@ -195,6 +196,7 @@ fit = fitter.constrained_fit(fitter.grid_search(11).x)
 !!! warning "Check these before you trust the numbers"
     - `SOC` runs from 0 to 1 over the part you select. It is only the state of
       charge of the cell if that part is a full charge or discharge.
+    - cellpy has its own [GITT analysis](gitt.md), which does not need ampworks.
     - The GITT and ICI diffusivity is for one electrode with one particle
       radius. On a full cell without a reference electrode it mixes both.
     - The fit needs smooth curves. Leave out a constant-voltage step, where

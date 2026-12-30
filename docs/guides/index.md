@@ -21,6 +21,8 @@ something specific. If you just want the one-liner, start with
   and get the original back
 - [Compute incremental capacity and differential voltage](ica.md) — dQ/dV
   (`dqdv`) and dV/dQ (`dvdq`), plus plot and collect
+- [Diffusivity and equilibrium voltage from GITT](gitt.md) — one row per
+  pulse
 - [Get impedance spectra (EIS) out of a cell](eis.md) — the sweeps inside a
   cycling file, where they sit, and arrays or csv-files for an EIS library
 - [Get your data out](exporting.md) — cellpy files, Excel, CSV, BDF, and
