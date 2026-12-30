@@ -45,6 +45,7 @@ from scipy.signal import savgol_filter
 
 from cellpycore.config import CurveCols
 
+from cellpy.config.profiles import normalize_cycle_mode
 from cellpy.exceptions import NullData
 
 logger = logging.getLogger(__name__)
@@ -86,7 +87,7 @@ _CCOLS = CurveCols()
 _DIRECTION_BY_CYCLE_MODE = {
     "anode": {-1: "discharge", 1: "charge"},
     "cathode": {-1: "charge", 1: "discharge"},
-    "full-cell": {-1: "charge", 1: "discharge"},
+    "full_cell": {-1: "charge", 1: "discharge"},
 }
 _DEFAULT_CYCLE_MODE = "anode"
 
@@ -552,7 +553,9 @@ class _HalfCycle:
 
 
 def _direction_labels(cycle_mode: str | None) -> dict[int, str]:
-    mode = (cycle_mode or _DEFAULT_CYCLE_MODE).lower()
+    mode = normalize_cycle_mode(cycle_mode or _DEFAULT_CYCLE_MODE)
+    # Files from before 2.4 can hold "full-cell", which is not a known spelling.
+    mode = mode.lower().replace("-", "_")
     if mode not in _DIRECTION_BY_CYCLE_MODE:
         logger.debug(
             "unknown cycle_mode %r - labelling directions as for %r",
