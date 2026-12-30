@@ -122,12 +122,18 @@ def _in_order(segment: pd.DataFrame) -> pd.DataFrame:
 
     ``Data_Point`` gives the order. If it repeats, it may have started again
     inside the segment, and sorting on it would mix the two parts, so the time
-    decides.
+    decides. Rows already in time order are then left alone: a restart can have
+    the same time as the row before it.
     """
     points = segment[_DATA_POINT]
     if points.is_monotonic_increasing:
         return segment
-    keys = [_DATA_POINT] if points.is_unique else [_DATE_TIME, _DATA_POINT]
+    if points.is_unique:
+        keys = [_DATA_POINT]
+    elif segment[_DATE_TIME].is_monotonic_increasing:
+        return segment
+    else:
+        keys = [_DATE_TIME, _DATA_POINT]
     ordered = segment.sort_values(keys, kind="stable")
     if not ordered.index.equals(segment.index):
         logger.info(f"Test_ID {segment[_TEST_ID].iloc[0]}: put rows that were out of order in the export in order")

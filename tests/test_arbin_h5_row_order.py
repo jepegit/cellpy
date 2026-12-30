@@ -107,6 +107,14 @@ def test_repeated_data_points_are_ordered_by_time():
     pd.testing.assert_frame_equal(joined, in_order)
 
 
+def test_a_restart_at_the_same_time_is_left_alone():
+    """The second run starts at the time of the last row of the first run."""
+    first = _data()
+    second = _data(first_cycle=3, start=first["Test_Time"].iloc[-1])
+    in_order = pd.concat([first, second], ignore_index=True)
+    pd.testing.assert_frame_equal(join_resumed_segments(in_order), in_order)
+
+
 def test_rows_in_order_are_left_alone():
     data = _data()
     pd.testing.assert_frame_equal(join_resumed_segments(data), data)
