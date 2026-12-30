@@ -90,6 +90,9 @@ def test_cycles_that_are_not_next_to_each_other_are_joined():
     assert data["Time [s]"].tolist() == [0, 10, 10, 20]
     np.testing.assert_allclose(data["Discharge capacity [A.h]"] * 3600, [0, 10, 10, 20])
     assert to_pybamm_data(_cell(rows), cycles=3)["Time [s]"].tolist() == [0, 10]
+    for several in ({1, 3}, range(1, 4, 2), np.array([1, 3]), (n for n in (1, 3))):
+        assert len(to_pybamm_data(_cell(rows), cycles=several)) == 4
+    assert len(to_pybamm_data(_cell(rows), cycles=np.int64(3))) == 2
 
 
 def test_steps_of_a_real_cycle(full_cell):

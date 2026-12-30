@@ -106,7 +106,8 @@ def _frame(cell: "CellpyCell", cycles: Cycles, zero_below: Optional[float]) -> p
     everything = cell.data.raw
     selected = np.ones(len(everything), dtype=bool)
     if cycles is not None:
-        selected = everything[cols.cycle_num].isin(np.atleast_1d(cycles)).to_numpy()
+        wanted = [cycles] if np.isscalar(cycles) else list(cycles)
+        selected = everything[cols.cycle_num].isin(wanted).to_numpy()
     raw = everything[selected]
     if raw.empty:
         raise ValueError(f"no raw data for cycles={cycles}")
