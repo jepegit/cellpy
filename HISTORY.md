@@ -1,5 +1,20 @@
 # History
 
+## [2.4.5] - 2026-12-30
+
+<!-- changelog-ids: 8c41f7e02b9d -->
+
+One bug fix. Depends on `cellpycore==0.2.9`. The bug is in 2.4.0 to 2.4.4.
+
+### Fixes
+
+- `ica.dqdv`, `ica.dvdq`, `ica_plot`, `dva_plot`, `collect_ica`, `collect_dva`
+  and `save_bundle` no longer swap charge and discharge when `cycle_mode` is
+  `full_cell`, the default for PEC, Neware and Maccor files since 2.4.0. The
+  dQ/dV and dV/dQ values were right. Saved cells do not have to be loaded again,
+  but tables and figures made from these functions do have to be made
+  again. (#1507)
+
 ## [2.4.4] - 2026-12-30
 
 <!-- changelog-ids: f23567f848d4 9b78ed81eea4 3b9d41c7e826 7e2c5a90d4b1 71e4c0d9a35b b80d3f62e917 867d4522553c -->
