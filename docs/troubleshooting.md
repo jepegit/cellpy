@@ -360,6 +360,25 @@ counts on after the reset, or is reset more than once in the cycle, cellpy chang
 entry above. PEC csv files are never changed this way, only warned about: they
 can be read in parts, and one part does not show the rest of the cycle.
 
+### `OverlappingTestsWarning` for an Arbin `.h5` file
+
+A test that is stopped and resumed gets a new `Test_ID` in the export, and
+cellpy joins the parts. If the parts ran at the same time, they are not one
+resumed test:
+
+```text
+OverlappingTestsWarning: The file holds tests that ran at the same time:
+Test_ID 737 and 738 (from 2022-10-07T12:00:00 to 2022-10-09T08:30:00 UTC). ...
+```
+
+cellpy still joins them one after the other, and cycles that both tests have
+are mixed. Check the export: it should hold one test, or one test and its
+resumed parts.
+
+If `Data_Point` repeats within one `Test_ID`, cellpy puts the rows in time order
+and numbers them on from the first repeat, so `datapoint_num` can differ from
+the number in the file.
+
 ### A cycle with a pulse loop has a capacity far above nominal
 
 Some schedules loop many steps (for example HPPC pulses) inside one cycle and
