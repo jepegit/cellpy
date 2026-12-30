@@ -51,7 +51,7 @@ def _ica_hist_vs_diff():
     )
 
     fig, axes = plt.subplots(1, 2, figsize=(10, 4), sharey=True, layout="tight")
-    for ax, (method, color, title) in zip(axes, panels):
+    for ax, (method, color, title) in zip(axes, panels, strict=True):
         frame = ica.dqdv(
             c,
             cycles=cycle,
