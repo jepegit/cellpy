@@ -40,7 +40,7 @@ def _step(cycle, step, start, currents, potentials, every=10.0):
     """Rows of one step that is logged every ``every`` seconds."""
     return [
         (cycle, step, start + every * (i + 1), every * (i + 1), current, potential)
-        for i, (current, potential) in enumerate(zip(currents, potentials))
+        for i, (current, potential) in enumerate(zip(currents, potentials, strict=True))
     ]
 
 
