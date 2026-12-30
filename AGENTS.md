@@ -255,6 +255,11 @@ Quick facts:
   `r_*_areal` (Ω cm²). Select the HPPC cycles (`cycles=[3]`) and lower
   `min_rest` for 40 s rests. Default SOC assumes the selection spans full to
   empty; else pass `capacity=` (Ah) and `soc_start=` (%).
+- GITT: `from cellpy import gitt` then `gitt.pulses(c, cycles=5,
+  radius=1.8e-6)` (radius in m) → one row per pulse: `capacity` (Ah), `v_eq`
+  (last rest voltage before it), `diffusivity` (m²/s), `d_over_r2` (also
+  without `radius`), quality columns `t_over_tau`, `r_squared`, `n_fit`,
+  `rest_drift`. Current-based, needs rests ≥ `min_rest` (300 s) on both sides.
 - Clean raw data (#1436): `c.clean.remove_spikes(threshold=0.05, column=None,
   window=5)`, `c.clean.interpolate(every=10)`, `c.clean.downsample(every=60)`
   (seconds) each return a **new** cell with remade steps/summary; the original
@@ -296,8 +301,26 @@ Quick facts:
   `plot_rpt(c, "c20_25c")` (capacity vs cycle, blocks marked;
   `cellpy[plotting-mpl]`). `get_summary` was removed in 2.4 (use `c.data.summary`).
 - Example data: `from cellpy.utils import example_data` → `example_data.raw_file()`.
+- EIS inside a cycling file (Bio-Logic Modulo Bat): `from cellpy import eis`
+  then `eis.get_eis(c)` → one row per frequency (`spectrum`, `frequency` Hz,
+  `z_real`, signed `z_imag` Ohm) and `eis.get_eis_spectra(c)` → one row per
+  sweep (cycle, step, state before, model-free numbers). Such steps get step
+  type `eis`. No fitting: `cellpy.exporters.to_eis_arrays(c, spectrum=1)` →
+  `(frequencies, z)` for impedance.py / pyimpspec; `to_eis_csv(c, folder)`.
+  EIS-only files and spectra from another instrument are not read yet.
+- PyBaMM: `from cellpy.exporters import ...`, all in PyBaMM's units and signs
+  (discharge current positive): `to_pybamm_drive_cycle(c, cycles=2)` → array
+  (s, A) for `pybamm.step.current(...)`; `to_pybamm_steps(c, cycles)` → one
+  tuple of step texts per cycle, read from the data (a guess at the protocol);
+  `to_pybamm_experiment(c, cycles, **kwargs)` → `pybamm.Experiment` (the only
+  one that imports pybamm); `to_pybamm_data(c, cycles)` → frame (`Time [s]`,
+  `Current [A]`, `Voltage [V]`, `Discharge capacity [A.h]`, `Cycle`, `Step`);
+  `to_pybamm_ocp(half_cell, cycle, direction, stoichiometry=(start, end))` →
+  array (stoichiometry, V).
 - ICA/DVA: `from cellpy import ica` then `ica.dqdv(c)` / `ica.dvdq(c)`.
   Recipe: `opts = ica.IcaOptions(...)` then `options=opts` (or one-off kwargs).
+  Noisy voltage: `increment_method="hist"` bins the measured charge
+  (`voltage_resolution` = bin width, default 5 mV) instead of differentiating.
   Plot: `from cellpy.plotting import ica_plot, dva_plot`.
   Multi-cell: `collect_ica(batch, options=opts, cycles=...)` — same recipe.
   A cell with no cycle curve is skipped: `UserWarning` names it, and

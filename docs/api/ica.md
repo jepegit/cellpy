@@ -25,6 +25,9 @@ frame = ica.dqdv(c, cycles=3, voltage_resolution=0.005)  # one-off override
 dva = ica.dvdq(c, cycles=3, options=ica.DVA_DEFAULTS.replace(capacity_resolution=5.0))
 ```
 
+`increment_method="hist"` sums the measured charge in voltage bins instead of
+differentiating; see [Histogram method](../guides/ica.md#histogram-method).
+
 `direction` is **cell-centric**: `"charge"` means the *cell* is charging
 (same sense as `get_ccap` / the summary). Filter the long frame, or pass
 `direction="charge"` / `"discharge"` up front.

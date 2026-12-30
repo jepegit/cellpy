@@ -55,6 +55,7 @@ step_time_mean …
 | `ocvrlx_down` | open-circuit relaxation, potential falling |
 | `rest` | no current, potential stable |
 | `ir` | nothing changed at all — an internal-resistance point |
+| `eis` | more than half of the rows are impedance points (see [EIS](eis.md)); set by cellpy after the other rules |
 | `""` (empty) | **uncategorized** — no rule matched |
 
 The schema also defines `taper_charge`, `taper_discharge`, `charge_cv`,

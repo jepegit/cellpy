@@ -61,8 +61,54 @@ Common fields (defaults in brackets): `voltage_resolution` / `capacity_resolutio
 [`None`], `max_points` [`None`], `interpolation_method` [`"linear"`],
 `pre_smoothing` / `diff_smoothing` / `post_smoothing` [`False` / `False` / `True`],
 `voltage_fwhm` [`0.01`], `capacity_fwhm` [`None` = 1% of the half-cycle span],
-`normalize` [`"area"` for ICA, `False` for DVA]. Full list:
+`normalize` [`"area"` for ICA, `False` for DVA],
+`increment_method` [`"diff"`]. Full list:
 [`IcaOptions`][cellpy.ica.IcaOptions].
+
+### Histogram method
+
+By default dQ/dV is made by interpolating the curve and differentiating it
+(`increment_method="diff"`). The alternative is to sum the measured charge in
+voltage bins and divide by the bin width, like a density of states:
+
+```python
+frame = ica.dqdv(
+    c,
+    cycles=3,
+    increment_method="hist",
+    voltage_resolution=0.005,  # bin width in volts (this is also the default)
+    post_smoothing=False,      # the bins as they are
+    normalize=False,           # physical units
+)
+```
+
+- Every bit of measured charge ends up in one of the bins, so the sum of
+  `dqdv` times the bin width is the capacity of the half-cycle.
+- It handles a voltage that goes back, from noise or from a second step at
+  another current. Differentiating the interpolated curve can then give large
+  spikes, also with the wrong sign.
+- The charge between two points is shared between the bins they span, so bins
+  narrower than the point spacing are not empty. On a curve without reversals
+  the two methods therefore agree closely.
+- The result depends on the bin width. Bins narrower than the voltage
+  resolution of the tester only show that resolution.
+- Charge passed at constant voltage (a CV step) lands in the bins at that
+  voltage and gives a tall peak at the end of the curve.
+
+<figure markdown>
+  ![dQ/dV of one discharge made with both methods: the default method has large spikes of both signs near 3.2 V, the histogram has one small peak there](figures/ica_hist_vs_diff.png){ loading=lazy }
+  <figcaption>The same full-cell discharge with 5 mV steps and no smoothing. It has two steps: down to 3.0 V, then a second one at lower current, where the voltage is back near 3.2 V. The default method cannot place the charge of the second step (4.5 %). The histogram puts it at 3.2 V, so that peak comes from the test protocol and not from the material.</figcaption>
+</figure>
+
+Smoothing (`post_smoothing`, `voltage_fwhm`) and `normalize` work as for
+`"diff"` and are on by default. The options for interpolation and
+Savitzky-Golay smoothing (`capacity_resolution`, `max_points`,
+`interpolation_method`, `pre_smoothing`, `diff_smoothing`) do not apply and
+raise a `ValueError`, and so does `dvdq`. `ica_plot` and `collect_ica` accept
+the method too.
+
+Thanks to Asbjørn Uvestad, who showed us how to make dQ/dV plots with the
+histogram method.
 
 Wide (cycle-per-column) layout is an explicit conversion:
 

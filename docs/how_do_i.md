@@ -339,6 +339,17 @@ fit.peaks[["cycle", "peak", "center", "area", "fwhm"]]
 
 → [Fit peaks](guides/ica.md#fit-peaks)
 
+**…get diffusivity and equilibrium voltage from GITT?**
+
+```python
+from cellpy import gitt
+
+table = gitt.pulses(c, cycles=5, radius=1.8e-6)  # one row per pulse, radius in m
+table[["direction", "capacity", "v_eq", "diffusivity"]]
+```
+
+→ [GITT](guides/gitt.md)
+
 **…split the delithiation of silicon into its two phases?**
 
 ```python
