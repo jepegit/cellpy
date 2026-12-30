@@ -53,9 +53,14 @@ def test_options_reject_nonsense_normalize():
         ica.IcaOptions(normalize="nom_cap")
 
 
-def test_options_reject_the_unfinished_hist_method():
-    with pytest.raises(ValueError, match="hist"):
-        ica.IcaOptions(increment_method="hist")
+def test_options_reject_an_unknown_increment_method():
+    with pytest.raises(ValueError, match="'diff' or 'hist'"):
+        ica.IcaOptions(increment_method="histogram")
+
+
+def test_options_reject_a_non_positive_voltage_resolution_for_hist():
+    with pytest.raises(ValueError, match="voltage_resolution"):
+        ica.IcaOptions(increment_method="hist", voltage_resolution=0.0)
 
 
 @pytest.mark.parametrize(

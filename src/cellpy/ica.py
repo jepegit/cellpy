@@ -14,7 +14,8 @@ Both are thin wrappers over stateless transform functions
 ([`transform_half_cycle`][cellpy.ica.transform_half_cycle]) configured by a
 single frozen [`IcaOptions`][cellpy.ica.IcaOptions] object: interpolate V(q),
 optionally smooth, invert to q(V), differentiate, optionally smooth again,
-optionally normalize.
+optionally normalize. With ``increment_method="hist"`` the measured charge is
+summed in voltage bins instead, without interpolation or differentiation.
 
 - The output frame is *specced*: always long format, always the same columns,
   with `direction` spelled `"charge"`/`"discharge"`.
@@ -125,7 +126,9 @@ class IcaOptions:
 
     Attributes:
         voltage_resolution: Voltage step for the q(V) interpolation, e.g.
-            ``0.005``. ``None`` keeps the point count of the input.
+            ``0.005``. ``None`` keeps the point count of the input. With
+            ``increment_method="hist"`` this is the bin width, and ``None``
+            means 0.005 V.
         capacity_resolution: Capacity step for the V(q) interpolation. Ignored
             when ``max_points`` is set.
         max_points: Cap on the V(q) interpolation grid. Takes precedence over
@@ -153,9 +156,12 @@ class IcaOptions:
         normalizing_roof: Rescales the normalizing factor by
             ``end_capacity / normalizing_roof`` — the hook for normalizing a
             whole series to one nominal capacity.
-        increment_method: Only ``"diff"`` is implemented on this path; the
-            unfinished ``"hist"`` binning method lived on the 1.x ``Converter``
-            class, which was removed in 2.1.
+        increment_method: How dQ/dV is made. ``"diff"`` differentiates the
+            interpolated q(V). ``"hist"`` sums the measured charge in voltage
+            bins and divides by the bin width, which handles noise and small
+            voltage reversals without losing charge. ``"hist"`` is for dQ/dV
+            only and cannot be combined with the interpolation options or the
+            Savitzky-Golay smoothing.
     """
 
     # interpolation
@@ -177,7 +183,7 @@ class IcaOptions:
     normalizing_factor: float | None = None
     normalizing_roof: float | None = None
     # differentiation
-    increment_method: Literal["diff"] = "diff"
+    increment_method: Literal["diff", "hist"] = "diff"
 
     def __post_init__(self) -> None:
         # 1.x spelled normalize as a bool; True meant "normalize to area".
@@ -185,12 +191,10 @@ class IcaOptions:
             object.__setattr__(self, "normalize", "area")
         if self.normalize not in ("area", False):
             raise ValueError(f"normalize must be 'area' or False, got {self.normalize!r}")
-        if self.increment_method != "diff":
-            raise ValueError(
-                f"increment_method must be 'diff', got {self.increment_method!r}. "
-                "The 'hist' binning method was never finished; it is reachable "
-                "through the deprecated Converter class only (see cellpy#566)."
-            )
+        if self.increment_method not in ("diff", "hist"):
+            raise ValueError(f"increment_method must be 'diff' or 'hist', got {self.increment_method!r}")
+        if self.increment_method == "hist":
+            self._validate_hist()
         if self.savgol_order < 1:
             raise ValueError(f"savgol_order must be >= 1, got {self.savgol_order}")
         if self.savgol_window_divisor <= 0:
@@ -199,6 +203,24 @@ class IcaOptions:
             raise ValueError("normalizing_roof must not be zero")
         if self.max_points is not None and self.max_points < 2:
             raise ValueError(f"max_points must be >= 2, got {self.max_points}")
+
+    def _validate_hist(self) -> None:
+        """Refuse options that the histogram method would have to ignore."""
+        not_used = {
+            "pre_smoothing": self.pre_smoothing,
+            "diff_smoothing": self.diff_smoothing,
+            "capacity_resolution": self.capacity_resolution is not None,
+            "max_points": self.max_points is not None,
+            "interpolation_method": self.interpolation_method != "linear",
+        }
+        conflicts = [name for name, is_set in not_used.items() if is_set]
+        if conflicts:
+            raise ValueError(
+                f"{', '.join(conflicts)} cannot be used with increment_method='hist', "
+                "which works on the measured points"
+            )
+        if self.voltage_resolution is not None and self.voltage_resolution <= 0:
+            raise ValueError(f"voltage_resolution must be > 0, got {self.voltage_resolution}")
 
     def replace(self, **overrides: Any) -> "IcaOptions":
         """Return a copy with *overrides* applied (validated)."""
@@ -210,6 +232,10 @@ class IcaOptions:
             )
         return replace(self, **overrides)
 
+
+#: Bin width in volts for ``increment_method="hist"`` when no
+#: ``voltage_resolution`` is given.
+_HIST_BIN_WIDTH = 0.005
 
 #: Sensible defaults for differential voltage analysis. DVA is conventionally
 #: read off the raw curve — the information is in *where* the peaks sit on the
@@ -376,6 +402,50 @@ def _midpoints(values, step):
     return values[1:] - 0.5 * step
 
 
+def _bin_charge(capacity, voltage, options: IcaOptions):
+    """Sum the measured charge in equally wide voltage bins.
+
+    The charge between two neighbouring points is shared between the bins in
+    proportion to the voltage they cover, so bins narrower than the point
+    spacing are not left empty. Charge passed at constant voltage goes to the
+    bin that holds that voltage.
+
+    Returns:
+        Bin centres, capacity at the bin centres, dQ/dV and the bin width.
+        dQ/dV has the same sign as with the ``"diff"`` method.
+    """
+    voltage = np.asarray(voltage, dtype=float)
+    capacity = np.asarray(capacity, dtype=float)
+    v_min, v_max = value_bounds(voltage)
+    if v_min == v_max:
+        raise ValueError("the voltage does not change, so there is nothing to bin")
+
+    bin_width = options.voltage_resolution or _HIST_BIN_WIDTH
+    n_bins = max(1, int(round((v_max - v_min) / bin_width)))
+    edges = np.linspace(v_min, v_max, n_bins + 1)
+    step = (v_max - v_min) / n_bins
+
+    charge = np.diff(capacity)
+    low = np.minimum(voltage[:-1], voltage[1:])
+    span = np.abs(np.diff(voltage))
+    # A constant voltage has no span; any tiny one puts all its charge in one bin.
+    span = np.maximum(span, 1e-9 * step)
+
+    # Charge passed below each edge. The outer edges are known exactly.
+    charge_below = np.zeros(n_bins + 1)
+    charge_below[-1] = charge.sum()
+    for i in range(1, n_bins):
+        charge_below[i] = np.sum(charge * np.clip((edges[i] - low) / span, 0.0, 1.0))
+
+    centers = edges[:-1] + 0.5 * step
+    charge_below_center = 0.5 * (charge_below[1:] + charge_below[:-1])
+    dqdv_values = np.diff(charge_below) / step
+    if voltage[-1] >= voltage[0]:
+        return centers, capacity[0] + charge_below_center, dqdv_values, step
+    # Falling voltage: the capacity counts from the high-voltage end, and dV < 0.
+    return centers, capacity[-1] - charge_below_center, -dqdv_values, step
+
+
 def _gaussian_smooth(values, fwhm, step, options: IcaOptions):
     """Gaussian post-smoothing with a width expressed in abscissa units.
 
@@ -399,12 +469,16 @@ def _gaussian_smooth(values, fwhm, step, options: IcaOptions):
     )
 
 
-def _normalize_to_area(values, abscissa, normalizing_factor):
+def _normalize_to_area(values, abscissa, normalizing_factor, bin_width=None):
+    """Scale *values* to the area *normalizing_factor*.
+
+    With *bin_width* the values are a histogram, whose area is a plain sum.
+    """
     if len(abscissa) == 0:
         raise NullData("abscissa is empty")
     if len(values) == 0:
         raise NullData("derivative is empty")
-    area = simpson(values, x=abscissa)
+    area = simpson(values, x=abscissa) if bin_width is None else np.sum(values) * bin_width
     return values * normalizing_factor / abs(area)
 
 
@@ -417,12 +491,14 @@ def _post_process(y, x, step, fwhm, options: IcaOptions, normalizing_factor):
     in one place and records what it did instead of only logging it.
     """
 
+    bin_width = step if options.increment_method == "hist" else None
+
     def run(with_smoothing: bool):
         out = y
         if with_smoothing:
             out = _gaussian_smooth(out, fwhm, step, options)
         if options.normalize == "area":
-            out = _normalize_to_area(out, x, normalizing_factor)
+            out = _normalize_to_area(out, x, normalizing_factor, bin_width)
         return out
 
     if not options.post_smoothing:
@@ -433,6 +509,11 @@ def _post_process(y, x, step, fwhm, options: IcaOptions, normalizing_factor):
     except ValueError as exc:
         logger.warning("post-processing failed (%s) - retrying without gaussian smoothing", exc)
         return run(False), False, (f"post-smoothing skipped: {exc}",)
+
+
+def _check_increment_method(derivative: str, options: IcaOptions) -> None:
+    if derivative == "dvdq" and options.increment_method == "hist":
+        raise ValueError("increment_method='hist' is only available for dQ/dV, not for dV/dQ")
 
 
 def transform_half_cycle(
@@ -460,7 +541,8 @@ def transform_half_cycle(
 
     Raises:
         NullData: If either array is missing, or has one point or fewer.
-        ValueError: If *derivative* is not a known mode.
+        ValueError: If *derivative* is not a known mode, or if ``"dvdq"`` is
+            combined with ``increment_method="hist"``.
 
     Examples:
         >>> capacity, voltage = c.get_ccap(5, as_frame=False)
@@ -472,6 +554,8 @@ def transform_half_cycle(
     if options is None:
         options = IcaOptions() if derivative == "dqdv" else DVA_DEFAULTS
 
+    _check_increment_method(derivative, options)
+
     if capacity is None or voltage is None:
         raise NullData("capacity and voltage are both required")
     if len(capacity) <= 1 or len(voltage) <= 1:
@@ -482,9 +566,11 @@ def transform_half_cycle(
     notes: list[str] = []
     normalizing_factor = _resolve_normalizing_factor(capacity, options)
 
-    capacity_grid, voltage_grid = _interpolate_vq(capacity, voltage, options)
-
-    if derivative == "dqdv":
+    if options.increment_method == "hist":
+        x, partner, y, step = _bin_charge(capacity, voltage, options)
+        fwhm = options.voltage_fwhm
+    elif derivative == "dqdv":
+        capacity_grid, voltage_grid = _interpolate_vq(capacity, voltage, options)
         voltage_inverted, capacity_inverted, step = _invert_qv(capacity_grid, voltage_grid, options)
         y = _differentiate(capacity_inverted, step)
         x = _midpoints(voltage_inverted, step)
@@ -494,6 +580,7 @@ def transform_half_cycle(
         # dV/dQ needs no inversion — it is the derivative of the smoothed V(q)
         # representation the pipeline has already built, which makes DVA
         # numerically *simpler* than ICA rather than harder.
+        capacity_grid, voltage_grid = _interpolate_vq(capacity, voltage, options)
         step = (capacity_grid[-1] - capacity_grid[0]) / (len(capacity_grid) - 1) if len(capacity_grid) > 1 else 0.0
         y = _differentiate(voltage_grid, step)
         x = _midpoints(capacity_grid, step)
@@ -673,6 +760,7 @@ def _transform_all(
         options = IcaOptions() if derivative == "dqdv" else DVA_DEFAULTS
     if overrides:
         options = options.replace(**overrides)
+    _check_increment_method(derivative, options)
 
     half_cycles, resolved_mode = _resolve_source(source, cycles, direction, cycle_mode, number_of_points)
 

@@ -634,6 +634,10 @@ fig = ica_plot(c, cycles=[1, 2], options=opts)
 `transforms=`) as its own knobs. How-to:
 [Compute ICA / DVA](../guides/ica.md).
 
+Noisy voltage: `increment_method="hist"` bins the measured charge instead of
+differentiating (dQ/dV only). `voltage_resolution` is the bin width (default
+0.005 V); it cannot be combined with `pre_smoothing` / `diff_smoothing`.
+
 Multi-cell: `cellpy.collect.collect_ica(batch, options=opts, cycles=(1, 2))`.
 
 Peaks in dQ/dV: `fit = ica.fit_peaks(c, cycles=[2, 3, 4], direction="charge")`
