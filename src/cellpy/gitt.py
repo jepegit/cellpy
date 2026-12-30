@@ -81,8 +81,8 @@ _CONSTANT_SHARE = 0.9
 _DRIFT_SHARE = 0.2
 # A straight line through two points has no residuals to judge it by.
 _MIN_FIT_POINTS = 3
-# Larger than any battery particle, so the radius was not given in metres.
-_MAX_RADIUS = 1e-3
+# Larger than any battery particle or electrode, so the radius was not given in metres.
+_MAX_RADIUS = 1e-2
 
 
 class _Records(NamedTuple):
@@ -102,7 +102,12 @@ class _Run(NamedTuple):
     start: int
     stop: int
     sign: int  # 1 charge, -1 discharge, 0 rest
-    t_start: float  # when the current was switched, before the first record
+    t_start: float  # when the current was switched, at or before the first record
+    t_stop: float  # when it was switched again, at or after the last record
+
+    @property
+    def duration(self) -> float:
+        return self.t_stop - self.t_start
 
     @property
     def rows(self) -> slice:
@@ -228,7 +233,6 @@ def _records(cell, frame: pd.DataFrame) -> _Records:
 def _test_pulses(records: _Records, min_rest, max_pulse, zero_below, tmin, tmax):
     """Yield one dict per pulse in one test."""
     runs = _split_by_current(records, zero_below)
-    durations = [records.time[run.stop - 1] - run.t_start for run in runs]
     # Charge (Ah) passed before each run.
     passed = np.cumsum([0.0] + [_charge(records, run) for run in runs])
 
@@ -236,9 +240,9 @@ def _test_pulses(records: _Records, min_rest, max_pulse, zero_below, tmin, tmax)
         before, pulse, after = runs[k - 1 : k + 2]
         if pulse.sign == 0 or before.sign != 0 or after.sign != 0:
             continue
-        if min(durations[k - 1], durations[k + 1]) < min_rest:
+        if min(before.duration, after.duration) < min_rest:
             continue
-        if max_pulse is not None and durations[k] > max_pulse:
+        if max_pulse is not None and pulse.duration > max_pulse:
             continue
         yield {
             "cycle_num": records.cycle[pulse.start],
@@ -246,9 +250,9 @@ def _test_pulses(records: _Records, min_rest, max_pulse, zero_below, tmin, tmax)
             "direction": "charge" if pulse.sign > 0 else "discharge",
             "time": pulse.t_start,
             "capacity": passed[k],
-            "pulse_duration": durations[k],
-            "rest_before": durations[k - 1],
-            "rest_after": durations[k + 1],
+            "pulse_duration": pulse.duration,
+            "rest_before": before.duration,
+            "rest_after": after.duration,
             "rest_drift": _drift(records, before),
             **_evaluate(records, before, pulse, after, tmin, tmax),
         }
@@ -262,21 +266,33 @@ def _split_by_current(records: _Records, zero_below: Optional[float]) -> list[_R
     signs = np.where(size > zero_below, np.sign(records.current), 0).astype(int)
     starts = np.r_[0, np.flatnonzero(np.diff(signs)) + 1]
     stops = np.r_[starts[1:], len(signs)]
-    return [_Run(a, b, signs[a], _switch_time(records, a)) for a, b in zip(starts, stops, strict=True)]
+    runs = []
+    for start, stop in zip(starts, stops, strict=True):
+        switched_on, switched_off = _switch_time(records, start), _switch_time(records, stop)
+        t_start = records.time[start] if switched_on is None else switched_on
+        t_stop = records.time[stop - 1] if switched_off is None else switched_off
+        runs.append(_Run(start, stop, signs[start], t_start, t_stop))
+    return runs
 
 
-def _switch_time(records: _Records, first: int) -> float:
-    """When the current was switched, for a run that begins at record ``first``.
+def _switch_time(records: _Records, first: int) -> Optional[float]:
+    """When the current was switched between record ``first - 1`` and ``first``.
 
-    The first record can be logged some time into the step. The step time tells
-    how long, if a new step begins here and it fits in the gap between the records.
+    The current is switched where a step begins, which can be some time before
+    the first record with the new current. None if the step time does not tell.
     """
-    time = records.time[first]
-    if first == 0 or records.step[first] == records.step[first - 1]:
-        return time
-    into_step = records.step_time[first]
-    gap = time - records.time[first - 1]
-    return time - into_step if 0 <= into_step <= gap else time
+    if first == 0 or first == len(records.time):
+        return None
+    step_start = records.time[first] - records.step_time[first]
+    previous = records.time[first - 1]
+    gap = records.time[first] - previous
+    if previous <= step_start <= records.time[first]:
+        return step_start
+    # The step can begin with a record that still has the old current. Much
+    # longer than that, and the current was switched in the middle of the step.
+    if previous - gap <= step_start < previous:
+        return previous
+    return None
 
 
 def _charge(records: _Records, run: _Run) -> float:
@@ -285,7 +301,8 @@ def _charge(records: _Records, run: _Run) -> float:
         return 0.0
     time, current = records.time[run.rows], records.current[run.rows]
     before_first_record = current[0] * (time[0] - run.t_start)
-    return (np.trapezoid(current, time) + before_first_record) / 3600
+    after_last_record = current[-1] * (run.t_stop - time[-1])
+    return (before_first_record + np.trapezoid(current, time) + after_last_record) / 3600
 
 
 def _drift(records: _Records, rest: _Run) -> float:
@@ -325,6 +342,6 @@ def _evaluate(records: _Records, before: _Run, pulse: _Run, after: _Run, tmin, t
     constant = np.all(np.abs(current[1:]) >= _CONSTANT_SHARE * abs(median_current))
     rest_change = v_eq_after - v_eq
     if constant and line.slope * pulse.sign > 0 and rest_change * pulse.sign > 0:
-        d_over_r2 = 4 / (9 * np.pi) * (rest_change / time[-1] / line.slope) ** 2
+        d_over_r2 = 4 / (9 * np.pi) * (rest_change / pulse.duration / line.slope) ** 2
         result.update(d_over_r2=d_over_r2, t_over_tau=d_over_r2 * time[in_fit][-1])
     return result

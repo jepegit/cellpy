@@ -116,6 +116,40 @@ def test_times_and_capacity_when_the_first_record_is_late():
     assert table["v_eq_after"].iloc[:-1].tolist() == table["v_eq"].iloc[1:].tolist()
 
 
+def test_length_and_charge_when_the_last_record_is_early():
+    # Without the last record, the pulse still ends where the next step begins.
+    raw = _gitt_raw([1, 1], every=10.0)
+    expected = gitt.pulses(_cell(raw), radius=RADIUS)
+    is_last = raw.step != raw.step.shift(-1)
+    table = gitt.pulses(_cell(raw[~is_last]), radius=RADIUS)
+
+    for column in ("pulse_duration", "rest_before", "capacity"):
+        assert table[column].to_numpy() == pytest.approx(expected[column].to_numpy()), column
+    assert table["diffusivity"].to_numpy() == pytest.approx(expected["diffusivity"].to_numpy(), rel=0.02)
+
+
+def test_start_when_the_pulse_step_begins_with_a_record_without_current():
+    raw = _gitt_raw([1, 1], every=10.0)
+    expected = gitt.pulses(_cell(raw), radius=RADIUS)
+    first = raw.index[(raw.step % 2 == 0) & (raw.step_time == 10.0)]
+    extra = raw.loc[first - 1].assign(step=raw.loc[first, "step"].to_numpy(), step_time=0.0)
+    with_extra = pd.concat([raw, extra]).sort_values(["time", "step"], kind="stable")
+    table = gitt.pulses(_cell(with_extra), radius=RADIUS)
+
+    # The extra record is the last one of the rest, so the drift changes a little.
+    pd.testing.assert_frame_equal(table.drop(columns="rest_drift"), expected.drop(columns="rest_drift"))
+
+
+def test_start_is_the_first_record_when_a_step_holds_both_rest_and_pulse():
+    raw = _gitt_raw([1], every=10.0).assign(step=1)
+    raw["step_time"] = raw["time"]
+    assert gitt.pulses(_cell(raw))["time"].tolist() == [REST + 10]
+
+
+def test_radius_of_a_thick_flat_electrode():
+    assert gitt.pulses(_cell(_gitt_raw([1])), radius=3 * 5e-4)["diffusivity"].notna().all()
+
+
 def test_units_are_converted():
     raw = _gitt_raw()
     expected = gitt.pulses(_cell(raw), radius=RADIUS)
