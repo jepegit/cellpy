@@ -224,7 +224,7 @@ uv pip install "cellpy[batch,legacy-files]"     # or: python -m pip install ...
 | `plotting-mpl` | `matplotlib`, `cellpy-figure` | the matplotlib plotting backend, and writing a `.cfz` bundle |
 | `legacy-files` | `tables` (PyTables) | reading and writing the old `.h5` cellpy file format |
 | `notebook` | `ipykernel`, `ipython` | running the tutorial notebooks (a subset of `batch`) |
-| `fit` | `lmfit` | the fitting helpers |
+| `fit` | `lmfit` | the fitting helpers (OCV relaxation, ICA peaks) |
 | `arbin` | `pyodbc`, `sqlalchemy`, `sqlalchemy-access` (Windows) | Arbin `.res` over ODBC (Windows) and Arbin SQL Server (`arbin_sql`) |
 | `cli` | `PyGithub`, `cookiecutter`, `jinja2_time` | `cellpy new` and pulling templates or examples from GitHub |
 | `remote` | `paramiko` | `scp://` / `sftp://` / `ssh://` raw file paths |

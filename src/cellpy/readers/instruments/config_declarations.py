@@ -40,6 +40,7 @@ from cellpy.readers.instruments.declarations import (
 from cellpy.readers.instruments.hooks import (
     cycle_number_not_zero,
     drop_last_row_if_worse,
+    minutes_to_seconds,
     state_splitter,
 )
 
@@ -467,6 +468,14 @@ def declarations_from_configuration(
     hooks, dropped = _state_splitting(
         config, post_processors, column_map, renaming
     )
+
+    if post_processors.get("convert_minutes_to_seconds"):
+        hooks += (
+            minutes_to_seconds(
+                time_columns=(renaming["test_time_txt"], renaming["step_time_txt"]),
+                clock_column=renaming["datetime_txt"],
+            ),
+        )
 
     # Last, and only now: `remove_last_if_bad` counts missing values over the
     # columns cellpy *keeps*, which is only known once the column map is final
