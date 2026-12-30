@@ -306,6 +306,8 @@ Quick facts:
   EIS-only files and spectra from another instrument are not read yet.
 - ICA/DVA: `from cellpy import ica` then `ica.dqdv(c)` / `ica.dvdq(c)`.
   Recipe: `opts = ica.IcaOptions(...)` then `options=opts` (or one-off kwargs).
+  Noisy voltage: `increment_method="hist"` bins the measured charge
+  (`voltage_resolution` = bin width, default 5 mV) instead of differentiating.
   Plot: `from cellpy.plotting import ica_plot, dva_plot`.
   Multi-cell: `collect_ica(batch, options=opts, cycles=...)` — same recipe.
   A cell with no cycle curve is skipped: `UserWarning` names it, and
