@@ -366,6 +366,24 @@ With 300 data points in the first file, data point 201 of the second is 501 in
 `c.update()` on a file that has
 grown can undo the split, so check the cycles and split again after it.
 
+### A capacity counter that the tester sets back to 0 before the cycle ends
+
+Some schedules discharge the cell, set the discharge counter back to 0, and then
+charge in the same cycle. The cycle's last row then reads 0 for the discharge.
+If the counter counts nothing more in that cycle, there is only one possible
+total, so cellpy keeps the value from before the reset and warns:
+
+```text
+ResetGranularityWarning: cellpy kept the value of capacity or energy counters that
+the tester set back to 0 inside 1 cycle(s): cycle 1 at data point 41
+(cumulative_discharge_capacity, cumulative_discharge_energy). ...
+```
+
+This changes the raw counter columns in the cell, not the file. If the counter
+counts on after the reset, or is reset more than once in the cycle, cellpy changes nothing and gives the warning in the
+entry above. PEC csv files are never changed this way, only warned about: they
+can be read in parts, and one part does not show the rest of the cycle.
+
 ### A cycle with a pulse loop has a capacity far above nominal
 
 Some schedules loop many steps (for example HPPC pulses) inside one cycle and

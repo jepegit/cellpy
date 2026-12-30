@@ -127,6 +127,11 @@ class LoaderDeclarations:
     #: Whole-file context when one raw file is harmonized in row chunks
     #: (``harmonize.ResetState``); ``None`` for a whole-file read.
     reset_state: Any = None
+    #: Keep the value of a per-cycle counter that restarts once inside a cycle and
+    #: counts nothing more there. ``False`` for a loader that can read a file in
+    #: chunks: a chunk does not show what the counter does later in the cycle, and
+    #: the chunks must give the same result as a whole-file read.
+    keep_restarted_counters: bool = True
 
     def __post_init__(self) -> None:
         self._validate()
