@@ -72,8 +72,10 @@ current that was not constant, or a voltage that moved against the current.
 
 ## Compared with ampworks
 
-[ampworks](exporting.md#ampworks-gitt-ici-hppc-and-half-cell-fits) finds the
-same pulses and fits the same line. Two things differ:
+The approach and the default fit window (1 to 60 s) follow the GITT analysis in
+[ampworks](https://github.com/NatLabRockies/ampworks). You can also
+[run ampworks on a cellpy cell](exporting.md#ampworks-gitt-ici-hppc-and-half-cell-fits).
+ampworks finds the same pulses and fits the same line. Two things differ:
 
 - ampworks calculates dE/dt over two neighbouring pulses, and cellpy over the
   pulse itself. On the test cell the ratio between the two is close to 1 for
