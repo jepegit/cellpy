@@ -315,29 +315,16 @@ def get(
 
     # TODO: implement volume as parameter and 'volumetric' as nom_cap_specifics option.
 
-    from cellpy import log
     from cellpy.readers.cellreader import CellpyCell
-
-    db_readers = list(DB_READER_INSTRUMENTS)
 
     step_kwargs = step_kwargs or {}
     summary_kwargs = dict(summary_kwargs or {})
     summary_options_given = bool(summary_kwargs)
     summary_kwargs.setdefault("find_ir", True)
-    load_cellpy_file = False
-    opened_instead_of_raw = False
     logging_mode = "DEBUG" if testing else logging_mode
-    # Logging is opt-in: configure cellpy's own logger (never the root logger)
-    # only when the caller asks for it.
-    if logging_mode or custom_log_dir or custom_log_config_path:
-        log.setup_logging(
-            default_level=logging_mode,
-            testing=testing,
-            custom_log_dir=custom_log_dir,
-            default_json_path=custom_log_config_path,
-        )
+    _setup_logging_if_asked(logging_mode, custom_log_dir, custom_log_config_path, testing)
     logger.debug("-------running-get--------")
-    cellpy_instance = CellpyCell(debug=debug, initialize=initialize)
+    cell = CellpyCell(debug=debug, initialize=initialize)
     logger.debug("created CellpyCell instance")
 
     logger.debug(f"{cellpy_file=}")
@@ -360,124 +347,54 @@ def get(
             )
         )
 
+    given_meta = dict(
+        cycle_mode=cycle_mode,
+        cycle_opening=cycle_opening,
+        mass=mass,
+        nominal_capacity=nominal_capacity,
+        nom_cap_specifics=nom_cap_specifics,
+        area=area,
+        loading=loading,
+        estimate_area=estimate_area,
+        units=units,
+    )
+
     # used if all you want is an empty CellpyCell object
-    if filename is None:
-        if cellpy_file is None:
-            if chunk_rows is not None:
-                raise ValueError("chunk_rows needs one or more raw pec_csv files")
-            logger.info("Running cellpy.get without a filename")
-            logger.info("Returning an empty CellpyCell object.")
-            cellpy_instance = _update_meta(
-                cellpy_instance,
-                cycle_mode=cycle_mode,
-                cycle_opening=cycle_opening,
-                mass=mass,
-                nominal_capacity=nominal_capacity,
-                nom_cap_specifics=nom_cap_specifics,
-                area=area,
-                loading=loading,
-                estimate_area=estimate_area,
-                units=units,
+    if filename is None and cellpy_file is None:
+        if chunk_rows is not None:
+            raise ValueError("chunk_rows needs one or more raw pec_csv files")
+        logger.info("Running cellpy.get without a filename")
+        logger.info("Returning an empty CellpyCell object.")
+        _update_meta(cell, **given_meta)
+        return _store_requested_cell_name(cell, cell_name)
+
+    to_open = _choose_file(cell, filename, cellpy_file, instrument, auto_pick_cellpy_format)
+    filename = to_open.filename
+    # What the three ways to open a cell have in common.
+    how = dict(
+        given_meta=given_meta,
+        source_record=source_record,
+        source_files=source_files,
+        auto_summary=auto_summary,
+        step_kwargs=step_kwargs,
+        summary_kwargs=summary_kwargs,
+        loader_kwargs=kwargs,
+    )
+
+    if to_open.is_cellpy_file:
+        if chunk_rows is not None and not to_open.instead_of_raw:
+            raise ValueError(
+                "chunk_rows reads raw pec_csv files in row chunks; this call loads a cellpy file"
             )
-            return _store_requested_cell_name(cellpy_instance, cell_name)
-
-        else:
-            load_cellpy_file = True
-            filename = internals.OtherPath(cellpy_file)
-
-    if isinstance(filename, (list, tuple)):
-        logger.debug("got a list or tuple of names")
-        load_cellpy_file = False
-    else:
-        logger.debug("got a single name")
-        logger.debug(f"{filename=}")
-        filename = internals.OtherPath(filename)
-        # .cellpy/.cpy are unambiguous. .h5/.hdf5 collide with raw loaders
-        # (e.g. arbin_sql_h5): a set instrument= wins over suffix auto-pick.
-        if auto_pick_cellpy_format:
-            suffix = filename.suffix
-            if suffix in [".cellpy", ".cpy"]:
-                load_cellpy_file = True
-            elif suffix in [".h5", ".hdf5"] and not instrument:
-                load_cellpy_file = True
-
-    if filename and cellpy_file and not load_cellpy_file:
-        try:
-            similar = cellpy_instance.check_file_ids(filename, cellpy_file)
-            logger.debug("checked if the files were similar")
-            if similar:
-                load_cellpy_file = True
-                opened_instead_of_raw = True
-                filename = internals.OtherPath(cellpy_file)
-        except Exception as e:
-            logger.debug(f"Error during checking if similar: {e}")
-            logger.debug("Setting load_cellpy_file to False")
-
-    if chunk_rows is not None and load_cellpy_file and not opened_instead_of_raw:
-        raise ValueError(
-            "chunk_rows reads raw pec_csv files in row chunks; this call loads a cellpy file"
+        _open_cellpy_file(
+            cell,
+            filename,
+            instead_of_raw=to_open.instead_of_raw,
+            selector=selector,
+            summary_options_given=summary_options_given,
+            **how,
         )
-
-    if load_cellpy_file:
-        logger.info(f"Loading cellpy-file: {filename}")
-        if kwargs.pop("post_processor_hook", None) is not None:
-            logger.warning(
-                "post_processor_hook is not allowed when loading cellpy-files"
-            )
-
-        cellpy_instance.load(filename, selector=selector, **kwargs)
-        saved_settings = _summary_settings(cellpy_instance)
-        if opened_instead_of_raw and nom_cap_specifics is None:
-            # the "old" way to give it, as for a raw file
-            nom_cap_specifics = summary_kwargs.pop("nom_cap_specifics", None)
-        if source_record is not None:
-            applied = cell_metadata.apply_meta_record(
-                cellpy_instance, source_record, files=source_files
-            )
-            summary = getattr(cellpy_instance.data, "summary", None)
-            if applied and summary is not None and not getattr(summary, "empty", False):
-                # a loaded .cellpy already has a summary: keep it consistent
-                cellpy_instance.refresh_after()
-        # refresh_after has then used the source's values, which explicit keywords can undo
-        source_changed_settings = _summary_settings(cellpy_instance) != saved_settings
-        stored_cycle_opening = cellpy_instance.cycle_opening
-        cellpy_instance = _update_meta(
-            cellpy_instance,
-            cycle_mode=cycle_mode,
-            cycle_opening=cycle_opening,
-            mass=mass,
-            nominal_capacity=nominal_capacity,
-            nom_cap_specifics=nom_cap_specifics,
-            area=area,
-            loading=loading,
-            estimate_area=estimate_area,
-            units=units,
-        )
-        if cellpy_instance.cycle_opening != stored_cycle_opening:
-            if cellpy_instance.data.raw.empty:
-                raise ValueError(
-                    "cycle_opening renumbers the raw cycles, but this cell has no raw rows "
-                    "(load it without load_raw=False)"
-                )
-            cellpy_instance.make_step_table(**step_kwargs)
-            cellpy_instance.make_summary(**summary_kwargs)
-        elif auto_summary and saved_settings is not None:
-            data = cellpy_instance.data
-            settings_changed = source_changed_settings or _summary_settings(cellpy_instance) != saved_settings
-            if opened_instead_of_raw:
-                if (
-                    settings_changed
-                    or step_kwargs
-                    or summary_options_given
-                    or data.steps.empty
-                    or data.summary.empty
-                ):
-                    _remake_steps_and_summary(cellpy_instance, step_kwargs, summary_kwargs)
-            elif settings_changed and not data.summary.empty:
-                _refresh_saved_summary(
-                    cellpy_instance, cycle_mode_changed=cellpy_instance.cycle_mode != saved_settings.cycle_mode
-                )
-        return _store_requested_cell_name(cellpy_instance, cell_name)
+        return _store_requested_cell_name(cell, cell_name)
 
     auto_chunked = False
     if chunk_rows is None and instrument_file is None:
@@ -491,136 +408,322 @@ def get(
         auto_chunked = chunk_rows is not None
 
     if chunk_rows is not None:
-        # Legacy callers put nom_cap_specifics inside summary_kwargs. Pull it
-        # out before the streaming checks, which only allow find_ir there.
-        if nom_cap_specifics is None:
-            nom_cap_specifics = summary_kwargs.pop("nom_cap_specifics", None)
-        try:
-            cell = _get_chunked(
-                filename,
-                chunk_rows=chunk_rows,
+        chunked_cell = _read_raw_in_chunks(
+            filename,
+            chunk_rows,
+            fall_back=auto_chunked,
+            build_options=dict(
                 instrument=instrument,
                 instrument_file=instrument_file,
-                cycle_mode=cycle_mode,
-                mass=mass,
-                nominal_capacity=nominal_capacity,
-                nom_cap_specifics=nom_cap_specifics,
-                loading=loading,
-                area=area,
-                estimate_area=estimate_area,
                 logging_mode=logging_mode,
                 custom_log_dir=custom_log_dir,
                 custom_log_config_path=custom_log_config_path,
-                auto_summary=auto_summary,
-                units=units,
-                step_kwargs=step_kwargs or None,
-                summary_kwargs=summary_kwargs,
                 testing=testing,
                 refuse_copying=refuse_copying,
                 debug=debug,
-                cycle_opening=cycle_opening,
-                **kwargs,
-            )
-        except EmptyRawFile:
-            raise  # no rows to find by reading the file whole either
-        except (LoaderError, ValueError) as exc:
-            if not auto_chunked:
-                raise
-            warnings.warn(
-                f"{filename}: a chunked read (switched on for a big file) refused it ({exc}); "
-                "reading it whole instead. Set config.reader.auto_chunk_mib = None to always read whole files.",
-                UserWarning,
-                stacklevel=2,
-            )
-            cell = None
-    if chunk_rows is not None and cell is not None:
-        if source_record is not None:
-            # Same order as a raw get: source, then explicit keywords, then summary.
-            applied = cell_metadata.apply_meta_record(cell, source_record, files=source_files)
-            cell = _update_meta(
-                cell,
-                cycle_mode=cycle_mode,
-                cycle_opening=cycle_opening,
-                mass=mass,
-                nominal_capacity=nominal_capacity,
-                nom_cap_specifics=nom_cap_specifics,
-                area=area,
-                loading=loading,
-                estimate_area=estimate_area,
-                units=units,
-            )
-            if applied and auto_summary:
-                cell.make_step_table(**step_kwargs)
-                cell.make_summary(**summary_kwargs)
-        return _store_requested_cell_name(cell, cell_name)
+            ),
+            **how,
+        )
+        if chunked_cell is not None:
+            return _store_requested_cell_name(chunked_cell, cell_name)
 
+    if not _read_raw(
+        cell,
+        filename,
+        instrument=instrument,
+        instrument_file=instrument_file,
+        refuse_copying=refuse_copying,
+        **how,
+    ):
+        logger.warning("Could not load file %s: returning None", filename)
+        return None
+    logger.info("Created CellpyCell object")
+    return _store_requested_cell_name(cell, cell_name)
+
+
+def _setup_logging_if_asked(logging_mode, custom_log_dir, custom_log_config_path, testing):
+    """Configure cellpy's own logger (never the root logger), only if the caller asks for it."""
+    from cellpy import log
+
+    if logging_mode or custom_log_dir or custom_log_config_path:
+        log.setup_logging(
+            default_level=logging_mode,
+            testing=testing,
+            custom_log_dir=custom_log_dir,
+            default_json_path=custom_log_config_path,
+        )
+
+
+class _FileToOpen(NamedTuple):
+    """What ``get`` opens."""
+
+    filename: Union[internals.OtherPath, list, tuple]
+    is_cellpy_file: bool
+    instead_of_raw: bool = False  # the caller gave a raw file too, and it has not changed
+
+
+def _choose_file(cell, filename, cellpy_file, instrument, auto_pick_cellpy_format) -> _FileToOpen:
+    """Decide between the raw file(s) and the cellpy file. At least one of them is given."""
+    is_cellpy_file = False
+    if filename is None:
+        is_cellpy_file = True
+        filename = internals.OtherPath(cellpy_file)
+
+    if isinstance(filename, (list, tuple)):
+        logger.debug("got a list or tuple of names")
+        is_cellpy_file = False
+    else:
+        logger.debug("got a single name")
+        logger.debug(f"{filename=}")
+        filename = internals.OtherPath(filename)
+        # .cellpy/.cpy are unambiguous. .h5/.hdf5 collide with raw loaders
+        # (e.g. arbin_sql_h5): a set instrument= wins over suffix auto-pick.
+        if auto_pick_cellpy_format:
+            suffix = filename.suffix
+            if suffix in [".cellpy", ".cpy"]:
+                is_cellpy_file = True
+            elif suffix in [".h5", ".hdf5"] and not instrument:
+                is_cellpy_file = True
+
+    if filename and cellpy_file and not is_cellpy_file:
+        try:
+            similar = cell.check_file_ids(filename, cellpy_file)
+            logger.debug("checked if the files were similar")
+            if similar:
+                return _FileToOpen(internals.OtherPath(cellpy_file), is_cellpy_file=True, instead_of_raw=True)
+        except Exception as e:
+            logger.debug(f"Error during checking if similar: {e}")
+            logger.debug("Setting load_cellpy_file to False")
+
+    return _FileToOpen(filename, is_cellpy_file)
+
+
+def _use_nom_cap_specifics_from_summary_kwargs(given_meta, summary_kwargs):
+    """Allow for giving nom_cap_specifics the "old" way, inside ``summary_kwargs``.
+
+    Moves it to ``given_meta``, unless it was given there too.
+    """
+    if given_meta["nom_cap_specifics"] is None:
+        given_meta["nom_cap_specifics"] = summary_kwargs.pop("nom_cap_specifics", None)
+
+
+def _open_cellpy_file(
+    cell,
+    filename,
+    *,
+    instead_of_raw,
+    selector,
+    summary_options_given,
+    given_meta,
+    source_record,
+    source_files,
+    auto_summary,
+    step_kwargs,
+    summary_kwargs,
+    loader_kwargs,
+):
+    """Load a cellpy file into the cell, and bring the saved summary in line with the given settings.
+
+    Args:
+        cell: the empty ``CellpyCell`` to fill.
+        filename: the cellpy file.
+        instead_of_raw: the caller gave a raw file too, so the cell has to
+            be as if that one had been read.
+        selector: see ``get``.
+        summary_options_given: the caller gave ``summary_kwargs``.
+        given_meta: the keywords for ``_update_meta``.
+        source_record: the record from the metadata source, if any.
+        source_files: the files that the record pointed at.
+        auto_summary, step_kwargs, summary_kwargs: see ``get``.
+        loader_kwargs: sent to ``CellpyCell.load``.
+    """
+    logger.info(f"Loading cellpy-file: {filename}")
+    if loader_kwargs.pop("post_processor_hook", None) is not None:
+        logger.warning(
+            "post_processor_hook is not allowed when loading cellpy-files"
+        )
+
+    cell.load(filename, selector=selector, **loader_kwargs)
+    saved_settings = _summary_settings(cell)
+    if instead_of_raw:
+        _use_nom_cap_specifics_from_summary_kwargs(given_meta, summary_kwargs)
+    if source_record is not None:
+        applied = cell_metadata.apply_meta_record(cell, source_record, files=source_files)
+        summary = getattr(cell.data, "summary", None)
+        if applied and summary is not None and not getattr(summary, "empty", False):
+            # a loaded .cellpy already has a summary: keep it consistent
+            cell.refresh_after()
+    # refresh_after has then used the source's values, which explicit keywords can undo
+    source_changed_settings = _summary_settings(cell) != saved_settings
+
+    stored_cycle_opening = cell.cycle_opening
+    _update_meta(cell, **given_meta)
+    if cell.cycle_opening != stored_cycle_opening:
+        if cell.data.raw.empty:
+            raise ValueError(
+                "cycle_opening renumbers the raw cycles, but this cell has no raw rows "
+                "(load it without load_raw=False)"
+            )
+        cell.make_step_table(**step_kwargs)
+        cell.make_summary(**summary_kwargs)
+        return
+
+    if not auto_summary or saved_settings is None:
+        return
+    data = cell.data
+    settings_changed = source_changed_settings or _summary_settings(cell) != saved_settings
+    if instead_of_raw:
+        if (
+            settings_changed
+            or step_kwargs
+            or summary_options_given
+            or data.steps.empty
+            or data.summary.empty
+        ):
+            _remake_steps_and_summary(cell, step_kwargs, summary_kwargs)
+    elif settings_changed and not data.summary.empty:
+        _refresh_saved_summary(cell, cycle_mode_changed=cell.cycle_mode != saved_settings.cycle_mode)
+
+
+def _read_raw_in_chunks(
+    filename,
+    chunk_rows,
+    *,
+    fall_back,
+    build_options,
+    given_meta,
+    source_record,
+    source_files,
+    auto_summary,
+    step_kwargs,
+    summary_kwargs,
+    loader_kwargs,
+):
+    """Read raw file(s) ``chunk_rows`` rows at a time and return the cell.
+
+    Args:
+        filename: the raw file(s).
+        chunk_rows: see ``get``.
+        fall_back: return None, with a warning, if the chunked read refuses
+            the file (the caller did not ask for chunks).
+        build_options: more keywords for ``_get_chunked``.
+        given_meta: the keywords for ``_update_meta``.
+        source_record: the record from the metadata source, if any.
+        source_files: the files that the record pointed at.
+        auto_summary, step_kwargs, summary_kwargs: see ``get``.
+        loader_kwargs: sent to the loader.
+    """
+    # Before the streaming checks, which only allow find_ir in summary_kwargs.
+    _use_nom_cap_specifics_from_summary_kwargs(given_meta, summary_kwargs)
+    try:
+        cell = _get_chunked(
+            filename,
+            chunk_rows=chunk_rows,
+            auto_summary=auto_summary,
+            step_kwargs=step_kwargs or None,
+            summary_kwargs=summary_kwargs,
+            **build_options,
+            **given_meta,
+            **loader_kwargs,
+        )
+    except EmptyRawFile:
+        raise  # no rows to find by reading the file whole either
+    except (LoaderError, ValueError) as exc:
+        if not fall_back:
+            raise
+        warnings.warn(
+            f"{filename}: a chunked read (switched on for a big file) refused it ({exc}); "
+            "reading it whole instead. Set config.reader.auto_chunk_mib = None to always read whole files.",
+            UserWarning,
+            stacklevel=3,
+        )
+        return None
+
+    if source_record is not None:
+        # Same order as a raw get: source, then explicit keywords, then summary.
+        applied = cell_metadata.apply_meta_record(cell, source_record, files=source_files)
+        _update_meta(cell, **given_meta)
+        if applied and auto_summary:
+            cell.make_step_table(**step_kwargs)
+            cell.make_summary(**summary_kwargs)
+    return cell
+
+
+def _read_raw(
+    cell,
+    filename,
+    *,
+    instrument,
+    instrument_file,
+    refuse_copying,
+    given_meta,
+    source_record,
+    source_files,
+    auto_summary,
+    step_kwargs,
+    summary_kwargs,
+    loader_kwargs,
+) -> bool:
+    """Read raw file(s) into the cell, and make the step table and the summary.
+
+    Args:
+        cell: the empty ``CellpyCell`` to fill.
+        filename: the raw file(s).
+        instrument, instrument_file, refuse_copying: see ``get``.
+        given_meta: the keywords for ``_update_meta``.
+        source_record: the record from the metadata source, if any.
+        source_files: the files that the record pointed at.
+        auto_summary, step_kwargs, summary_kwargs: see ``get``.
+        loader_kwargs: sent to the loader.
+
+    Returns:
+        False if nothing was loaded.
+    """
     logger.debug("Prepare for loading raw-file(s)")
     logger.debug("checking instrument and instrument_file")
 
     if instrument_file is not None:
         logger.debug(f"got instrument file {instrument_file=}")
-        cellpy_instance.set_instrument(
-            instrument="custom", instrument_file=instrument_file
-        )
-
+        cell.set_instrument(instrument="custom", instrument_file=instrument_file)
     elif instrument is not None:
         logger.debug(f"got instrument in stead of instrument file, {instrument=}")
-        model = kwargs.pop("model", None)
-        cellpy_instance.set_instrument(instrument=instrument, model=model, **kwargs)
-
-    is_a_file = True
-    if cellpy_instance.tester in db_readers:
-        is_a_file = False
+        model = loader_kwargs.pop("model", None)
+        cell.set_instrument(instrument=instrument, model=model, **loader_kwargs)
 
     logger.info(f"Loading raw-file: {filename}")
     try:
-        cellpy_instance.from_raw(
-            filename, is_a_file=is_a_file, refuse_copying=refuse_copying, **kwargs
+        cell.from_raw(
+            filename,
+            is_a_file=cell.tester not in DB_READER_INSTRUMENTS,
+            refuse_copying=refuse_copying,
+            **loader_kwargs,
         )
     except LoaderError as exc:
         if instrument is not None or instrument_file is not None:
             raise
         error_type = EmptyRawFile if isinstance(exc, EmptyRawFile) else LoaderError
-        raise error_type(f"{exc}{_no_instrument_hint(filename, cellpy_instance.tester)}") from exc
+        raise error_type(f"{exc}{_no_instrument_hint(filename, cell.tester)}") from exc
 
-    if not cellpy_instance:
-        logger.warning("Could not load file %s: returning None", filename)
-        return
+    if not cell:
+        return False
 
-    # fix for allowing for setting nom_cap_specifics the "old" way:
-    if nom_cap_specifics is None:
-        nom_cap_specifics = summary_kwargs.pop("nom_cap_specifics", None)
-
-    # lowest layer: the defaults profile of this instrument (#1248)
-    _apply_defaults_profile(cellpy_instance)
-
+    # Later ones win: the defaults profile of this instrument (#1248), the
+    # metadata source, the explicit keywords.
+    _use_nom_cap_specifics_from_summary_kwargs(given_meta, summary_kwargs)
+    _apply_defaults_profile(cell)
     if source_record is not None:
-        # below explicit keywords (applied next), above the raw file
-        cell_metadata.apply_meta_record(cellpy_instance, source_record, files=source_files)
-
-    cellpy_instance = _update_meta(
-        cellpy_instance,
-        cycle_mode=cycle_mode,
-        cycle_opening=cycle_opening,
-        mass=mass,
-        nominal_capacity=nominal_capacity,
-        nom_cap_specifics=nom_cap_specifics,
-        area=area,
-        loading=loading,
-        estimate_area=estimate_area,
-        units=units,
+        cell_metadata.apply_meta_record(cell, source_record, files=source_files)
+    _update_meta(cell, **given_meta)
+    _warn_placeholder_metadata(
+        cell, mass=given_meta["mass"], nominal_capacity=given_meta["nominal_capacity"], area=given_meta["area"]
     )
-
-    _warn_placeholder_metadata(cellpy_instance, mass=mass, nominal_capacity=nominal_capacity, area=area)
 
     if auto_summary:
         logger.info("Creating step table")
-        cellpy_instance.make_step_table(**step_kwargs)
+        cell.make_step_table(**step_kwargs)
         logger.info("Creating summary data")
-        cellpy_instance.make_summary(**summary_kwargs)
-
-    logger.info("Created CellpyCell object")
-    return _store_requested_cell_name(cellpy_instance, cell_name)
+        cell.make_summary(**summary_kwargs)
+    return True
 
 
 class _SummarySettings(NamedTuple):
@@ -667,7 +770,7 @@ def _can_make_summary(cell):
             "to get a new summary, and save the cell as a .cellpy file."
         )
     warnings.warn(
-        f"The summary is the saved one, made with the old settings: {reason}", UserWarning, stacklevel=4
+        f"The summary is the saved one, made with the old settings: {reason}", UserWarning, stacklevel=5
     )
     return False
 
@@ -702,7 +805,7 @@ def _refresh_saved_summary(cell, cycle_mode_changed):
             "The coulombic efficiency and difference in the summary are for the saved cycle_mode: "
             "no raw rows were loaded to make them again.",
             UserWarning,
-            stacklevel=3,
+            stacklevel=4,
         )
         return
     extras = summary_extras.optional_summary_columns(cell)
@@ -866,7 +969,7 @@ def _warn_placeholder_metadata(cellpy_instance, mass=None, nominal_capacity=None
         f"from config.defaults. Pass {', '.join(f'{m}=' for m in missing)} to cellpy.get "
         "(or set them in the journal) for meaningful numbers.",
         PlaceholderMetadataWarning,
-        stacklevel=3,
+        stacklevel=4,
     )
 
 
