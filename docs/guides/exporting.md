@@ -14,6 +14,7 @@ each of those.
 | do your own analysis in Python | the frames on `c.data` |
 | share or archive it in a standard format | `c.to_bdf("cell.bdf.csv")` |
 | run GITT, ICI, HPPC or half-cell fits in ampworks | `to_ampworks(c, cycles=5)` |
+| simulate the cell in PyBaMM, or compare a model with it | `to_pybamm_drive_cycle(c, cycles=2)` and [the others](#pybamm-run-a-model-on-your-measurement) |
 | get the whole batch's cycle summaries | `b.summaries` |
 | hand a colleague a working batch | `b.export_project("bundle")` |
 | save a figure | see [Plot one cell](plotting.md#saving-a-figure) |
@@ -160,7 +161,8 @@ cellpy can also *read* BDF files — see
 ## ampworks — GITT, ICI, HPPC and half-cell fits
 
 [ampworks](https://github.com/NatLabRockies/ampworks) is a Python package from
-the National Laboratory of the Rockies with analyses that cellpy does not have.
+the National Laboratory of the Rockies with analyses that cellpy mostly does not
+have.
 `to_ampworks` gives it the data of a loaded cell with the columns, units and
 signs it expects. Install it with `pip install ampworks`.
 
@@ -195,6 +197,7 @@ fit = fitter.constrained_fit(fitter.grid_search(11).x)
 !!! warning "Check these before you trust the numbers"
     - `SOC` runs from 0 to 1 over the part you select. It is only the state of
       charge of the cell if that part is a full charge or discharge.
+    - cellpy has its own [GITT analysis](gitt.md), which does not need ampworks.
     - The GITT and ICI diffusivity is for one electrode with one particle
       radius. On a full cell without a reference electrode it mixes both.
     - The fit needs smooth curves. Leave out a constant-voltage step, where
@@ -204,6 +207,153 @@ ampworks is at an early stage and its functions still change between versions.
 `to_ampworks` is tested by hand with 0.1.1 and with the development version of
 December 2026. For pulse resistance alone, `cellpy.utils.dcir.pulse_resistance`
 gives the same values without ampworks.
+
+## PyBaMM — run a model on your measurement
+
+[PyBaMM](https://github.com/pybamm-team/PyBaMM) simulates batteries with
+physics-based models. It can take four things that a loaded cell has. Install it
+with `pip install pybamm`.
+
+| PyBaMM takes | From cellpy | You get |
+| --- | --- | --- |
+| a current to run the model with | `to_pybamm_drive_cycle(c, cycles)` | array of time (s) and current (A) |
+| an experiment, as steps in words | `to_pybamm_steps(c, cycles)`, `to_pybamm_experiment(c, cycles)` | step texts, or a `pybamm.Experiment` |
+| data to compare with or fit to | `to_pybamm_data(c, cycles)` | frame with PyBaMM's variable names |
+| the open-circuit potential of an electrode | `to_pybamm_ocp(half_cell, cycle, direction, stoichiometry)` | array of stoichiometry and voltage (V) |
+
+!!! warning "The current changes sign"
+    PyBaMM counts a discharge current as positive. Most testers, and cellpy,
+    count it as negative. Everything these functions return has PyBaMM's sign.
+
+### The same current as the cell got
+
+This is the safest way to compare a model with a measurement. The model gets
+the measured current point by point, so nothing has to be read out of the test
+protocol.
+
+```python
+import pybamm
+from cellpy.exporters import to_pybamm_data, to_pybamm_drive_cycle
+
+measured = to_pybamm_data(c, cycles=2)
+load = pybamm.step.current(to_pybamm_drive_cycle(c, cycles=2))
+
+sim = pybamm.Simulation(model, parameter_values=params, experiment=pybamm.Experiment([load]))
+solution = sim.solve(initial_soc=f"{measured['Voltage [V]'].iloc[0]} V")
+
+simulated = solution["Voltage [V]"](measured["Time [s]"])
+error = simulated - measured["Voltage [V]"]
+```
+
+`to_pybamm_data` gives `Time [s]` (from 0), `Current [A]`, `Voltage [V]`,
+`Discharge capacity [A.h]` (the current integrated over time, as PyBaMM does
+it), `Cycle` and `Step`. The model starts at the first measured voltage here,
+which is only the state of the cell if it was at rest.
+
+With cycles that are not next to each other, such as `cycles=[2, 5]`, the
+parts are joined and the time between them is left out.
+
+### The protocol as an experiment
+
+`to_pybamm_steps` reads the protocol from the data. Each tester step becomes
+one line of text that PyBaMM understands, with one tuple for each cycle:
+
+```python
+from cellpy.exporters import to_pybamm_steps
+
+steps = to_pybamm_steps(c, cycles=2)
+```
+
+```text
+[('Charge at 0.0001808 A until 4.2 V',
+  'Charge at 0.00007246 A until 4.2 V',
+  'Rest for 1800 seconds',
+  'Discharge at 0.0001805 A until 3 V',
+  'Discharge at 0.00007245 A for 7200 seconds',
+  'Rest for 900 seconds')]
+```
+
+```python
+experiment = pybamm.Experiment(steps, period="30 seconds")
+# or in one go
+experiment = to_pybamm_experiment(c, cycles=2, period="30 seconds")
+```
+
+With an experiment the model runs each step until its own limit, so its steps
+do not last as long as the measured ones. Use this to simulate the protocol,
+and the drive cycle to compare point by point.
+
+!!! warning "The steps are a reading of the data, not the protocol file"
+    cellpy does not have the tester's protocol. It reads each step like this:
+
+    - no current is a rest, constant current is a charge or discharge,
+      constant voltage is a hold. A step that is neither is given with its
+      average current, and a warning in the log.
+    - a step that lasted a whole number of 10 seconds is taken as ended by its
+      timer (`for 7200 seconds`). Any other step is taken as ended by a limit:
+      the last voltage of a current step, or the last current of a hold.
+    - steps with a single point, such as internal resistance readings, are
+      left out.
+
+    Look at the steps and correct them where the protocol was something else.
+    They are plain text.
+
+### Data to fit parameters to
+
+[PyBOP](https://github.com/pybop-team/PyBOP) fits PyBaMM parameters to data.
+Its dataset uses the same names, except for the current:
+
+```python
+import pybop
+
+measured = to_pybamm_data(c, cycles=2)
+dataset = pybop.Dataset(
+    {
+        "Time [s]": measured["Time [s]"].to_numpy(),
+        "Current function [A]": measured["Current [A]"].to_numpy(),
+        "Voltage [V]": measured["Voltage [V]"].to_numpy(),
+    }
+)
+```
+
+### The open-circuit potential of an electrode
+
+PyBaMM takes the open-circuit potential (OCP) of each electrode as a function
+of its stoichiometry. A slow charge or discharge of a half-cell is the usual
+measurement of it:
+
+```python
+from cellpy.exporters import to_pybamm_ocp
+
+ocp = to_pybamm_ocp(graphite, cycle=2, direction="discharge", stoichiometry=(0.01, 0.9))
+
+def graphite_ocp(sto):
+    return pybamm.Interpolant(ocp[:, 0], ocp[:, 1], sto, name="graphite_ocp")
+
+params["Negative electrode OCP [V]"] = graphite_ocp
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `cycle` | the cycle to take the curve from |
+| `direction` | `"charge"` or `"discharge"`, the direction of the tester's current: the voltage goes up in a charge |
+| `stoichiometry` | the stoichiometry at the start and at the end of the curve |
+| `points` | number of evenly spaced stoichiometries (default 200). `None` keeps the measured points |
+
+!!! warning "Check these before you trust the numbers"
+    - cellpy cannot know the stoichiometry at the two ends of the curve. You
+      give them, and they decide the result. In between, stoichiometry is taken
+      as linear in the capacity.
+    - The curve still has the overpotential of the measurement in it. Use a
+      low rate, such as C/20 or slower. The rest voltages from
+      [GITT](gitt.md) are closer to equilibrium.
+    - Rests in the curve are left out. A constant-voltage step is kept.
+
+`to_pybamm_drive_cycle`, `to_pybamm_experiment` and `to_pybamm_ocp` are tested
+with PyBaMM 26.12.1, and the dataset with PyBOP 26.12. The tests that need
+PyBaMM are skipped where it is not installed. cellpy does not give PyBaMM any
+model parameters other than the OCP: capacity, electrode area and the rest
+come from a PyBaMM parameter set.
 
 ## A whole batch
 
