@@ -6,8 +6,9 @@ plain `InstrumentLoader` (``LOADER`` below), with no cellpy 1 base class.
 The export can hold one test that was stopped and resumed: each resume gets a
 new ``Test_ID`` in the data table (``info_df`` still lists one test), and
 ``Data_Point`` restarts at 1. `load` joins the segments into one test with
-continuing data points. ``Test_Time``, cycle and step numbers stay as Arbin
-recorded them (Arbin already carries the test time on across a resume).
+continuing data points, and puts rows that are out of order in the export in
+order. ``Test_Time``, cycle and step numbers stay as Arbin recorded them (Arbin
+already carries the test time on across a resume).
 """
 import cellpy.config as config
 
@@ -92,26 +93,45 @@ def read_h5(path) -> dict:
 
 
 def join_resumed_segments(data_df: pd.DataFrame) -> pd.DataFrame:
-    """One frame for a test that was resumed (a new ``Test_ID`` per segment).
+    """One frame, in time order, for a test that was resumed (a new ``Test_ID`` per segment).
 
-    Rows are de-duplicated (the export repeats rows). For every segment after
-    the first, ``Data_Point`` continues from the previous segment instead of
-    restarting at 1. Nothing else changes: Arbin's ``Test_Time`` already
-    carries on across a resume, and cycle and step numbers are left alone.
+    Rows are de-duplicated (the export repeats rows) and put in order: some
+    exports have a block of rows in the wrong place, and the jump back would
+    look like a counter that restarts. For every segment after the first,
+    ``Data_Point`` continues from the previous segment instead of restarting at
+    1. Nothing else changes: Arbin's ``Test_Time`` already carries on across a
+    resume, and cycle and step numbers are left alone.
     """
     frame = data_df.drop_duplicates().reset_index(drop=True)
-    segments = list(dict.fromkeys(frame[_TEST_ID]))
+    segments = [_in_order(part) for _, part in frame.groupby(_TEST_ID, sort=False)]
     if len(segments) < 2:
-        return frame
+        return segments[0].reset_index(drop=True) if segments else frame
+    segments.sort(key=lambda part: part[_DATE_TIME].min())
     parts = []
     last_point = 0
-    for segment in segments:
-        part = frame[frame[_TEST_ID] == segment].copy()
-        part[_DATA_POINT] = part[_DATA_POINT] + last_point
+    for part in segments:
+        part = part.assign(**{_DATA_POINT: part[_DATA_POINT] + last_point})
         last_point = int(part[_DATA_POINT].max())
         parts.append(part)
-    logger.info(f"joined {len(segments)} resumed segments (Test_ID {segments})")
+    logger.info(f"joined {len(segments)} resumed segments (Test_ID {[part[_TEST_ID].iloc[0] for part in parts]})")
     return pd.concat(parts, ignore_index=True)
+
+
+def _in_order(segment: pd.DataFrame) -> pd.DataFrame:
+    """The rows of one ``Test_ID`` in the order they were measured.
+
+    ``Data_Point`` gives the order. If it repeats, it may have started again
+    inside the segment, and sorting on it would mix the two parts, so the time
+    decides.
+    """
+    points = segment[_DATA_POINT]
+    if points.is_monotonic_increasing:
+        return segment
+    keys = [_DATA_POINT] if points.is_unique else [_DATE_TIME, _DATA_POINT]
+    ordered = segment.sort_values(keys, kind="stable")
+    if not ordered.index.equals(segment.index):
+        logger.info(f"Test_ID {segment[_TEST_ID].iloc[0]}: put rows that were out of order in the export in order")
+    return ordered
 
 
 def _declarations():
