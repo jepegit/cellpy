@@ -8,17 +8,20 @@ new ``Test_ID`` in the data table (``info_df`` still lists one test), and
 ``Data_Point`` restarts at 1. `load` joins the segments into one test with
 continuing data points, and puts rows that are out of order in the export in
 order. ``Test_Time``, cycle and step numbers stay as Arbin recorded them (Arbin
-already carries the test time on across a resume).
+already carries the test time on across a resume). Tests that ran at the same
+time cannot be one resumed test; they are joined all the same, with a warning.
 """
 import cellpy.config as config
 
 import datetime
 import logging
 import pathlib
+import warnings
 
 import pandas as pd
 
 from cellpy.readers.instruments import _settings
+from cellpy.readers.instruments.harmonize import OverlappingTestsWarning
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -81,6 +84,10 @@ RAW_LIMITS = {
 _TEST_ID = normal_headers_renaming_dict["test_id_txt"]
 _DATA_POINT = normal_headers_renaming_dict["data_point_txt"]
 _DATE_TIME = normal_headers_renaming_dict["datetime_txt"]
+_CYCLE = normal_headers_renaming_dict["cycle_index_txt"]
+
+#: The overlap warning lists at most this many pairs of tests.
+MAX_LISTED_OVERLAPS = 5
 
 
 def read_h5(path) -> dict:
@@ -101,12 +108,15 @@ def join_resumed_segments(data_df: pd.DataFrame) -> pd.DataFrame:
     ``Data_Point`` continues from the previous segment instead of restarting at
     1. Nothing else changes: Arbin's ``Test_Time`` already carries on across a
     resume, and cycle and step numbers are left alone.
+
+    Warns (`OverlappingTestsWarning`) if the segments overlap in time.
     """
     frame = data_df.drop_duplicates().reset_index(drop=True)
     segments = [_in_order(part) for _, part in frame.groupby(_TEST_ID, sort=False)]
     if len(segments) < 2:
         return segments[0].reset_index(drop=True) if segments else frame
     segments.sort(key=lambda part: part[_DATE_TIME].min())
+    _warn_about_overlaps(segments)
     parts = []
     last_point = 0
     for part in segments:
@@ -120,24 +130,66 @@ def join_resumed_segments(data_df: pd.DataFrame) -> pd.DataFrame:
 def _in_order(segment: pd.DataFrame) -> pd.DataFrame:
     """The rows of one ``Test_ID`` in the order they were measured.
 
-    ``Data_Point`` gives the order. If it repeats, it may have started again
-    inside the segment, and sorting on it would mix the two parts, so the time
-    decides. Rows already in time order are then left alone: a restart can have
-    the same time as the row before it.
+    ``Data_Point`` gives the order. If it repeats, it started again inside the
+    segment, and sorting on it would mix the two parts. The time then decides,
+    and the points are renumbered, because the summary reads the row with the
+    highest number in each cycle.
     """
     points = segment[_DATA_POINT]
-    if points.is_monotonic_increasing:
-        return segment
     if points.is_unique:
-        keys = [_DATA_POINT]
+        ordered = segment if points.is_monotonic_increasing else segment.sort_values(_DATA_POINT)
     elif segment[_DATE_TIME].is_monotonic_increasing:
-        return segment
+        # Not sorted: a restart can have the same time as the row before it.
+        ordered = _with_rising_points(segment)
     else:
-        keys = [_DATE_TIME, _DATA_POINT]
-    ordered = segment.sort_values(keys, kind="stable")
+        ordered = _with_rising_points(segment.sort_values([_DATE_TIME, _CYCLE, _DATA_POINT], kind="stable"))
     if not ordered.index.equals(segment.index):
         logger.info(f"Test_ID {segment[_TEST_ID].iloc[0]}: put rows that were out of order in the export in order")
     return ordered
+
+
+def _with_rising_points(segment: pd.DataFrame) -> pd.DataFrame:
+    """``Data_Point`` goes on by 1 where it would repeat or go back."""
+    points = segment[_DATA_POINT]
+    steps = points.diff()
+    steps = steps.where(steps > 0, 1)
+    steps.iloc[0] = points.iloc[0]
+    return segment.assign(**{_DATA_POINT: steps.cumsum().astype(points.dtype)})
+
+
+def _warn_about_overlaps(segments: list[pd.DataFrame]) -> None:
+    """Warn if a test started before an earlier one ended.
+
+    A resumed test starts after the one before it. One row too many is let
+    through: the last row of a stopped test can be written late.
+
+    Args:
+        segments: one frame per ``Test_ID``, by start time.
+    """
+    overlaps = []
+    latest = segments[0]
+    for segment in segments[1:]:
+        start = segment[_DATE_TIME].min()
+        if (latest[_DATE_TIME] > start).sum() > 1:
+            end = min(latest[_DATE_TIME].max(), segment[_DATE_TIME].max())
+            overlaps.append(
+                f"{latest[_TEST_ID].iloc[0]} and {segment[_TEST_ID].iloc[0]} "
+                f"(from {_start_datetime(start)} to {_start_datetime(end)} UTC)"
+            )
+        if segment[_DATE_TIME].max() > latest[_DATE_TIME].max():
+            latest = segment
+    if not overlaps:
+        return
+    listed = ", ".join(overlaps[:MAX_LISTED_OVERLAPS])
+    if len(overlaps) > MAX_LISTED_OVERLAPS:
+        listed += f" and {len(overlaps) - MAX_LISTED_OVERLAPS} more"
+    warnings.warn(
+        f"The file holds tests that ran at the same time: Test_ID {listed}. They cannot be one test that was "
+        "stopped and resumed, but cellpy has joined them one after the other as if they were. Cycles that both "
+        "tests have are mixed, so their capacities can be wrong. Check that the export holds the right tests.",
+        OverlappingTestsWarning,
+        stacklevel=3,
+    )
 
 
 def _declarations():
