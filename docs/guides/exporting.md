@@ -250,6 +250,9 @@ error = simulated - measured["Voltage [V]"]
 it), `Cycle` and `Step`. The model starts at the first measured voltage here,
 which is only the state of the cell if it was at rest.
 
+With cycles that are not next to each other, such as `cycles=[2, 5]`, the
+parts are joined and the time between them is left out.
+
 ### The protocol as an experiment
 
 `to_pybamm_steps` reads the protocol from the data. Each tester step becomes

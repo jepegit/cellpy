@@ -77,7 +77,19 @@ def test_capacity_is_the_integral_of_the_current(full_cell):
 def test_drive_cycle_has_strictly_increasing_time():
     c = _cell([(1, 1, 0, 0, 1, 3), (1, 1, 1, 1, 1, 3), (1, 2, 1, 0, -1, 3), (1, 2, 2, 1, -1, 3)])
     drive_cycle = to_pybamm_drive_cycle(c)
-    assert drive_cycle.tolist() == [[0, -1], [1, -1], [2, 1]]
+    assert (np.diff(drive_cycle[:, 0]) > 0).all()
+    # The jump in current at 1 s is kept.
+    np.testing.assert_allclose(drive_cycle, [[0, -1], [1, -1], [1, 1], [2, 1]], atol=2e-6)
+
+
+def test_cycles_that_are_not_next_to_each_other_are_joined():
+    rows = [(1, 1, 0, 0, -1, 3), (1, 1, 10, 10, -1, 3)]
+    rows += [(2, 1, 20, 10, 5, 3), (2, 1, 5000, 4990, 5, 3)]
+    rows += [(3, 1, 5010, 10, -1, 3), (3, 1, 5020, 20, -1, 3)]
+    data = to_pybamm_data(_cell(rows), cycles=[1, 3])
+    assert data["Time [s]"].tolist() == [0, 10, 10, 20]
+    np.testing.assert_allclose(data["Discharge capacity [A.h]"] * 3600, [0, 10, 10, 20])
+    assert to_pybamm_data(_cell(rows), cycles=3)["Time [s]"].tolist() == [0, 10]
 
 
 def test_steps_of_a_real_cycle(full_cell):
@@ -134,6 +146,12 @@ def test_step_duration_without_step_time():
     c = _cell(rows)
     c.data.raw = c.data.raw.drop(columns=c.schema.raw.step_time)
     assert to_pybamm_steps(c) == [("Rest for 30 seconds",)]
+
+    # The time from the row before the step counts too.
+    rows = _step(1, 1, 0, [0.0] * 3, [3.0] * 3) + _step(1, 2, 30, [1.0] * 3, [3.1, 3.2, 3.3])
+    c = _cell(rows)
+    c.data.raw = c.data.raw.drop(columns=c.schema.raw.step_time)
+    assert to_pybamm_steps(c) == [("Rest for 20 seconds", "Charge at 1 A for 30 seconds")]
 
 
 def test_ocp_against_stoichiometry():

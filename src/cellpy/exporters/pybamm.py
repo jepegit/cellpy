@@ -36,8 +36,6 @@ from typing import TYPE_CHECKING, Any, Literal, Optional, Union
 import numpy as np
 import pandas as pd
 
-from cellpy.filters import filter_cycles
-
 if TYPE_CHECKING:
     import pybamm
 
@@ -65,6 +63,9 @@ CAPACITY = "Discharge capacity [A.h]"
 CYCLE = "Cycle"
 STEP = "Step"
 _STEP_TIME = "step time"
+_INTERVAL = "interval"
+# A jump in current at one point in time is spread over this many seconds in a drive cycle.
+_JUMP = 1e-6
 
 
 def to_pybamm_data(cell: "CellpyCell", cycles: Cycles = None, *, zero_below: Optional[float] = None) -> pd.DataFrame:
@@ -80,7 +81,8 @@ def to_pybamm_data(cell: "CellpyCell", cycles: Cycles = None, *, zero_below: Opt
             0.1 % of the largest current in the selected cycles.
 
     Returns:
-        ``pandas.DataFrame`` with ``Time [s]`` (from 0), ``Current [A]``
+        ``pandas.DataFrame`` with ``Time [s]`` (from 0; where cycles in between
+        are left out, the parts are joined without the time between), ``Current [A]``
         (positive in discharge), ``Voltage [V]``, ``Discharge capacity [A.h]``
         (the current integrated over time, from 0, as PyBaMM does it),
         ``Cycle`` and ``Step``.
@@ -95,13 +97,17 @@ def to_pybamm_data(cell: "CellpyCell", cycles: Cycles = None, *, zero_below: Opt
         error = simulated - measured["Voltage [V]"]
         ```
     """
-    return _frame(cell, cycles, zero_below).drop(columns=_STEP_TIME)
+    return _frame(cell, cycles, zero_below).drop(columns=[_STEP_TIME, _INTERVAL])
 
 
 def _frame(cell: "CellpyCell", cycles: Cycles, zero_below: Optional[float]) -> pd.DataFrame:
-    """The frame of `to_pybamm_data`, and the tester's time within each step."""
+    """The frame of `to_pybamm_data`, with the tester's time within each step and the time since the row before."""
     cols = cell.schema.raw
-    raw = filter_cycles(cell.data.raw, cycles=cycles, column=cols.cycle_num)
+    everything = cell.data.raw
+    selected = np.ones(len(everything), dtype=bool)
+    if cycles is not None:
+        selected = everything[cols.cycle_num].isin(np.atleast_1d(cycles)).to_numpy()
+    raw = everything[selected]
     if raw.empty:
         raise ValueError(f"no raw data for cycles={cycles}")
 
@@ -111,13 +117,17 @@ def _frame(cell: "CellpyCell", cycles: Cycles, zero_below: Optional[float]) -> p
         zero_below = _REST_SHARE * np.nanmax(np.abs(amps))
     amps = np.where(np.abs(amps) < zero_below, 0.0, amps)
 
-    seconds = raw[cols.test_time].to_numpy(dtype=float) * cell.unit_scaler_from_raw("s", "time")
+    to_seconds = cell.unit_scaler_from_raw("s", "time")
+    seconds = raw[cols.test_time].to_numpy(dtype=float) * to_seconds
     if (np.diff(seconds) < 0).any():
         raise ValueError("the time goes backwards in the selected data; select cycles from one test")
-    seconds = seconds - seconds[0]
+    # Where cycles in between are left out, the parts are joined: the time that was not selected does not count.
+    positions = np.flatnonzero(selected)
+    interval = np.diff(seconds, prepend=seconds[0])
+    interval[np.diff(positions, prepend=positions[0]) > 1] = 0.0
+    seconds = np.cumsum(interval)
 
-    amp_seconds = np.concatenate([[0.0], np.cumsum(0.5 * (amps[1:] + amps[:-1]) * np.diff(seconds))])
-    to_seconds = cell.unit_scaler_from_raw("s", "time")
+    amp_seconds = np.cumsum(0.5 * (amps + np.roll(amps, 1)) * interval)
     return pd.DataFrame(
         {
             TIME: seconds,
@@ -127,6 +137,7 @@ def _frame(cell: "CellpyCell", cycles: Cycles, zero_below: Optional[float]) -> p
             CYCLE: raw[cols.cycle_num].to_numpy(),
             STEP: raw[cols.step_num].to_numpy(),
             _STEP_TIME: raw[cols.step_time].to_numpy(dtype=float) * to_seconds if cols.step_time in raw else np.nan,
+            _INTERVAL: interval,
         }
     )
 
@@ -148,8 +159,8 @@ def to_pybamm_drive_cycle(
 
     Returns:
         Array with two columns: time in seconds (from 0, strictly increasing)
-        and current in A (positive in discharge). Of rows with the same time,
-        the first is kept.
+        and current in A (positive in discharge). A row with the same time as
+        the row before is put 1 µs later, which keeps a jump in current.
 
     Raises:
         ValueError: no data is selected, the time goes backwards, or fewer than
@@ -162,10 +173,12 @@ def to_pybamm_drive_cycle(
         ```
     """
     data = to_pybamm_data(cell, cycles, zero_below=zero_below)
-    data = data[data[TIME].diff().fillna(1.0) > 0]
-    if len(data) < 2:
+    # Rows with the same time are a jump in current. PyBaMM needs increasing times, so each is put a little later.
+    same_time = data[TIME].diff() == 0
+    seconds = data[TIME] + _JUMP * same_time.groupby((~same_time).cumsum()).cumsum()
+    if len(data) < 2 or not seconds.iloc[-1] > seconds.iloc[0]:
         raise ValueError("a drive cycle needs at least two points in time")
-    return data[[TIME, CURRENT]].to_numpy()
+    return np.column_stack([seconds, data[CURRENT]])
 
 
 def to_pybamm_steps(
@@ -201,7 +214,8 @@ def to_pybamm_steps(
 
     Returns:
         One tuple of step texts for each cycle, which is how PyBaMM takes
-        cycles: ``pybamm.Experiment(steps)``.
+        cycles: ``pybamm.Experiment(steps)``. A cycle without a step of more
+        than one point is left out.
 
     Raises:
         ValueError: no data is selected, the time goes backwards, or no step
@@ -341,7 +355,7 @@ def _step_text(step: pd.DataFrame) -> Optional[str]:
     # The tester's step time counts from the start of the step, which is before the first row.
     duration = step[_STEP_TIME].iloc[-1]
     if not duration > 0:
-        duration = step[TIME].iloc[-1] - step[TIME].iloc[0]
+        duration = step[_INTERVAL].sum()
     if not duration > 0:
         return None
 
