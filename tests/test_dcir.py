@@ -155,3 +155,181 @@ def test_ndax_has_one_pulse(parameters):
     ir_start = c.data.steps.set_index("step_num").loc[2, "ir_start"]
     # add_step_ir uses the step table's first current, this the median: close, not equal.
     assert row.r_first == pytest.approx(ir_start, rel=1e-4)
+
+
+# ------------------------------------- state of charge and resistance per area
+
+
+def _hppc(start="full", cycle=1, test_id=0, capacity_ah=1.0, resistance=0.05):
+    """An HPPC test in 10 % steps, with the capacity counters of a tester (in Ah).
+
+    From full: nine times a C/2 discharge of 10 %, a rest, and a 1C discharge
+    pulse of 18 s (0.5 %); then the rest of the capacity. From empty: the same
+    with charge. The voltage is 3.5 V plus ``resistance`` times the current.
+    """
+    sign, step_type = (-1, "discharge") if start == "full" else (1, "charge")
+
+    def segment(step, kind, current, duration):
+        return (cycle, step, kind, current, lambda t: 3.5 + resistance * current, duration)
+
+    slow, fast = sign * 0.5 * capacity_ah, sign * capacity_ah
+    segments = [segment(1, "rest", 0.0, 600)]
+    for _ in range(9):
+        segments += [
+            segment(2, step_type, slow, 720),
+            segment(3, "rest", 0.0, 600),
+            segment(4, step_type, fast, 18),
+            segment(5, "rest", 0.0, 60),
+        ]
+    segments += [segment(6, step_type, slow, 720 - 9 * 36), segment(7, "rest", 0.0, 600)]
+    raw, steps = _frames(segments, dt=6.0, test_id=test_id)
+    ah = (raw.current.abs() * raw.step_time.diff().clip(lower=0).fillna(0) / 3600).cumsum()
+    zero = ah * 0
+    raw["cumulative_charge_capacity"] = ah if sign > 0 else zero
+    raw["cumulative_discharge_capacity"] = zero if sign > 0 else ah
+    return raw, steps
+
+
+# Each round takes 10 % in the slow step and 0.5 % in the pulse.
+SOC_FROM_FULL = [100 - 10 * k - 0.5 * (k - 1) for k in range(1, 10)]
+
+
+def test_the_table_is_unchanged_without_soc_and_area():
+    table = pulse_resistance_frames(*_hppc())
+    assert not [name for name in table.columns if name == "soc" or name.endswith("_areal")]
+
+
+@pytest.mark.essential
+@pytest.mark.parametrize("start", ["full", "empty"])
+def test_soc_right_before_each_pulse(start):
+    table = pulse_resistance_frames(*_hppc(start), soc=True)
+    expected = SOC_FROM_FULL if start == "full" else [100 - soc for soc in SOC_FROM_FULL]
+    assert table.soc.tolist() == pytest.approx(expected)
+
+
+def test_soc_of_a_test_that_stops_half_way_needs_the_capacity():
+    raw, steps = _hppc()
+    steps = steps.iloc[: 1 + 4 * 5]  # five of the nine rounds
+    raw = raw[raw.datapoint_num <= steps.datapoint_num_last.max()]
+    # From the capacity alone: the fullest point is 100 %.
+    table = pulse_resistance_frames(raw, steps, capacity=1.0)
+    assert table.soc.tolist() == pytest.approx(SOC_FROM_FULL[:5])
+    # A test that starts at 80 %.
+    table = pulse_resistance_frames(raw, steps, capacity=1.0, soc_start=80)
+    assert table.soc.tolist() == pytest.approx([soc - 20 for soc in SOC_FROM_FULL[:5]])
+
+
+def test_soc_is_counted_over_the_selected_cycles():
+    """A charge that does not fill the cell in cycle 1 does not move the SOC of cycle 2."""
+    raw_1, steps_1 = _hppc("empty", cycle=1, capacity_ah=3.0)
+    raw_2, steps_2 = _hppc("full", cycle=2)  # the counters start from 0 again
+    shift = raw_1.datapoint_num.max() + 1
+    raw_2["datapoint_num"] += shift
+    steps_2[["datapoint_num_first", "datapoint_num_last"]] += shift
+    raw = pd.concat([raw_1, raw_2], ignore_index=True)
+    steps = pd.concat([steps_1, steps_2], ignore_index=True)
+
+    table = pulse_resistance_frames(raw, steps, cycles=[2], soc=True)
+    assert table.soc.tolist() == pytest.approx(SOC_FROM_FULL)
+    # Over both cycles the 3 Ah charge is 100 %.
+    table = pulse_resistance_frames(raw, steps, soc=True)
+    assert table.soc.iloc[9] == pytest.approx(100 - 10 / 3)
+
+
+def test_soc_is_counted_per_test():
+    raw_a, steps_a = _hppc("full", test_id=0)
+    raw_b, steps_b = _hppc("empty", test_id=1, capacity_ah=2.0)
+    table = pulse_resistance_frames(
+        pd.concat([raw_a, raw_b], ignore_index=True), pd.concat([steps_a, steps_b], ignore_index=True), soc=True
+    )
+    assert table.soc.tolist() == pytest.approx(SOC_FROM_FULL + [100 - soc for soc in SOC_FROM_FULL])
+
+
+def test_soc_with_counters_in_milliampere_hours():
+    raw, steps = _hppc()
+    raw[["cumulative_charge_capacity", "cumulative_discharge_capacity"]] *= 1000
+    table = pulse_resistance_frames(raw, steps, capacity=1.0, charge_to_ah=0.001)
+    assert table.soc.tolist() == pytest.approx(SOC_FROM_FULL)
+
+
+def test_soc_with_the_old_column_names():
+    raw, steps = _hppc()
+    raw = raw.rename(
+        columns={
+            "datapoint_num": "data_point",
+            "cycle_num": "cycle_index",
+            "potential": "voltage",
+            "cumulative_charge_capacity": "charge_capacity",
+            "cumulative_discharge_capacity": "discharge_capacity",
+        }
+    )
+    table = pulse_resistance_frames(raw, steps, soc=True)
+    assert table.soc.tolist() == pytest.approx(SOC_FROM_FULL)
+
+
+def test_soc_says_what_is_wrong():
+    raw, steps = _hppc()
+    with pytest.raises(ValueError, match="cumulative_charge_capacity"):
+        pulse_resistance_frames(raw.drop(columns="cumulative_charge_capacity"), steps, soc=True)
+    with pytest.raises(ValueError, match="capacity must be"):
+        pulse_resistance_frames(raw, steps, capacity=0)
+    with pytest.raises(ValueError, match="area must be"):
+        pulse_resistance_frames(raw, steps, area=0)
+
+
+def test_soc_is_empty_when_no_capacity_was_counted():
+    raw, steps = _hppc()
+    raw[["cumulative_charge_capacity", "cumulative_discharge_capacity"]] = 0.0
+    assert pulse_resistance_frames(raw, steps, soc=True).soc.isna().all()
+
+
+@pytest.mark.essential
+def test_resistance_per_area():
+    raw, steps = _frames([REST, _pulse(17.9)])
+    row = pulse_resistance_frames(raw, steps, area=2.5).iloc[0]
+    assert row.r_first_areal == pytest.approx(2.5 * (3.340 - 3.300) / 1.72)
+    assert row.r_10s_areal == pytest.approx(2.5 * row.r_10s)
+    assert np.isnan(row.r_30s_areal)  # censored
+    assert row.r_end_areal == pytest.approx(2.5 * row.r_end)
+
+
+@pytest.fixture
+def ndax_cell(parameters):
+    import cellpy
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return cellpy.get(parameters.nw_nda_file_path, instrument="neware_nda")
+
+
+def test_area_true_takes_the_area_of_the_cell(ndax_cell):
+    ndax_cell.active_electrode_area = "150 mm**2"
+    row = pulse_resistance(ndax_cell, area=True).iloc[0]
+    assert row.r_first_areal == pytest.approx(1.5 * row.r_first)
+
+
+def test_area_true_warns_when_the_cell_has_the_placeholder_area(ndax_cell):
+    from cellpy.readers.opening import PlaceholderMetadataWarning
+
+    with pytest.warns(PlaceholderMetadataWarning, match="area"):
+        pulse_resistance(ndax_cell, area=True)
+
+
+def test_soc_of_a_cell_uses_its_raw_units(ndax_cell):
+    raw = ndax_cell.data.raw
+    in_rest = raw.datapoint_num <= 3601
+    # The file counts in mAh: let 150 mAh be charged before the pulse.
+    raw["cumulative_charge_capacity"] += 150.0
+    raw.loc[in_rest, "cumulative_charge_capacity"] = np.linspace(0, 150, in_rest.sum())
+    row = pulse_resistance(ndax_cell, capacity=1.5, soc_start=20).iloc[0]
+    assert row.soc == pytest.approx(30)
+
+
+def test_soc_when_the_rest_belongs_to_the_cycle_before_the_selected_one():
+    rest_before = (1, 1, "rest", 0.0, lambda t: 3.5, 600)
+    pulse = (2, 2, "discharge", -1.0, lambda t: 3.4, 36)
+    raw, steps = _frames([rest_before, pulse], dt=6.0)
+    raw["cumulative_charge_capacity"] = 0.0
+    raw["cumulative_discharge_capacity"] = np.where(raw.cycle_num == 2, raw.step_time / 3600, 0.0)
+    table = pulse_resistance_frames(raw, steps, cycles=[2], capacity=1.0, soc_start=60)
+    assert table.soc.tolist() == pytest.approx([60])

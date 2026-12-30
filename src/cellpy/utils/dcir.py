@@ -39,11 +39,29 @@ Column                      Meaning
                             peak before t (switched to CV). Then
                             ``v_<t>s`` / ``r_<t>s`` are NaN
 ``v_end``, ``r_end``        last record of the pulse
+``soc``, ``r_..._areal``    on request, see below
 ==========================  ================================================
 
 ``R = (V - v_rest_end) / i_pulse`` in ohms, with both signed, so a normal
 charge or discharge pulse gives a positive value. Units are converted from
 the raw units (V, A, s).
+
+**State of charge and resistance per area (HPPC).** Both are off by default::
+
+    table = pulse_resistance(c, cycles=[3], soc=True, area=True, min_rest=30)
+    table.plot.scatter("soc", "r_10s_areal")
+
+``soc`` is the state of charge in percent at the end of the rest before the
+pulse, from the capacity counters of the tester (charge minus discharge). The
+count runs over one test, or from the first to the last of the selected
+``cycles``. Without more information the highest point of the count is 100 %
+and the lowest is 0 %, so the selection has to take the cell all the way
+between full and empty. Give ``capacity`` (and ``soc_start``) for a test that
+does not. Select only the HPPC cycles: over many cycles, small charge losses
+add up in the count.
+
+``r_first_areal``, ``r_<t>s_areal`` and ``r_end_areal`` are the resistances
+times the electrode area, in ohm cm2.
 
 **Difference from** ``add_step_ir``: that one uses the step table's first
 and last points only, so it has no value at a fixed time and no pulse end.
@@ -56,8 +74,15 @@ logging interval in, not at t = 0.
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 import pandas as pd
+
+from cellpycore.units import calculate_scaler
+
+from cellpy import config
+from cellpy.exporters.ampworks import _increments
 
 _CHARGE = frozenset({"charge", "cv_charge", "taper_charge", "charge_cv"})
 _DISCHARGE = frozenset({"discharge", "cv_discharge", "taper_discharge", "discharge_cv"})
@@ -85,6 +110,11 @@ _RAW_NAMES = {
     "current": ("current",),
     "potential": ("potential", "voltage"),
 }
+_COUNTER_NAMES = {
+    "cycle": ("cycle_num", "cycle", "cycle_index"),
+    "charge": ("cumulative_charge_capacity", "charge_capacity"),
+    "discharge": ("cumulative_discharge_capacity", "discharge_capacity"),
+}
 
 
 def pulse_resistance(
@@ -94,6 +124,11 @@ def pulse_resistance(
     max_pulse=60.0,
     cycles=None,
     cv_fraction=0.9,
+    *,
+    soc=False,
+    capacity=None,
+    soc_start=None,
+    area=None,
 ) -> pd.DataFrame:
     """Per-pulse DC resistance table for a cell.
 
@@ -105,10 +140,26 @@ def pulse_resistance(
         cycles: Optional cycle numbers to keep.
         cv_fraction: A pulse whose current falls below this share of its
             peak before t is censored at t.
+        soc: Add ``soc``, the state of charge (%) right before each pulse.
+            Also added when ``capacity`` or ``soc_start`` is given.
+        capacity: Capacity (Ah) between 0 and 100 %. ``None`` takes the range
+            of the selected data, which must then go between full and empty.
+        soc_start: State of charge (%) where the selected data start. ``None``
+            sets the highest point of the selected data to 100 %.
+        area: Add the resistances per area (ohm cm2). A number is the area in
+            cm2; ``True`` takes ``active_electrode_area`` of the cell.
 
     Returns:
         One row per pulse; see the module docstring. Empty when none match.
+
+    Raises:
+        ValueError: the raw data or step table is empty or lacks a column, or
+            ``capacity`` or ``area`` is not above 0.
     """
+    if area is True:
+        area = _cell_area_cm2(c)
+    elif area is False:
+        area = None
     return pulse_resistance_frames(
         c.data.raw,
         c.data.steps,
@@ -120,6 +171,11 @@ def pulse_resistance(
         voltage_to_v=c.unit_scaler_from_raw("V", "voltage"),
         current_to_a=c.unit_scaler_from_raw("A", "current"),
         time_to_s=c.unit_scaler_from_raw("s", "time"),
+        soc=soc,
+        capacity=capacity,
+        soc_start=soc_start,
+        area=area,
+        charge_to_ah=c.unit_scaler_from_raw("Ah", "charge"),
     )
 
 
@@ -135,8 +191,16 @@ def pulse_resistance_frames(
     voltage_to_v=1.0,
     current_to_a=1.0,
     time_to_s=1.0,
+    soc=False,
+    capacity=None,
+    soc_start=None,
+    area=None,
+    charge_to_ah=1.0,
 ) -> pd.DataFrame:
-    """Frame-level form of `pulse_resistance`; the raw units are scaled by the factors."""
+    """Frame-level form of `pulse_resistance`; the raw units are scaled by the factors.
+
+    ``area`` is a number (cm2) here.
+    """
     if steps is None or len(steps) == 0:
         raise ValueError("pulse_resistance: step table is empty; run make_step_table() first")
     if raw is None or len(raw) == 0:
@@ -144,10 +208,17 @@ def pulse_resistance_frames(
     sc = _resolve(steps, _STEP_NAMES, "steps")
     rc = _resolve(raw, _RAW_NAMES, "raw")
     times = tuple(float(t) for t in times)
+    soc = soc or capacity is not None or soc_start is not None
+    if soc:
+        rc.update(_resolve(raw, _COUNTER_NAMES, "raw"))
+    for name, value in (("capacity", capacity), ("area", area)):
+        if value is not None and not value > 0:
+            raise ValueError(f"pulse_resistance: {name} must be above 0, not {value!r}")
 
     rows = []
     for test_id, group in _steps_by_test(steps, sc):
         raw_test = _raw_for_test(raw, rc, test_id)
+        soc_at = _soc_by_datapoint(raw_test, rc, cycles, capacity, soc_start, charge_to_ah) if soc else None
         for k in range(len(group)):
             step = group.iloc[k]
             direction = _direction(step[sc["step_type"]])
@@ -174,8 +245,15 @@ def pulse_resistance_frames(
                 rest_duration=rest_duration,
                 pulse_duration=duration,
             )
+            if soc:
+                # The rest can lie in the cycle before the first selected one.
+                record["soc"] = soc_at.asof(max(rest_last[sc["last"]], soc_at.index[0]))
             rows.append(record)
-    return pd.DataFrame(rows, columns=_columns(times))
+    table = pd.DataFrame(rows, columns=_columns(times, soc=soc))
+    if area is not None:
+        for name in ["r_first", *(f"r_{_time_label(t)}" for t in times), "r_end"]:
+            table[f"{name}_areal"] = table[name] * area
+    return table
 
 
 # ----------------------------------------------------------------- pieces
@@ -211,6 +289,41 @@ def _rest_before(group, k, sc, current_to_a, time_to_s):
             last = rest
         j -= 1
     return total, last
+
+
+def _cell_area_cm2(c) -> float:
+    """Electrode area of the cell in cm2, with a warning when it is the placeholder."""
+    from cellpy.readers.opening import PlaceholderMetadataWarning
+
+    area = c.active_electrode_area
+    if area == config.defaults.cell_info.active_electrode_area:
+        warnings.warn(
+            f"The electrode area of this cell is {area}, which is also the placeholder for a missing area. "
+            "If it is not the real area, set c.active_electrode_area or pass area= (cm2).",
+            PlaceholderMetadataWarning,
+            stacklevel=3,
+        )
+    return area * calculate_scaler(c.cellpy_units.area, "cm**2")
+
+
+def _soc_by_datapoint(raw, rc, cycles, capacity, soc_start, charge_to_ah) -> pd.Series:
+    """State of charge (%) at each record of one test, from the first to the last selected cycle."""
+    if cycles is not None:
+        selected = np.flatnonzero(raw[rc["cycle"]].isin(list(cycles)))
+        raw = raw.iloc[selected[0] : selected[-1] + 1] if len(selected) else raw.iloc[:0]
+    cycle = raw[rc["cycle"]]
+    charged = _increments(raw[rc["charge"]], cycle).cumsum()
+    discharged = _increments(raw[rc["discharge"]], cycle).cumsum()
+    balance = ((charged - discharged) * charge_to_ah).set_axis(raw[rc["datapoint"]].to_numpy())
+    if balance.empty:
+        return balance
+    if capacity is None:
+        capacity = balance.max() - balance.min()
+        if not capacity > 0:
+            return balance * np.nan
+    if soc_start is None:
+        return 100.0 + 100.0 * (balance - balance.max()) / capacity
+    return soc_start + 100.0 * (balance - balance.iloc[0]) / capacity
 
 
 def _pulse_row(step, sc, raw, rc, rest_last, times, cv_fraction, v_to_v, i_to_a, t_to_s):
@@ -261,13 +374,14 @@ def _pulse_row(step, sc, raw, rc, rest_last, times, cv_fraction, v_to_v, i_to_a,
     return record
 
 
-def _columns(times):
+def _columns(times, soc=False):
     columns = [
         "test_id",
         "cycle_num",
         "step_num",
         "direction",
         "rest_duration",
+        *(["soc"] if soc else []),
         "v_rest_end",
         "i_pulse",
         "pulse_duration",

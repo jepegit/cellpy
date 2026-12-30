@@ -281,6 +281,10 @@ Useful methods on `CellpyCell` (non-exhaustive):
   → one row per rest-then-pulse step: `r_first`, `r_<t>s`, `censored_<t>s`
   (pulse ended or went CV before t), `r_end`, `v_rest_end`, `i_pulse`, in Ω
   from the rest-end voltage. Raw-row based; `add_step_ir` is step-table based.
+  HPPC: `soc=True` adds `soc` (%) before each pulse, `area=True` (or cm²) adds
+  `r_*_areal` (Ω cm²). Select the HPPC cycles (`cycles=[3]`) and lower
+  `min_rest` for 40 s rests. Default SOC assumes the selection spans full to
+  empty; else pass `capacity=` (Ah) and `soc_start=` (%).
 - GITT: `from cellpy import gitt` then `gitt.pulses(c, cycles=5,
   radius=1.8e-6)` (radius in m) → one row per pulse: `capacity` (Ah), `v_eq`
   (last rest voltage before it), `diffusivity` (m²/s), `d_over_r2` (also

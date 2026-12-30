@@ -348,6 +348,36 @@ does both), so `r_first` can be the value one logging interval in. Step
 durations come from `step_time_last - step_time_first`; `step_time_delta` is a
 percentage.
 
+### HPPC: state of charge and resistance per area
+
+An HPPC test (hybrid pulse power characterization) repeats short pulses at
+several states of charge. Ask for the state of charge at each pulse with `soc`
+and for the resistance per electrode area with `area`:
+
+```python
+table = pulse_resistance(c, cycles=[3], times=(5.0, 10.0), min_rest=30, soc=True, area=True)
+table.plot.scatter("soc", "r_10s_areal")
+```
+
+HPPC tests often have only 40 s of rest between the discharge and the charge
+pulse. Set `min_rest` below that, or the charge pulses are left out.
+
+| Argument | What it does |
+|---|---|
+| `soc=True` | adds `soc`, the state of charge in percent at the end of the rest before the pulse |
+| `capacity` | capacity in Ah between 0 and 100 %. Default: the range of the selected data |
+| `soc_start` | state of charge in percent where the selected data start. Default: the highest point of the selected data is 100 % |
+| `area` | adds `r_first_areal`, `r_<t>s_areal` and `r_end_areal` in Ω cm². `True` uses `c.active_electrode_area`; a number is the area in cm² |
+
+The state of charge is counted from the tester's capacity counters, per test,
+from the first to the last of the selected `cycles`. With the defaults the
+selection must take the cell all the way between full and empty, otherwise the
+values are wrong. For a test that stops earlier, give `capacity`, and
+`soc_start` if it does not start full. Select only the HPPC cycles, because
+small charge losses add up over many cycles.
+
+`area=True` warns when the cell has the placeholder area of 1.0 cm².
+
 ## See also
 
 - [Summary columns](../reference/summary_columns.md) — what the step table
