@@ -304,6 +304,15 @@ Quick facts:
   type `eis`. No fitting: `cellpy.exporters.to_eis_arrays(c, spectrum=1)` →
   `(frequencies, z)` for impedance.py / pyimpspec; `to_eis_csv(c, folder)`.
   EIS-only files and spectra from another instrument are not read yet.
+- PyBaMM: `from cellpy.exporters import ...`, all in PyBaMM's units and signs
+  (discharge current positive): `to_pybamm_drive_cycle(c, cycles=2)` → array
+  (s, A) for `pybamm.step.current(...)`; `to_pybamm_steps(c, cycles)` → one
+  tuple of step texts per cycle, read from the data (a guess at the protocol);
+  `to_pybamm_experiment(c, cycles, **kwargs)` → `pybamm.Experiment` (the only
+  one that imports pybamm); `to_pybamm_data(c, cycles)` → frame (`Time [s]`,
+  `Current [A]`, `Voltage [V]`, `Discharge capacity [A.h]`, `Cycle`, `Step`);
+  `to_pybamm_ocp(half_cell, cycle, direction, stoichiometry=(start, end))` →
+  array (stoichiometry, V).
 - ICA/DVA: `from cellpy import ica` then `ica.dqdv(c)` / `ica.dvdq(c)`.
   Recipe: `opts = ica.IcaOptions(...)` then `options=opts` (or one-off kwargs).
   Plot: `from cellpy.plotting import ica_plot, dva_plot`.

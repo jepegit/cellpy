@@ -107,6 +107,7 @@ nav = [
             { "ICA and DVA" = "api/ica.md" },
             { "GITT" = "api/gitt.md" },
             { "Impedance spectra (EIS)" = "api/eis.md" },
+            { "PyBaMM" = "api/pybamm.md" },
             { "Plotting" = "api/plotting.md" },
             { "Readers" = "api/readers.md" },
             { "Instruments" = "api/instruments.md" },
