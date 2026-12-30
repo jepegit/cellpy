@@ -67,6 +67,13 @@ class ResetGranularityWarning(UserWarning):
     """
 
 
+class OverlappingTestsWarning(UserWarning):
+    """Tests that a loader joins as one resumed test ran at the same time.
+
+    ``cellpy.get`` lets this one through too.
+    """
+
+
 @dataclass(frozen=True, eq=False)
 class ResetState:
     """What `normalize_reset_granularity` needs to know beyond the chunk it

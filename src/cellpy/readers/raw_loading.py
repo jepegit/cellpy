@@ -430,7 +430,7 @@ def read_raw_tests(
         list of ``(LoaderResult, Data)`` pairs, in the loader's order.
     """
     from cellpy.readers.instruments.binding import ContractLoaderBinding
-    from cellpy.readers.instruments.harmonize import ResetGranularityWarning
+    from cellpy.readers.instruments.harmonize import OverlappingTestsWarning, ResetGranularityWarning
     from cellpy.readers.instruments.legacy_adapter import read_legacy
     from cellpy.readers.thread_warnings import capture
 
@@ -457,7 +457,7 @@ def read_raw_tests(
                 )
             ]
     for item in caught:
-        if issubclass(item.category, ResetGranularityWarning):
+        if issubclass(item.category, (ResetGranularityWarning, OverlappingTestsWarning)):
             warnings.warn(item.message, stacklevel=3)
     if not tests:
         raise EmptyRawFile(f"Could not read any data from {file_name}. Aborting.")

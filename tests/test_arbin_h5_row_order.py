@@ -7,7 +7,7 @@ import pytest
 
 import cellpy
 from cellpy.readers.instruments.arbin_sql_h5 import join_resumed_segments
-from cellpy.readers.instruments.harmonize import ResetGranularityWarning
+from cellpy.readers.instruments.harmonize import OverlappingTestsWarning, ResetGranularityWarning
 
 CHARGE = 0.0032  # Ah
 DISCHARGE = 0.0034
@@ -97,22 +97,79 @@ def test_a_moved_block_gives_the_same_cell(tmp_path, data, moved):
     assert cell.data.meta_common.start_datetime == expected.data.meta_common.start_datetime
 
 
+def _restarted(start_gap=60.0):
+    """Two runs under one Test_ID, both from data point 1."""
+    first = _data()
+    second = _data(first_cycle=3, start=first["Test_Time"].iloc[-1] + start_gap)
+    return pd.concat([first, second], ignore_index=True)
+
+
 @pytest.mark.essential
-def test_repeated_data_points_are_ordered_by_time():
-    """Two runs under one Test_ID, both from data point 1, must not be mixed."""
-    first = _data()
-    second = _data(first_cycle=3, start=first["Test_Time"].iloc[-1] + 60)
-    in_order = pd.concat([first, second], ignore_index=True)
-    joined = join_resumed_segments(_move_to_end(in_order, 10, 50))
-    pd.testing.assert_frame_equal(joined, in_order)
+@pytest.mark.parametrize("start_gap", [60.0, 0.0], ids=["later", "same_time"])
+@pytest.mark.parametrize(
+    "rearrange",
+    [
+        lambda data: data,
+        lambda data: _move_to_end(data, 10, 50),
+        lambda data: data.sort_values("Data_Point", kind="stable"),
+    ],
+    ids=["in_order", "moved_block", "interleaved"],
+)
+def test_repeated_data_points_are_ordered_by_time(rearrange, start_gap):
+    in_order = _restarted(start_gap)
+    joined = join_resumed_segments(rearrange(in_order))
+    numbered = in_order.assign(Data_Point=range(1, len(in_order) + 1))
+    pd.testing.assert_frame_equal(joined, numbered)
 
 
-def test_a_restart_at_the_same_time_is_left_alone():
-    """The second run starts at the time of the last row of the first run."""
-    first = _data()
-    second = _data(first_cycle=3, start=first["Test_Time"].iloc[-1])
-    in_order = pd.concat([first, second], ignore_index=True)
-    pd.testing.assert_frame_equal(join_resumed_segments(in_order), in_order)
+@pytest.mark.essential
+@pytest.mark.parametrize("interleaved", [False, True])
+def test_data_points_that_go_back_inside_a_cycle(tmp_path, interleaved):
+    """The summary reads the row with the highest data point in each cycle."""
+    expected, _ = _load(tmp_path / "ordered.h5", _data())
+    data = _data()
+    data.loc[110:, "Data_Point"] -= 100
+    if interleaved:
+        data = data.sort_values("Data_Point", kind="stable")
+    cell, messages = _load(tmp_path / "back.h5", data)
+    assert messages == []
+    pd.testing.assert_frame_equal(cell.data.raw, expected.data.raw)
+    pd.testing.assert_frame_equal(cell.data.summary, expected.data.summary)
+
+
+def _overlap_messages(path, *tests):
+    with pd.HDFStore(path, mode="w") as store:
+        store.put("data_df", pd.concat(tests, ignore_index=True))
+        store.put("info_df", pd.DataFrame({"Test_ID": [1], "IV_Ch_ID": [2], "SpecificMASS": [1.0]}))
+        store.put("stat_df", pd.DataFrame({"Test_ID": [1]}))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        cellpy.get(path, instrument="arbin_sql_h5", mass=1.0)
+    return [str(w.message) for w in caught if issubclass(w.category, OverlappingTestsWarning)]
+
+
+@pytest.mark.essential
+def test_tests_that_ran_at_the_same_time_give_a_warning(tmp_path):
+    messages = _overlap_messages(tmp_path / "parallel.h5", _data(test_id=737), _data(test_id=738, start=1000.0))
+    assert len(messages) == 1
+    assert "Test_ID 737 and 738 (from 2026-" in messages[0]
+
+
+def test_a_short_test_inside_a_long_one_gives_a_warning(tmp_path):
+    long, after = _data(test_id=1), _data(test_id=3, first_cycle=3, start=1e6)
+    short = _data(test_id=2, start=5000.0).head(5)
+    messages = _overlap_messages(tmp_path / "inside.h5", long, short, after)
+    assert len(messages) == 1
+    assert "1 and 2 (" in messages[0]
+    assert " 3 (" not in messages[0]
+
+
+@pytest.mark.parametrize("rows", [0, 1])
+def test_a_resumed_test_gives_no_overlap_warning(tmp_path, rows):
+    """One late row of the stopped test is let through."""
+    first = _data(test_id=1)
+    start = first["Test_Time"].iloc[-1 - rows] + 1
+    assert _overlap_messages(tmp_path / "resumed.h5", first, _data(test_id=2, first_cycle=3, start=start)) == []
 
 
 def test_rows_in_order_are_left_alone():
