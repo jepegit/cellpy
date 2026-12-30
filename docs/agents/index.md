@@ -230,6 +230,10 @@ Useful methods on `CellpyCell` (non-exhaustive):
   signed `z_imag`) and `eis.get_eis_spectra(c)` (one row per sweep);
   `cellpy.exporters.to_eis_arrays(c, spectrum=1)` gives `(frequencies, z)`
   for an EIS library (see [Get impedance spectra](../guides/eis.md))
+- PyBaMM — `from cellpy.exporters import to_pybamm_drive_cycle, to_pybamm_steps,
+  to_pybamm_experiment, to_pybamm_data, to_pybamm_ocp`; PyBaMM's units and
+  signs (discharge current positive). See
+  [Get your data out](../guides/exporting.md#pybamm-run-a-model-on-your-measurement)
 - `make_step_table()` / `make_summary()` — usually already run by `get`
   (`find_ir=True` so `ir_charge` / `ir_discharge` exist for `b.plot(ir=True)`)
 - `add_soc()` — opt-in coulomb-SOC / Ah-balance summary columns

@@ -24,6 +24,7 @@ you already know what you want and need the signature.
 | Incremental capacity / DVA | [ICA and DVA](ica.md) — `dqdv`, `dvdq`, `IcaOptions` |
 | GITT pulses and diffusivity | [GITT](gitt.md) — `pulses` |
 | Impedance sweeps in a cycling file | [Impedance spectra (EIS)](eis.md) — `get_eis`, `get_eis_spectra`, `to_eis_arrays` |
+| Data for a PyBaMM simulation | [PyBaMM](pybamm.md) — `to_pybamm_drive_cycle`, `to_pybamm_steps`, `to_pybamm_data`, `to_pybamm_ocp` |
 | Plot a cell or collection | [Plotting](plotting.md) (`summary_plot`, `raw_plot`, `ica_plot`, `dva_plot`, ...) |
 | Helpers (OCV, …) | [Utils](utils.md) |
 | Configuration and column schemas | [Parameters and config](parameters.md) |
