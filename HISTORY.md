@@ -1,5 +1,26 @@
 # History
 
+## [2.4.6] - 2026-12-30
+
+<!-- changelog-ids: c1d7e93b5a08 a84f0c6e19d2 -->
+
+Bug fixes only. Depends on `cellpycore==0.2.9`. The bugs are also in 2.4.5 and
+earlier, and in 2.3.
+
+### Fixes that change your numbers
+
+Cells already saved from affected files keep the old numbers. Load them again
+from the raw file and save them. `update()` does nothing when the raw file is
+unchanged.
+
+- Arbin `.h5` exports with a block of rows out of order gave too low capacities
+  in the summary. The rows are now put in order when the file is loaded. (#1512)
+- A capacity or energy counter that the tester sets back to 0 once inside a
+  cycle, and that counts nothing more there, keeps its value, with a warning.
+  The summary used to show 0 for it. PEC csv files are not changed. (#1498)
+- A counter that carries over into a cycle and is set back to 0 later in that
+  cycle no longer gives a capacity that is too low or negative. (#1498)
+
 ## [2.4.5] - 2026-12-30
 
 <!-- changelog-ids: 8c41f7e02b9d -->
