@@ -84,8 +84,9 @@ frame = ica.dqdv(
 
 - Every bit of measured charge ends up in one of the bins, so the sum of
   `dqdv` times the bin width is the capacity of the half-cycle.
-- It handles noise and small voltage reversals. Differentiating the
-  interpolated curve can then give large spikes, also with the wrong sign.
+- It handles a voltage that goes back, from noise or from a second step at
+  another current. Differentiating the interpolated curve can then give large
+  spikes, also with the wrong sign.
 - The charge between two points is shared between the bins they span, so bins
   narrower than the point spacing are not empty. On a curve without reversals
   the two methods therefore agree closely.
@@ -93,6 +94,11 @@ frame = ica.dqdv(
   resolution of the tester only show that resolution.
 - Charge passed at constant voltage (a CV step) lands in the bins at that
   voltage and gives a tall peak at the end of the curve.
+
+<figure markdown>
+  ![dQ/dV of one discharge made with both methods: the default method has large spikes of both signs near 3.2 V, the histogram has one small peak there](figures/ica_hist_vs_diff.png){ loading=lazy }
+  <figcaption>The same full-cell discharge with 5 mV steps and no smoothing. It has two steps: down to 3.0 V, then a second one at lower current, where the voltage is back near 3.2 V. The default method cannot place the charge of the second step (4.5 %). The histogram puts it at 3.2 V, so that peak comes from the test protocol and not from the material.</figcaption>
+</figure>
 
 Smoothing (`post_smoothing`, `voltage_fwhm`) and `normalize` work as for
 `"diff"` and are on by default. The options for interpolation and
