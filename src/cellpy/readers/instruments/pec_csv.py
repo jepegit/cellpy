@@ -918,6 +918,7 @@ class PecCsvReader:
             # harmonize() only has to derive epoch_time_utc from it.
             datetime_kind="datetime",
             reset_state=None if chunked is None else chunked.reset_state(column_map),
+            keep_restarted_counters=False,
         )
 
     def _rename_to_canonical(self, df, pec_columns):

@@ -153,6 +153,26 @@ c = cellpy.read_frames(
 c.data.summary  # only those cycles / columns (+ test_id when injected)
 ```
 
+To check a local cycling export before choosing a reader, request a layout hint.
+
+```python
+from cellpy.readers.csv_inspection import inspect_csv
+
+hint = inspect_csv(path)
+print(hint.status, hint.instrument, hint.models, hint.reason)
+```
+
+The inspector compares the first 100 physical lines within 64 KiB with PEC,
+Neware, Maccor and BatMo layouts. It reads one extra byte to detect truncation.
+A `match` means a single header configuration and a first record of the
+expected width. Names in `models` on a match are aliases. For `choose_cell`,
+list the cells with `cellpy.readers.instruments.pec_csv.list_pec_csv_cells(path)`
+and pass the intended `cell=` explicitly. On `unknown`, `incomplete`,
+`ambiguous` or `header_only`, check the export with the lab before loading.
+The one-based `header_line` counts blank lines and can differ from a reader's
+`skiprows` after preprocessing. Inspection leaves `cellpy.get` unchanged.
+Confirm the reader, units and data values separately.
+
 Build an ingestion form for a picked instrument (shared `cellpy.get` meta knobs today):
 
 ```python
@@ -223,6 +243,9 @@ Useful methods on `CellpyCell` (non-exhaustive):
   a `UserWarning` names the columns and how many cycles carried over (#989).
   `.cellpy` files written by cellpy ≤ 2.1.5 keep the un-rebased raw —
   regenerate them from raw (`batch.load(..., force_raw_file=True)`).
+  A counter that the tester zeroes once inside a cycle and that counts nothing
+  more there keeps its value; if it counts on, cellpy only warns
+  (`ResetGranularityWarning` names cycle and data point). Not for PEC csv.
 - ICA / DVA — `from cellpy import ica` then `ica.dqdv(c)` / `ica.dvdq(c)`
   (see [Compute ICA / DVA](../guides/ica.md))
 - Impedance sweeps inside a cycling file (Bio-Logic Modulo Bat) —
