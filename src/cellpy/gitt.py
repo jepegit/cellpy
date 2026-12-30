@@ -79,6 +79,8 @@ _REST_SHARE = 1e-3
 _CONSTANT_SHARE = 0.9
 # The drift is measured over this last share of the rest.
 _DRIFT_SHARE = 0.2
+# Logging is regular if an interval is at most this many times the next one.
+_REGULAR_INTERVAL = 1.5
 # A straight line through two points has no residuals to judge it by.
 _MIN_FIT_POINTS = 3
 # Larger than any battery particle or electrode, so the radius was not given in metres.
@@ -268,9 +270,13 @@ def _split_by_current(records: _Records, zero_below: Optional[float]) -> list[_R
     stops = np.r_[starts[1:], len(signs)]
     runs = []
     for start, stop in zip(starts, stops, strict=True):
-        switched_on, switched_off = _switch_time(records, start), _switch_time(records, stop)
-        t_start = records.time[start] if switched_on is None else switched_on
-        t_stop = records.time[stop - 1] if switched_off is None else switched_off
+        t_start, t_stop = _switch_time(records, start), _switch_time(records, stop)
+        if t_start is None:
+            t_start = records.time[start]
+        if t_stop is None:
+            # A rest lasts until current is seen. A pulse is only known to last to its last record.
+            until_next = signs[start] == 0 and stop < len(signs)
+            t_stop = records.time[stop if until_next else stop - 1]
         runs.append(_Run(start, stop, signs[start], t_start, t_stop))
     return runs
 
@@ -279,20 +285,24 @@ def _switch_time(records: _Records, first: int) -> Optional[float]:
     """When the current was switched between record ``first - 1`` and ``first``.
 
     The current is switched where a step begins, which can be some time before
-    the first record with the new current. None if the step time does not tell.
+    the first record with the new current. None if the records do not tell.
     """
-    if first == 0 or first == len(records.time):
+    time, step = records.time, records.step
+    if first == 0 or first == len(time):
         return None
-    step_start = records.time[first] - records.step_time[first]
-    previous = records.time[first - 1]
-    gap = records.time[first] - previous
-    if previous <= step_start <= records.time[first]:
+    previous = time[first - 1]
+    step_start = time[first] - records.step_time[first]
+    new_step = step[first] != step[first - 1] or step_start > previous
+    if new_step and previous <= step_start <= time[first]:
         return step_start
-    # The step can begin with a record that still has the old current. Much
-    # longer than that, and the current was switched in the middle of the step.
-    if previous - gap <= step_start < previous:
-        return previous
-    return None
+
+    # The step can begin with a record that still has the old current. That one
+    # marks the switch if the logging interval is regular. A longer gap means
+    # that the tester logged the switch itself, in the middle of the step.
+    gap = time[first] - previous
+    begins_the_step = previous - gap <= step_start <= previous
+    regular = first + 1 < len(time) and gap <= _REGULAR_INTERVAL * (time[first + 1] - time[first])
+    return previous if begins_the_step and regular else None
 
 
 def _charge(records: _Records, run: _Run) -> float:

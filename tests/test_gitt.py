@@ -146,6 +146,22 @@ def test_start_is_the_first_record_when_a_step_holds_both_rest_and_pulse():
     assert gitt.pulses(_cell(raw))["time"].tolist() == [REST + 10]
 
 
+def test_start_when_the_current_is_switched_inside_a_sparsely_logged_step():
+    # Step 3 begins with a rest that has only one record, 10 s into the step.
+    raw = _gitt_raw([1, 1], every=2.0)
+    pulse = raw.step == 4
+    switch = raw.time[pulse].iloc[0]
+    in_rest = (raw.step == 3) & (raw.step_time > 3600)
+    raw.loc[in_rest, "step_time"] -= 3600
+    raw.loc[pulse, "step_time"] += 3600
+    raw.loc[in_rest | pulse, "step"] = 4
+    raw = raw[~in_rest | (raw.step_time == 10)]
+
+    table = gitt.pulses(_cell(raw))
+    assert table["time"].iloc[1] == switch
+    assert table["rest_before"].iloc[1] == pytest.approx(REST, abs=2)
+
+
 def test_radius_of_a_thick_flat_electrode():
     assert gitt.pulses(_cell(_gitt_raw([1])), radius=3 * 5e-4)["diffusivity"].notna().all()
 
