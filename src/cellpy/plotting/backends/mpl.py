@@ -132,6 +132,12 @@ class MatplotlibBackend:
         """Build matplotlib figure via seaborn styling/faceting helpers.
 
         Args:
+            data: the tidy frame.
+            prepared_data_info: labels and numbers from the data preparer.
+            config: the ``SummaryPlotConfig``.
+            additional_kwargs: options that ``summary_plot`` does not know.
+                The ones that are not used here are sent to ``seaborn.relplot``.
+            c: the cell.
         """
         if not _seaborn_available():
             warnings.warn(
@@ -139,126 +145,43 @@ class MatplotlibBackend:
             )
             return data
 
-        import seaborn as sns
         import matplotlib.pyplot as plt
 
-        # Extract seaborn-specific parameters
-        seaborn_facecolor = additional_kwargs.pop("seaborn_facecolor", "#EAEAF2")
-        seaborn_edgecolor = additional_kwargs.pop("seaborn_edgecolor", "black")
-        seaborn_style_dict_default = {
-            "axes.facecolor": seaborn_facecolor,
-            "axes.edgecolor": seaborn_edgecolor,
-        }
-        seaborn_style_dict = additional_kwargs.pop(
-            "seaborn_style_dict", seaborn_style_dict_default
-        )
-        seaborn_marker_size = additional_kwargs.pop("seaborn_marker_size", 7)
-        xlim_formation = additional_kwargs.pop(
-            "xlim_formation", (0.6, config.formation_cycles + 0.4)
-        )
-
-        # Set default title if not provided
-        title = config.title
-        if title is None:
-            title = f"Summary {c.cell_name}"
+        self._set_seaborn_style(config, additional_kwargs)
+        marker_size = additional_kwargs.pop("seaborn_marker_size", 7)
+        xlim_formation = additional_kwargs.pop("xlim_formation", (0.6, config.formation_cycles + 0.4))
 
         x = config.x if config.x is not None else c.schema.summary.cycle_num
         y = config.y
-        number_of_rows = prepared_data_info["number_of_rows"]
         x_label = prepared_data_info["x_label"]
         y_label = prepared_data_info["y_label"]
-        max_cycle = prepared_data_info["max_cycle"]
-        max_val_normalized_col = prepared_data_info["max_val_normalized_col"]
 
-        # Set up seaborn
-        sns.set_style(config.seaborn_style, seaborn_style_dict)
-        sns.set_palette(config.seaborn_palette)
-        sns.set_context(additional_kwargs.pop("seaborn_context", "notebook"))
-
-        # Configure facet and gridspec kwargs
-        facet_kws = dict(despine=False, sharex=False, sharey=False)
         gridspec_kws = dict(hspace=0.07)
-
-        # Configure columns for formation cycles
-        col_id = None
-        if config.show_formation and self.col_id in data.columns:
-            additional_kwargs["col"] = self.col_id
-            number_of_cols = 2
-            col_id = self.col_id
-            gridspec_kws["width_ratios"] = additional_kwargs.pop("width_ratios", [1, 6])
-            gridspec_kws["wspace"] = additional_kwargs.pop("wspace", 0.02)
-        else:
-            number_of_cols = 1
-
-        # Configure rows
-        # Note: number_of_rows from prepared_data_info is the expected number,
-        # but we need to verify it matches the actual data
-        row_id = None
-        if not config.split:
-            number_of_rows = 1
-            logger.debug("split=False, setting number_of_rows=1")
-        else:
-            row_id = self.row
-            if self.row in data.columns:
-                additional_kwargs["row"] = self.row
-                actual_number_of_rows = data[self.row].nunique()
-                # Use the actual number from data, but log if it differs from expected
-                if actual_number_of_rows != number_of_rows:
-                    logger.warning(
-                        f"Number of rows mismatch: expected {number_of_rows} from data preparer, "
-                        f"but data has {actual_number_of_rows} unique row values. Using {actual_number_of_rows}."
-                    )
-                number_of_rows = actual_number_of_rows
-                logger.debug(
-                    f"split=True, row column '{self.row}' found, number_of_rows={number_of_rows}"
-                )
+        number_of_cols, col_id = self._choose_columns(data, config, additional_kwargs, gridspec_kws)
+        number_of_rows, row_id = self._choose_rows(
+            data, config, additional_kwargs, prepared_data_info["number_of_rows"]
+        )
+        # The plots with something else than capacity in row 0 give it a smaller height.
+        if _has_special_top_row(y):
+            if number_of_rows == 2:
+                gridspec_kws["height_ratios"] = [1, 4]
             else:
-                # If split=True but row column doesn't exist, fall back to 1 row
-                logger.warning(
-                    f"split=True but row column '{self.row}' not found in data. "
-                    f"Expected {number_of_rows} rows but falling back to 1 row."
-                )
-                number_of_rows = 1
                 logger.debug(
-                    f"split=True but row column '{self.row}' not found, setting number_of_rows=1"
+                    f"Special-top-row plot with {number_of_rows} rows - not setting height_ratios"
                 )
 
-        # Calculate plot properties
-        plot_type = (
-            "fullcell_standard" if y.startswith("fullcell_standard_") else "default"
-        )
-        seaborn_plot_height, seaborn_plot_aspect = (
-            self._calculate_seaborn_plot_properties(
-                number_of_rows, number_of_cols, plot_type
-            )
-        )
-        seaborn_plot_height = additional_kwargs.pop(
-            "seaborn_plot_height", seaborn_plot_height
-        )
-        seaborn_plot_aspect = additional_kwargs.pop(
-            "seaborn_plot_aspect", seaborn_plot_aspect
-        )
+        plot_type = "fullcell_standard" if y.startswith("fullcell_standard_") else "default"
+        height, aspect = self._calculate_seaborn_plot_properties(number_of_rows, number_of_cols, plot_type)
+        height = additional_kwargs.pop("seaborn_plot_height", height)
+        aspect = additional_kwargs.pop("seaborn_plot_aspect", aspect)
 
-        # Calculate axis limits
-        eff_lim = config.ce_range
-        if eff_lim is None:
-            eff_lim = self._calculate_efficiency_limits(data)
-
-        x_range = config.x_range
-        if x_range is None:
-            cycle_range = max_cycle - config.formation_cycles
-            if cycle_range <= 0:
-                cycle_range = 10  # arbitrary value
-            x_range = (
-                config.formation_cycles + 1 - 0.02 * abs(cycle_range),
-                max_cycle + 0.02 * abs(cycle_range),
-            )
-
-        y_range = config.y_range
-        if y_range is None:
-            y_range = self._calculate_y_range(data)
-
-        # Build info_dicts for axis configuration
+        eff_lim = config.ce_range if config.ce_range is not None else self._calculate_efficiency_limits(data)
+        x_range = (
+            config.x_range
+            if config.x_range is not None
+            else self._calculate_x_range(prepared_data_info["max_cycle"], config.formation_cycles)
+        )
+        y_range = config.y_range if config.y_range is not None else self._calculate_y_range(data)
         info_dicts = self._build_axis_info_dicts(
             y,
             config,
@@ -269,46 +192,133 @@ class MatplotlibBackend:
             xlim_formation,
             x_label,
             y_label,
-            max_val_normalized_col,
+            prepared_data_info["max_val_normalized_col"],
             c,
         )
 
-        # Configure facet_kws based on plot type. ``_efficiency`` and
-        # ``_with_rate`` share the same row-0-is-different layout:
-        # disable shared y-axis and give the top row a smaller height.
-        is_efficiency_plot = y.endswith("_efficiency")
-        is_special_top_row = _has_special_top_row(y)
-        if is_special_top_row:
-            facet_kws["sharey"] = False
-            if number_of_rows == 2:
-                gridspec_kws["height_ratios"] = [1, 4]
-            else:
-                logger.debug(
-                    f"Special-top-row plot with {number_of_rows} rows - not setting height_ratios"
-                )
-
-        facet_kws["gridspec_kws"] = gridspec_kws
-
-        # Log configuration for debugging
-        logger.debug("Seaborn plot configuration:")
-        logger.debug(
-            f"  y={y}, split={config.split}, number_of_rows={number_of_rows}, number_of_cols={number_of_cols}"
+        self._log_plot_configuration(
+            config, number_of_rows, number_of_cols, row_id, col_id, gridspec_kws, additional_kwargs
         )
-        logger.debug(f"  row_id={row_id}, col_id={col_id}")
-        logger.debug(f"  is_efficiency_plot={is_efficiency_plot}")
-        logger.debug(f"  gridspec_kws={gridspec_kws}")
-        logger.debug(f"  additional_kwargs keys: {list(additional_kwargs.keys())}")
-        if config.verbose:
-            logger.info("Seaborn plot configuration:")
-            logger.info(
-                f"  y={y}, number_of_rows={number_of_rows}, number_of_cols={number_of_cols}"
-            )
-            logger.info(f"  row_id={row_id}, col_id={col_id}")
-            logger.info(f"  is_efficiency_plot={is_efficiency_plot}")
-            logger.info(f"  gridspec_kws={gridspec_kws}")
-            logger.info(f"  additional_kwargs keys: {list(additional_kwargs.keys())}")
+        sns_fig = self._draw_facets(data, x, config, height, aspect, gridspec_kws, additional_kwargs)
+        sns_fig.set_axis_labels(x_label, y_label)
+        if config.auto_convert_legend_labels and config.show_legend:
+            self._convert_legend_labels(sns_fig)
+        self._style_lines(sns_fig, config, marker_size)
 
-        # Create the plot
+        # Clean up axes and set title
+        fig = sns_fig.figure
+        self._clean_up_axis(fig, info_dicts=info_dicts, row_id=row_id, col_id=col_id)
+        fig.align_ylabels()
+        title = config.title if config.title is not None else f"Summary {c.cell_name}"
+        _hack_to_position_legend = {1: 0.97, 2: 0.95, 3: 0.92, 4: 0.92, 5: 0.92}
+        fig.suptitle(title, y=_hack_to_position_legend.get(number_of_rows, 0.92))
+
+        plt.close(fig)
+        return fig
+
+    # The helpers below take the options they know out of ``additional_kwargs``,
+    # because the rest of it is sent to ``seaborn.relplot``.
+
+    @staticmethod
+    def _set_seaborn_style(config: Any, additional_kwargs: dict) -> None:
+        """Set the seaborn style, palette and context."""
+        import seaborn as sns
+
+        default_style = {
+            "axes.facecolor": additional_kwargs.pop("seaborn_facecolor", "#EAEAF2"),
+            "axes.edgecolor": additional_kwargs.pop("seaborn_edgecolor", "black"),
+        }
+        sns.set_style(config.seaborn_style, additional_kwargs.pop("seaborn_style_dict", default_style))
+        sns.set_palette(config.seaborn_palette)
+        sns.set_context(additional_kwargs.pop("seaborn_context", "notebook"))
+
+    def _choose_columns(
+        self, data: Any, config: Any, additional_kwargs: dict, gridspec_kws: dict
+    ) -> tuple[int, Optional[str]]:
+        """Number of columns, and the data column that decides them.
+
+        There are two if the formation cycles are shown for themselves. The
+        facet and its widths are added to ``additional_kwargs`` and
+        ``gridspec_kws``.
+        """
+        if not (config.show_formation and self.col_id in data.columns):
+            return 1, None
+        additional_kwargs["col"] = self.col_id
+        gridspec_kws["width_ratios"] = additional_kwargs.pop("width_ratios", [1, 6])
+        gridspec_kws["wspace"] = additional_kwargs.pop("wspace", 0.02)
+        return 2, self.col_id
+
+    def _choose_rows(
+        self, data: Any, config: Any, additional_kwargs: dict, expected: Optional[int]
+    ) -> tuple[int, Optional[str]]:
+        """Number of rows, and the data column that decides them.
+
+        The number is counted in the data; ``expected`` is what the data
+        preparer said. The facet is added to ``additional_kwargs``.
+        """
+        if not config.split:
+            logger.debug("split=False, setting number_of_rows=1")
+            return 1, None
+
+        if self.row not in data.columns:
+            logger.warning(
+                f"split=True but row column '{self.row}' not found in data. "
+                f"Expected {expected} rows but falling back to 1 row."
+            )
+            logger.debug(
+                f"split=True but row column '{self.row}' not found, setting number_of_rows=1"
+            )
+            return 1, self.row
+
+        additional_kwargs["row"] = self.row
+        number_of_rows = data[self.row].nunique()
+        if number_of_rows != expected:
+            logger.warning(
+                f"Number of rows mismatch: expected {expected} from data preparer, "
+                f"but data has {number_of_rows} unique row values. Using {number_of_rows}."
+            )
+        logger.debug(
+            f"split=True, row column '{self.row}' found, number_of_rows={number_of_rows}"
+        )
+        return number_of_rows, self.row
+
+    @staticmethod
+    def _log_plot_configuration(
+        config: Any,
+        number_of_rows: int,
+        number_of_cols: int,
+        row_id: Optional[str],
+        col_id: Optional[str],
+        gridspec_kws: dict,
+        additional_kwargs: dict,
+    ) -> None:
+        """Log what is sent to seaborn, for debugging (and for ``verbose=True``)."""
+        size = f"number_of_rows={number_of_rows}, number_of_cols={number_of_cols}"
+        details = [
+            f"  row_id={row_id}, col_id={col_id}",
+            f"  is_efficiency_plot={config.y.endswith('_efficiency')}",
+            f"  gridspec_kws={gridspec_kws}",
+            f"  additional_kwargs keys: {list(additional_kwargs.keys())}",
+        ]
+        for line in ("Seaborn plot configuration:", f"  y={config.y}, split={config.split}, {size}", *details):
+            logger.debug(line)
+        if config.verbose:
+            for line in ("Seaborn plot configuration:", f"  y={config.y}, {size}", *details):
+                logger.info(line)
+
+    def _draw_facets(
+        self,
+        data: Any,
+        x: str,
+        config: Any,
+        height: float,
+        aspect: float,
+        gridspec_kws: dict,
+        additional_kwargs: dict,
+    ) -> Any:
+        """Draw the lines in all panels; returns the seaborn ``FacetGrid``."""
+        import seaborn as sns
+
         # Suppress tight_layout warning from seaborn when using gridspec_kws
         # (seaborn calls tight_layout internally on axes that may be incompatible)
         with warnings.catch_warnings():
@@ -318,51 +328,41 @@ class MatplotlibBackend:
                 category=UserWarning,
                 module="seaborn.axisgrid",
             )
-            sns_fig = sns.relplot(
+            return sns.relplot(
                 data=data,
                 x=x,
                 y=self.y_header,
                 hue=self.color,
-                height=seaborn_plot_height,
-                aspect=seaborn_plot_aspect,
+                height=height,
+                aspect=aspect,
                 kind="line",
                 marker="o" if config.markers else None,
                 legend=config.show_legend,
                 **additional_kwargs,
-                facet_kws=facet_kws,
+                facet_kws=dict(despine=False, sharex=False, sharey=False, gridspec_kws=gridspec_kws),
             )
 
-        sns_fig.set_axis_labels(x_label, y_label)
+    @staticmethod
+    def _style_lines(sns_fig: Any, config: Any, marker_size: float) -> None:
+        """Set the marker size, and call the line hooks that the user gave."""
+        for ax in sns_fig.axes.flat:
+            for line in ax.get_lines():
+                if config.markers:
+                    line.set_markersize(marker_size)
+                for hook, args, hook_kwargs in config.seaborn_line_hooks or ():
+                    if hasattr(line, hook):
+                        getattr(line, hook)(*args, **hook_kwargs)
 
-        # Convert legend labels if requested
-        if config.auto_convert_legend_labels and config.show_legend:
-            self._convert_legend_labels(sns_fig)
-
-        # Set marker sizes
-        if config.markers:
-            for ax in sns_fig.axes.flat:
-                lines = ax.get_lines()
-                for line in lines:
-                    line.set_markersize(seaborn_marker_size)
-
-        # Apply line hooks if provided
-        if config.seaborn_line_hooks:
-            for ax in sns_fig.axes.flat:
-                lines = ax.get_lines()
-                for line in lines:
-                    for hook, args, hook_kwargs in config.seaborn_line_hooks:
-                        if hasattr(line, hook):
-                            getattr(line, hook)(*args, **hook_kwargs)
-
-        # Clean up axes and set title
-        fig = sns_fig.figure
-        self._clean_up_axis(fig, info_dicts=info_dicts, row_id=row_id, col_id=col_id)
-        fig.align_ylabels()
-        _hack_to_position_legend = {1: 0.97, 2: 0.95, 3: 0.92, 4: 0.92, 5: 0.92}
-        fig.suptitle(title, y=_hack_to_position_legend.get(number_of_rows, 0.92))
-
-        plt.close(fig)
-        return fig
+    @staticmethod
+    def _calculate_x_range(max_cycle: int, formation_cycles: int) -> tuple:
+        """Calculate x-axis range for the cycles after the formation."""
+        cycle_range = max_cycle - formation_cycles
+        if cycle_range <= 0:
+            cycle_range = 10  # arbitrary value
+        return (
+            formation_cycles + 1 - 0.02 * abs(cycle_range),
+            max_cycle + 0.02 * abs(cycle_range),
+        )
 
     def _calculate_seaborn_plot_properties(
         self, number_of_rows: int, number_of_cols: int, plot_type: str = "default"
