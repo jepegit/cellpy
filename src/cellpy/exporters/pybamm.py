@@ -43,6 +43,8 @@ if TYPE_CHECKING:
 
     from cellpy.readers.cellreader import CellpyCell
 
+logger = logging.getLogger(__name__)
+
 Cycles = Optional[Union[int, Iterable[int]]]
 Direction = Literal["charge", "discharge"]
 
@@ -358,7 +360,7 @@ def _step_text(step: pd.DataFrame) -> Optional[str]:
         end = for_time if on_timer else f"until {_number(abs(amps.iloc[-1]))} A"
         return f"Hold at {_number(volts.mean())} V {end}"
     if not constant_current:
-        logging.warning(
+        logger.warning(
             f"cycle {step[CYCLE].iloc[0]}, step {step[STEP].iloc[0]}: neither the current nor the voltage "
             "is constant; the step is given with its average current"
         )
