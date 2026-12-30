@@ -89,8 +89,10 @@ def test_new_mass_without_the_raw_rows(saved_file):
 
 
 def test_new_cycle_mode_without_the_raw_rows_gives_a_warning(saved_file):
-    with pytest.warns(UserWarning, match="no raw rows"):
+    with pytest.warns(UserWarning, match="no raw rows") as caught:
         cellpy.get(saved_file, load_raw=False, cycle_mode="anode", testing=True)
+
+    assert __file__ in [entry.filename for entry in caught if "no raw rows" in str(entry.message)]
 
 
 def test_old_summary_is_kept_with_a_warning_when_the_units_are_not_stored(tmp_path):
@@ -98,9 +100,10 @@ def test_old_summary_is_kept_with_a_warning_when_the_units_are_not_stored(tmp_pa
     cell = read_raw_file(nom_cap_specifics="absolute")
     saved_file = save(cell, tmp_path / "saved.h5")
 
-    with pytest.warns(UserWarning, match="made with the old settings"):
+    with pytest.warns(UserWarning, match="made with the old settings") as caught:
         reopened = cellpy.get(saved_file, mass=4.0, testing=True)
 
+    assert __file__ in [entry.filename for entry in caught if "old settings" in str(entry.message)]
     assert reopened.mass == 4.0
     assert_same_numbers(reopened.data.summary, cell.data.summary)
 

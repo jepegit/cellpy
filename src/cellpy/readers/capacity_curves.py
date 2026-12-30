@@ -11,7 +11,7 @@ preserve subclass dispatch exactly as before the move.
 import collections
 import logging
 import warnings
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from cellpycore.config import STEP_TYPES, CurveCols
 
@@ -72,6 +72,7 @@ def get_dcap(
     else:
         return dc, v
 
+
 def get_ccap(
     cell,
     cycle=None,
@@ -109,6 +110,7 @@ def get_ccap(
         return cycle_df
     else:
         return cc, v
+
 
 def get_cap(
     cell,
@@ -202,317 +204,301 @@ def get_cap(
     # TODO: allow for fixing the interpolation range (so that it is possible
     #   to run the function on several cells and have a common x-axis)
 
-    # if cycle is not given, then this function should
-    # iterate through cycles
-
-    def last(df):
-        try:
-            return df.iat[-1]
-        except TypeError:
-            return 0.0
-
-    def first(df):
-        try:
-            return df.iat[0]
-        except TypeError:
-            return 0.0
-
     if usteps is None:
         usteps = queries.has_usteps(cell)
         logger.debug(
             f"Since usteps is None, it is set automatically (usteps={usteps})"
         )
 
-    experimental = True
-
     cycle_mode = cycle_mode or cell.cycle_mode
+    selected_cycles = _select_cycles(cell, cycle if cycles is None else cycles)
+    return_dataframe = not split or categorical_column or label_cycle_number
+    method = _validate_method(method)
+    if insert_nan is None:
+        insert_nan = method == "forth-and-forth"
+    converter = _get_specific_converter(cell, mode, mass=mass, area=area, volume=volume)
 
+    capacity = None
+    voltage = None
+    cycle_df = externals.pandas.DataFrame()
+    prev_end = shift
+
+    for current_cycle in selected_cycles:
+        try:
+            charge, discharge = _get_half_cycles(
+                cell, current_cycle, ignore_errors, converter=converter, usteps=usteps, **kwargs
+            )
+        except NullData:
+            logger.debug("breaking out of loop")
+            break
+
+        first, last = (discharge, charge) if cycle_mode == "anode" else (charge, discharge)
+        first, last, prev_end = _place_half_cycles(
+            first, last, method=method, shift=shift, prev_end=prev_end, inter_cycle_shift=inter_cycle_shift
+        )
+
+        if not return_dataframe:
+            logger.warning("returning non-dataframe")
+            c, v = _join_half_cycles(first, last)
+            if not c.empty:
+                capacity = externals.pandas.concat([capacity, c], axis=0)
+                voltage = externals.pandas.concat([voltage, v], axis=0)
+            continue
+
+        try:
+            c = _make_cycle_frame(
+                first,
+                last,
+                method=method,
+                first_direction=-1 if cycle_mode == "anode" else 1,
+                interpolated=interpolated,
+                interpolate_along_cap=interpolate_along_cap,
+                dx=dx,
+                number_of_points=number_of_points,
+                insert_nan=insert_nan,
+                categorical_column=categorical_column,
+            )
+        except AttributeError:
+            logger.info(f"Could not extract cycle {current_cycle}")
+        else:
+            if label_cycle_number:
+                c.insert(0, _CCOLS.cycle_num, current_cycle)
+            cycle_df = c if cycle_df.empty else externals.pandas.concat([cycle_df, c], axis=0)
+        if capacity_then_voltage:
+            cycle_df = _put_capacity_first(cycle_df)
+
+    if return_dataframe:
+        return cycle_df
+    return capacity, voltage
+
+
+class _HalfCycle(NamedTuple):
+    """The charge or the discharge of one cycle. Both are empty if the cycle has none."""
+
+    capacity: "externals.pandas.Series"
+    potential: "externals.pandas.Series"
+
+
+def _select_cycles(cell, cycle) -> list:
+    """The asked-for cycles (all if ``None``) that the cell has."""
     available_cycles = cell.get_cycle_numbers()
-    if cycles is not None:
-        cycle = cycles
-
     if cycle is None:
         cycle = available_cycles
-
     if not isinstance(cycle, collections.abc.Iterable):
         cycle = [cycle]
+    return list(set(cycle).intersection(set(available_cycles)))
 
-    cycle = list(set(cycle).intersection(set(available_cycles)))
 
-    if split and not (categorical_column or label_cycle_number):
-        return_dataframe = False
-    else:
-        return_dataframe = True
-
+def _validate_method(method: str) -> str:
+    """The method in lower case, or "back-and-forth" (with a warning) if it is unknown."""
     method = method.lower()
     if method not in ["back-and-forth", "forth", "forth-and-forth"]:
         warnings.warn(
             f"method '{method}' is not a valid option - setting to 'back-and-forth'"
         )
         method = "back-and-forth"
+    return method
 
-    if insert_nan is None:
-        if method == "forth-and-forth":
-            insert_nan = True
-        else:
-            insert_nan = False
 
-    if insert_nan:
-        _nan = externals.pandas.DataFrame(
-            {
-                _CCOLS.capacity: [externals.numpy.nan],
-                _CCOLS.potential: [externals.numpy.nan],
-            }
-        )
+def _get_specific_converter(cell, mode, *, mass=None, area=None, volume=None) -> float:
+    """The factor from raw to specific capacity.
 
-    converter_kwargs = dict()
-    if mass is not None:
-        logger.info(
-            f"mass of {mass} {cell.cellpy_units['mass']} given - using gravimetric mode"
-        )
-        converter_kwargs["value"] = mass
-        mode = "gravimetric"
-
-    if area is not None:
-        logger.info(
-            f"area of {area} {cell.cellpy_units['area']} given - using areal mode"
-        )
-        converter_kwargs["value"] = area
-        mode = "areal"
-
-    if volume is not None:
-        logger.info(
-            f"volume of {volume} {cell.cellpy_units['volume']} given - using volumetric mode"
-        )
-        converter_kwargs["value"] = volume
-        mode = "volumetric"
+    A given mass, area or volume decides the mode. The last of them wins.
+    """
+    converter_kwargs = {}
+    for quantity, value, its_mode in (
+        ("mass", mass, "gravimetric"),
+        ("area", area, "areal"),
+        ("volume", volume, "volumetric"),
+    ):
+        if value is not None:
+            logger.info(
+                f"{quantity} of {value} {cell.cellpy_units[quantity]} given - using {its_mode} mode"
+            )
+            converter_kwargs["value"] = value
+            mode = its_mode
 
     if mode == "absolute":
         logger.info("absolute mode - no conversion")
+    return cell.get_converter_to_specific(mode=mode, **converter_kwargs)
 
-    capacity = None
-    voltage = None
-    specific_converter = cell.get_converter_to_specific(
-        mode=mode, **converter_kwargs
+
+def _get_half_cycles(cell, cycle, ignore_errors, **kwargs) -> tuple[_HalfCycle, _HalfCycle]:
+    """The charge and the discharge of one cycle.
+
+    Raises:
+        NullData: one of them is missing and ``ignore_errors`` is False.
+    """
+    half_cycles = []
+    for getter in (cell.get_ccap, cell.get_dcap):
+        try:
+            half_cycle = _HalfCycle(*getter(cycle, as_frame=False, **kwargs))
+        except NullData as e:
+            logger.info(e)
+            if not ignore_errors:
+                raise
+            half_cycle = _HalfCycle(externals.pandas.DataFrame(), externals.pandas.DataFrame())
+        half_cycles.append(half_cycle)
+
+    charge, discharge = half_cycles
+    if charge.capacity.empty:
+        logger.debug("get_ccap returns empty cc Series")
+    if discharge.capacity.empty:
+        logger.debug("get_ccap returns empty dc Series")
+    return charge, discharge
+
+
+def _last_value(capacity) -> float:
+    """The last capacity, or 0.0 if the half-cycle is missing (an empty frame)."""
+    try:
+        return capacity.iat[-1]
+    except TypeError:
+        return 0.0
+
+
+def _place_half_cycles(
+    first: _HalfCycle, last: _HalfCycle, *, method, shift, prev_end, inter_cycle_shift
+) -> tuple[_HalfCycle, _HalfCycle, float]:
+    """Move the two half-cycles along the capacity axis, as ``method`` says.
+
+    Args:
+        first: the half-cycle that the cycle starts with.
+        last: the other one.
+        method: see ``get_cap``.
+        shift: where both start with "forth-and-forth".
+        prev_end: where the cycle before this one ended.
+        inter_cycle_shift: let this cycle start where the one before it ended.
+
+    Returns:
+        The two moved half-cycles, and where this cycle ended.
+    """
+    first_capacity, last_capacity = first.capacity, last.capacity
+    turning_point = _last_value(first_capacity)
+
+    if method == "back-and-forth":
+        if not inter_cycle_shift:
+            prev_end = 0.0
+        last_capacity = turning_point - last_capacity + prev_end
+        first_capacity = first_capacity + prev_end
+        prev_end = _last_value(last_capacity)
+
+    elif method == "forth":
+        last_capacity = last_capacity + (turning_point + prev_end)
+        first_capacity = first_capacity + prev_end
+        prev_end = _last_value(last_capacity) if inter_cycle_shift else 0.0
+
+    else:  # forth-and-forth
+        last_capacity = last_capacity + shift
+        first_capacity = first_capacity + shift
+
+    return first._replace(capacity=first_capacity), last._replace(capacity=last_capacity), prev_end
+
+
+def _join_half_cycles(first: _HalfCycle, last: _HalfCycle):
+    """Capacity and potential of the whole cycle, as two series."""
+    present = [half_cycle for half_cycle in (first, last) if not half_cycle.capacity.empty]
+    capacity = externals.pandas.concat([half_cycle.capacity for half_cycle in present], axis=0)
+    potential = externals.pandas.concat([half_cycle.potential for half_cycle in present], axis=0)
+    return capacity, potential
+
+
+def _make_cycle_frame(
+    first: _HalfCycle,
+    last: _HalfCycle,
+    *,
+    method,
+    first_direction,
+    interpolate_along_cap,
+    **frame_options,
+) -> "externals.pandas.DataFrame":
+    """One frame with the first half-cycle and then the last one.
+
+    Args:
+        first: the half-cycle that the cycle starts with.
+        last: the other one.
+        method: see ``get_cap``.
+        first_direction: the way the voltage goes in the first half-cycle
+            (1 is up), for the interpolation.
+        interpolate_along_cap: see ``get_cap``.
+        **frame_options: sent to ``_make_half_cycle_frame``.
+    """
+    x, y = _CCOLS.potential, _CCOLS.capacity
+    if interpolate_along_cap:
+        x, y = y, x
+
+    # The rows of the first half-cycle keep their raw index; the last one is numbered from 0.
+    if not last.capacity.empty:
+        last = _HalfCycle(*(series.reset_index(drop=True) for series in last))
+
+    first_df = _make_half_cycle_frame(
+        first, x=x, y=y, interpolation_direction=first_direction, label=-1, **frame_options
     )
-    cycle_df = externals.pandas.DataFrame()
+    last_df = _make_half_cycle_frame(
+        last, x=x, y=y, interpolation_direction=-first_direction, label=1, **frame_options
+    )
 
-    initial = True
-    for current_cycle in cycle:
-        cc = externals.pandas.DataFrame()
-        cv = externals.pandas.DataFrame()
-        dc = externals.pandas.DataFrame()
-        dv = externals.pandas.DataFrame()
-        error = False
-        try:
-            cc, cv = cell.get_ccap(
-                current_cycle,
-                converter=specific_converter,
-                as_frame=False,
-                usteps=usteps,
-                **kwargs,
-            )
+    if interpolate_along_cap:
+        if method in ("forth", "back-and-forth"):
+            first_df = first_df.loc[::-1].reset_index(drop=True)
+        if method == "back-and-forth":
+            last_df = last_df.loc[::-1].reset_index(drop=True)
 
-        except NullData as e:
-            error = True
-            logger.info(e)
-            if not ignore_errors:
-                logger.debug("breaking out of loop")
-                break
+    return externals.pandas.concat([first_df, last_df], axis=0)
 
-        try:
-            dc, dv = cell.get_dcap(
-                current_cycle,
-                converter=specific_converter,
-                as_frame=False,
-                usteps=usteps,
-                **kwargs,
-            )
 
-        except NullData as e:
-            error = True
-            logger.info(e)
-            if not ignore_errors:
-                logger.debug("breaking out of loop")
-                break
+def _make_half_cycle_frame(
+    half_cycle: _HalfCycle,
+    *,
+    x,
+    y,
+    interpolation_direction,
+    label,
+    interpolated,
+    dx,
+    number_of_points,
+    insert_nan,
+    categorical_column,
+) -> "externals.pandas.DataFrame":
+    """Potential and capacity of one half-cycle; no columns if it is empty.
 
-        if not error or experimental:
-            if cc.empty:
-                logger.debug("get_ccap returns empty cc Series")
+    Args:
+        half_cycle: the charge or the discharge.
+        x: the column to interpolate along.
+        y: the column to interpolate.
+        interpolation_direction: 1 if the voltage goes up, -1 if it goes down.
+        label: the value in the direction column.
+        interpolated, dx, number_of_points, insert_nan, categorical_column: see ``get_cap``.
+    """
+    if half_cycle.capacity.empty:
+        return externals.pandas.DataFrame()
 
-            if dc.empty:
-                logger.debug("get_ccap returns empty dc Series")
+    frame = externals.pandas.DataFrame(
+        {_CCOLS.potential: half_cycle.potential, _CCOLS.capacity: half_cycle.capacity}
+    )
+    if interpolated:
+        frame = ds.interpolate_y_on_x_per_monotonic_segments(
+            frame,
+            y=y,
+            x=x,
+            dx=dx,
+            number_of_points=number_of_points,
+            direction=interpolation_direction,
+        )
+    if insert_nan:
+        nan = externals.numpy.nan
+        nan_row = externals.pandas.DataFrame({_CCOLS.capacity: [nan], _CCOLS.potential: [nan]})
+        frame = externals.pandas.concat([frame, nan_row])
+    if categorical_column:
+        frame[_CCOLS.direction] = label
+    return frame
 
-            if initial:
-                prev_end = shift
-                initial = False
 
-            if cycle_mode == "anode":
-                first_interpolation_direction = -1
-                _first_step_c = dc
-                _first_step_v = dv
-                last_interpolation_direction = 1
-                _last_step_c = cc
-                _last_step_v = cv
-            else:
-                first_interpolation_direction = 1
-                _first_step_c = cc
-                _first_step_v = cv
-                last_interpolation_direction = -1
-                _last_step_c = dc
-                _last_step_v = dv
+def _put_capacity_first(frame) -> "externals.pandas.DataFrame":
+    """The same frame with capacity and potential as the first two columns."""
+    columns = frame.columns.to_list()
+    front = [columns.pop(columns.index(name)) for name in (_CCOLS.capacity, _CCOLS.potential)]
+    return frame[front + columns]
 
-            if method == "back-and-forth":
-                _last = last(_first_step_c)
-                _first = None
-                _new_first = None
-
-                if not inter_cycle_shift:
-                    prev_end = 0.0
-
-                if _last_step_c is not None:
-                    _last_step_c = _last - _last_step_c + prev_end
-
-                else:
-                    logger.info("no last charge step found")
-
-                if _first_step_c is not None:
-                    _first = first(_first_step_c)
-                    _first_step_c += prev_end
-                    _new_first = first(_first_step_c)
-
-                else:
-                    logger.info("probably empty (_first_step_c is None)")
-                prev_end = last(_last_step_c)
-
-            elif method == "forth":
-                _last = last(_first_step_c)
-                if _last_step_c is not None:
-                    _last_step_c += _last + prev_end
-                else:
-                    logger.debug("no last charge step found")
-                if _first_step_c is not None:
-                    _first_step_c += prev_end
-                else:
-                    logger.debug("no first charge step found")
-
-                if inter_cycle_shift:
-                    prev_end = last(_last_step_c)
-                else:
-                    prev_end = 0.0
-
-            elif method == "forth-and-forth":
-                if _last_step_c is not None:
-                    _last_step_c += shift
-                else:
-                    logger.debug("no last charge step found")
-                if _first_step_c is not None:
-                    _first_step_c += shift
-                else:
-                    logger.debug("no first charge step found")
-
-            if return_dataframe:
-                x_col = _CCOLS.potential
-                y_col = _CCOLS.capacity
-                if interpolate_along_cap:
-                    x_col, y_col = y_col, x_col
-
-                try:
-                    # processing first
-                    if not _first_step_c.empty:
-                        _first_df = externals.pandas.DataFrame(
-                            {
-                                _CCOLS.potential: _first_step_v,
-                                _CCOLS.capacity: _first_step_c,
-                            }
-                        )
-                        if interpolated:
-                            _first_df = ds.interpolate_y_on_x_per_monotonic_segments(
-                                _first_df,
-                                y=y_col,
-                                x=x_col,
-                                dx=dx,
-                                number_of_points=number_of_points,
-                                direction=first_interpolation_direction,
-                            )
-                        if insert_nan:
-                            _first_df = externals.pandas.concat([_first_df, _nan])
-                        if categorical_column:
-                            _first_df[_CCOLS.direction] = -1
-                    else:
-                        _first_df = externals.pandas.DataFrame()
-
-                    # processing last
-                    if not _last_step_c.empty:
-                        _last_df = externals.pandas.DataFrame(
-                            {
-                                _CCOLS.potential: _last_step_v.values,
-                                _CCOLS.capacity: _last_step_c.values,
-                            }
-                        )
-                        if interpolated:
-                            _last_df = ds.interpolate_y_on_x_per_monotonic_segments(
-                                _last_df,
-                                y=y_col,
-                                x=x_col,
-                                dx=dx,
-                                number_of_points=number_of_points,
-                                direction=last_interpolation_direction,
-                            )
-                        if insert_nan:
-                            _last_df = externals.pandas.concat([_last_df, _nan])
-                        if categorical_column:
-                            _last_df[_CCOLS.direction] = 1
-                    else:
-                        _last_df = externals.pandas.DataFrame()
-
-                    if interpolate_along_cap:
-                        if method == "forth":
-                            _first_df = _first_df.loc[::-1].reset_index(drop=True)
-                        elif method == "back-and-forth":
-                            _first_df = _first_df.loc[::-1].reset_index(drop=True)
-                            _last_df = _last_df.loc[::-1].reset_index(drop=True)
-
-                except AttributeError:
-                    logger.info(f"Could not extract cycle {current_cycle}")
-                else:
-                    c = externals.pandas.concat([_first_df, _last_df], axis=0)
-                    if label_cycle_number:
-                        c.insert(0, _CCOLS.cycle_num, current_cycle)
-                    if cycle_df.empty:
-                        cycle_df = c
-                    else:
-                        cycle_df = externals.pandas.concat([cycle_df, c], axis=0)
-                if capacity_then_voltage:
-                    cols = cycle_df.columns.to_list()
-                    new_cols = [
-                        cols.pop(cols.index(_CCOLS.capacity)),
-                        cols.pop(cols.index(_CCOLS.potential)),
-                    ]
-                    new_cols.extend(cols)
-                    cycle_df = cycle_df[new_cols]
-            else:
-                logger.warning("returning non-dataframe")
-                _non_empty_c = []
-                _non_empty_v = []
-                if not _first_step_c.empty:
-                    _non_empty_c.append(_first_step_c)
-                    _non_empty_v.append(_first_step_v)
-                if not _last_step_c.empty:
-                    _non_empty_c.append(_last_step_c)
-                    _non_empty_v.append(_last_step_v)
-
-                c = externals.pandas.concat(_non_empty_c, axis=0)
-                v = externals.pandas.concat(_non_empty_v, axis=0)
-
-                if not c.empty:
-                    capacity = externals.pandas.concat([capacity, c], axis=0)
-                    voltage = externals.pandas.concat([voltage, v], axis=0)
-
-    if return_dataframe:
-        return cycle_df
-    else:
-        return capacity, voltage
 
 def _get_cap(
     cell,
@@ -601,6 +587,7 @@ def _get_cap(
     if detailed:
         return data_points, test_time, cap, voltage
     return cap, voltage
+
 
 def get_ocv(
     cell,

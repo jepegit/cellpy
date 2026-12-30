@@ -84,8 +84,9 @@ def test_a_refused_file_is_read_whole(chunk_reads, monkeypatch, tmp_path):
     start = next(i for i, line in enumerate(lines) if line.startswith("Test,Cell,")) + 1
     noisy = tmp_path / "noisy.csv"
     noisy.write_text("".join(lines[: start + 4000] + [",,,,\n"] * 3 + lines[start + 4000 :]), encoding="utf-8")
-    with pytest.warns(UserWarning, match="reading it whole"):
+    with pytest.warns(UserWarning, match="reading it whole") as caught:
         got = cellpy.get(noisy, **KWARGS)
+    assert __file__ in [entry.filename for entry in caught if "reading it whole" in str(entry.message)]
     whole = _whole(monkeypatch, lambda: cellpy.get(noisy, **KWARGS))
     _assert_same_frames(got, whole)
     with pytest.warns(UserWarning, match="reading it whole"):
