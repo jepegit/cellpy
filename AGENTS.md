@@ -213,6 +213,9 @@ Quick facts:
   loader; a `UserWarning` names the columns and how many cycles carried over
   (#989). `.cellpy` files written by cellpy ≤ 2.1.5 keep the un-rebased raw;
   regenerate them from raw (`batch.load(..., force_raw_file=True)`).
+  A counter that the tester zeroes once inside a cycle and that counts nothing
+  more there keeps its value; if it counts on, cellpy only warns
+  (`ResetGranularityWarning` names cycle and data point). Not for PEC csv.
 - Opt-in SOC: `c.add_soc()` adds `soc_start` / `soc_end` and `ah_balance_*`
   (Ah) on the summary from per-cycle charge−discharge vs `nom_cap_abs`
   (default anchor `first_full_state`; resets per `test_id`).
