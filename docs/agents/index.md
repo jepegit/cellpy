@@ -225,6 +225,15 @@ Useful methods on `CellpyCell` (non-exhaustive):
   regenerate them from raw (`batch.load(..., force_raw_file=True)`).
 - ICA / DVA — `from cellpy import ica` then `ica.dqdv(c)` / `ica.dvdq(c)`
   (see [Compute ICA / DVA](../guides/ica.md))
+- Impedance sweeps inside a cycling file (Bio-Logic Modulo Bat) —
+  `from cellpy import eis` then `eis.get_eis(c)` (one row per frequency,
+  signed `z_imag`) and `eis.get_eis_spectra(c)` (one row per sweep);
+  `cellpy.exporters.to_eis_arrays(c, spectrum=1)` gives `(frequencies, z)`
+  for an EIS library (see [Get impedance spectra](../guides/eis.md))
+- PyBaMM — `from cellpy.exporters import to_pybamm_drive_cycle, to_pybamm_steps,
+  to_pybamm_experiment, to_pybamm_data, to_pybamm_ocp`; PyBaMM's units and
+  signs (discharge current positive). See
+  [Get your data out](../guides/exporting.md#pybamm-run-a-model-on-your-measurement)
 - `make_step_table()` / `make_summary()` — usually already run by `get`
   (`find_ir=True` so `ir_charge` / `ir_discharge` exist for `b.plot(ir=True)`)
 - `add_soc()` — opt-in coulomb-SOC / Ah-balance summary columns
@@ -249,6 +258,11 @@ Useful methods on `CellpyCell` (non-exhaustive):
   → one row per rest-then-pulse step: `r_first`, `r_<t>s`, `censored_<t>s`
   (pulse ended or went CV before t), `r_end`, `v_rest_end`, `i_pulse`, in Ω
   from the rest-end voltage. Raw-row based; `add_step_ir` is step-table based.
+- GITT: `from cellpy import gitt` then `gitt.pulses(c, cycles=5,
+  radius=1.8e-6)` (radius in m) → one row per pulse: `capacity` (Ah), `v_eq`
+  (last rest voltage before it), `diffusivity` (m²/s), `d_over_r2` (also
+  without `radius`), quality columns `t_over_tau`, `r_squared`, `n_fit`,
+  `rest_drift`. Current-based, needs rests ≥ `min_rest` (300 s) on both sides.
 - Clean raw data (#1436): `c.clean.remove_spikes(threshold=0.05, column=None,
   window=5)`, `c.clean.interpolate(every=10)`, `c.clean.downsample(every=60)`
   (seconds) each return a **new** cell with remade steps/summary; the original
@@ -620,7 +634,22 @@ fig = ica_plot(c, cycles=[1, 2], options=opts)
 `transforms=`) as its own knobs. How-to:
 [Compute ICA / DVA](../guides/ica.md).
 
+Noisy voltage: `increment_method="hist"` bins the measured charge instead of
+differentiating (dQ/dV only). `voltage_resolution` is the bin width (default
+0.005 V); it cannot be combined with `pre_smoothing` / `diff_smoothing`.
+
 Multi-cell: `cellpy.collect.collect_ica(batch, options=opts, cycles=(1, 2))`.
+
+Peaks in dQ/dV: `fit = ica.fit_peaks(c, cycles=[2, 3, 4], direction="charge")`
+(needs `cellpy[fit]`). `fit.peaks` has one row per peak (`center`, `area`,
+`fwhm`, each with `_se`), `fit.report` one row per half-cycle (`n_peaks`,
+`identifiable`, `restarted`, `message`), `fit.curves` the model to plot. The
+default fits the measured Q(V) curve, not the smoothed dQ/dV. Check
+`identifiable` before quoting a peak. Silicon half-cell, charge step:
+`ica.fit_silicon_delithiation(c, cycles=...)` gives `.phases` (capacity and
+share of phase I and II) and `.report` (`capacity_model`, `reservoir`,
+`at_bound`). Recipe:
+[Fit peaks](../guides/ica.md#fit-peaks).
 Worked notebook: [Incremental capacity analysis](../examples/04_incremental_capacity_analysis.md).
 API: [ICA and DVA](../api/ica.md).
 

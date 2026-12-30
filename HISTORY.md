@@ -1,5 +1,55 @@
 # History
 
+## [2.4.5] - 2026-12-30
+
+<!-- changelog-ids: 8c41f7e02b9d -->
+
+One bug fix. Depends on `cellpycore==0.2.9`. The bug is in 2.4.0 to 2.4.4.
+
+### Fixes
+
+- `ica.dqdv`, `ica.dvdq`, `ica_plot`, `dva_plot`, `collect_ica`, `collect_dva`
+  and `save_bundle` no longer swap charge and discharge when `cycle_mode` is
+  `full_cell`, the default for PEC, Neware and Maccor files since 2.4.0. The
+  dQ/dV and dV/dQ values were right. Saved cells do not have to be loaded again,
+  but tables and figures made from these functions do have to be made
+  again. (#1507)
+
+## [2.4.4] - 2026-12-30
+
+<!-- changelog-ids: f23567f848d4 9b78ed81eea4 3b9d41c7e826 7e2c5a90d4b1 71e4c0d9a35b b80d3f62e917 867d4522553c -->
+
+Bug fixes only. Depends on `cellpycore==0.2.9`. The bugs are also in 2.4.3.
+
+### Fixes that change your numbers
+
+Cells already saved from these files keep the old numbers. Load them again from
+the raw file and save them. Do not use `update()` for this: it does nothing when
+the raw file is unchanged, and on a Maccor cell it corrects only the last cycle.
+
+- `biologics_mpr` stores capacity from positive current as charge capacity. It
+  was stored as discharge capacity, which swapped the two in the summary and
+  left constant-current charge steps without a step type. (#1496)
+- `maccor_txt` files read with `model="two"` (S4000-KIT) get the right
+  `test_time` and `step_time`. The files have minutes, which cellpy stored as
+  seconds, 60 times too short. (#1495)
+
+### Fixes
+
+- `mod_raw_split_cycle` gives the right capacity and energy when the tester set
+  the counters back to 0 inside the cycle. It used to give negative
+  values. (#1490)
+- The warning about such a restart names the cycle and data point, and says how
+  to split the cycle. The data points are the raw file's own; those of later
+  files are higher in `c.data.raw`. (#1490, #1491)
+- `append_raw`, `build_cellpy_file`, `append_to_cellpy_file` and `update` no
+  longer fail when a raw column is empty in the cell and has text in the new
+  rows, such as `cell_id` in PEC files. (#1467)
+- `update` no longer cuts decimals in a raw column that held only whole numbers
+  until then. (#1467)
+- A name set with `c.cell_name = "x"` on a loaded cell is saved with the cell.
+  Parts from `split()` can be renamed without changing the original. (#1462)
+
 ## [2.4.3] - 2026-12-28
 
 <!-- changelog-ids: 7c2e5a90d1b4 -->
