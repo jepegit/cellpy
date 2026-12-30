@@ -23,6 +23,9 @@ charge.plot(x="capacity", y="v_eq")
 charge.plot(x="capacity", y="diffusivity", logy=True)
 ```
 
+A worked example of finding the GITT cycles in a file is in the
+[GITT tutorial](../examples/05_GITT.md).
+
 ## What counts as a pulse
 
 A pulse is current in one direction for at most `max_pulse` seconds
@@ -73,9 +76,8 @@ current that was not constant, or a voltage that moved against the current.
 ## Compared with ampworks
 
 The approach and the default fit window (1 to 60 s) follow the GITT analysis in
-[ampworks](https://github.com/NatLabRockies/ampworks). You can also
-[run ampworks on a cellpy cell](exporting.md#ampworks-gitt-ici-hppc-and-half-cell-fits).
-ampworks finds the same pulses and fits the same line. Two things differ:
+[ampworks](https://github.com/NatLabRockies/ampworks). ampworks finds the same
+pulses and fits the same line. Two things differ:
 
 - ampworks calculates dE/dt over two neighbouring pulses, and cellpy over the
   pulse itself. On the test cell the ratio between the two is close to 1 for
@@ -84,5 +86,19 @@ ampworks finds the same pulses and fits the same line. Two things differ:
   (`v_fit_start` in cellpy), which includes the voltage drop from the
   resistance. `v_eq` in cellpy is the last voltage of the rest.
 
-A worked example of finding the GITT cycles in a file is in the
-[GITT tutorial](../examples/05_GITT.md).
+## More analysis in ampworks
+
+ampworks has more analyses than cellpy, such as ICI, HPPC and half-cell fits of
+dQ/dV with loss of lithium and active material. cellpy can export a loaded cell
+to it:
+
+```python
+import ampworks as amp
+from cellpy.exporters import to_ampworks
+
+data = to_ampworks(c, cycles=5, direction="charge")
+params = amp.gitt.extract_params(data, radius=1.8e-6)
+```
+
+See [Export to ampworks](exporting.md#ampworks-gitt-ici-hppc-and-half-cell-fits)
+for the other analyses and what to check.

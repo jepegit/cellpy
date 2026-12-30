@@ -27,7 +27,9 @@ column ``t_over_tau`` shows whether it is. On an exact solution for a sphere the
 result is 8 % low at ``t_over_tau`` = 0.0014 and 23 % low at 0.012.
 
 The approach and the default fit window (1 to 60 s) follow ``ampworks.gitt`` in
-`ampworks <https://github.com/NatLabRockies/ampworks>`_.
+`ampworks <https://github.com/NatLabRockies/ampworks>`_. For more analyses, such
+as ICI, HPPC and half-cell fits, `cellpy.exporters.to_ampworks` hands a loaded
+cell to ampworks.
 
 References:
     W. Weppner and R. A. Huggins, J. Electrochem. Soc. 124 (1977) 1569,
