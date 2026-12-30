@@ -287,22 +287,25 @@ def _switch_time(records: _Records, first: int) -> Optional[float]:
     The current is switched where a step begins, which can be some time before
     the first record with the new current. None if the records do not tell.
     """
-    time, step = records.time, records.step
+    time, step_time = records.time, records.step_time
     if first == 0 or first == len(time):
         return None
     previous = time[first - 1]
-    step_start = time[first] - records.step_time[first]
-    new_step = step[first] != step[first - 1] or step_start > previous
-    if new_step and previous <= step_start <= time[first]:
-        return step_start
+    gap = time[first] - previous
+    step_start = time[first] - step_time[first]
+    if not previous - gap <= step_start <= time[first]:
+        return None
+
+    new_number = records.step[first] != records.step[first - 1]
+    if new_number or step_time[first] < step_time[first - 1] or step_start > previous:
+        # The previous record belongs to the step before, so an earlier start is rounding.
+        return max(step_start, previous)
 
     # The step can begin with a record that still has the old current. That one
     # marks the switch if the logging interval is regular. A longer gap means
     # that the tester logged the switch itself, in the middle of the step.
-    gap = time[first] - previous
-    begins_the_step = previous - gap <= step_start <= previous
     regular = first + 1 < len(time) and gap <= _REGULAR_INTERVAL * (time[first + 1] - time[first])
-    return previous if begins_the_step and regular else None
+    return previous if regular else None
 
 
 def _charge(records: _Records, run: _Run) -> float:

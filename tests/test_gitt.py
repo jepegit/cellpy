@@ -162,6 +162,18 @@ def test_start_when_the_current_is_switched_inside_a_sparsely_logged_step():
     assert table["rest_before"].iloc[1] == pytest.approx(REST, abs=2)
 
 
+@pytest.mark.parametrize("same_step_number", [True, False])
+def test_start_when_the_step_begins_at_the_last_rest_record(same_step_number):
+    # The first pulse record comes 5 s into the step, and the next ones every 2 s.
+    raw = _gitt_raw([1, 1], every=1.0)
+    raw = raw[(raw.step % 2 == 1) | ((raw.step_time >= 5) & (raw.step_time % 2 == 1))]
+    if same_step_number:
+        raw = raw.assign(step=1)
+    rounding = 1e-6
+    table = gitt.pulses(_cell(raw.assign(step_time=raw.step_time + rounding)))
+    assert table["time"].to_numpy() == pytest.approx([REST, 2 * REST + PULSE], abs=1e-5)
+
+
 def test_radius_of_a_thick_flat_electrode():
     assert gitt.pulses(_cell(_gitt_raw([1])), radius=3 * 5e-4)["diffusivity"].notna().all()
 
