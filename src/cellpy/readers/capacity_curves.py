@@ -232,6 +232,7 @@ def get_cap(
             logger.debug("breaking out of loop")
             break
 
+        is_empty = charge.capacity.empty and discharge.capacity.empty
         first, last = (discharge, charge) if cycle_mode == "anode" else (charge, discharge)
         first, last, prev_end = _place_half_cycles(
             first, last, method=method, shift=shift, prev_end=prev_end, inter_cycle_shift=inter_cycle_shift
@@ -239,8 +240,8 @@ def get_cap(
 
         if not return_dataframe:
             logger.warning("returning non-dataframe")
-            c, v = _join_half_cycles(first, last)
-            if not c.empty:
+            if not is_empty:
+                c, v = _join_half_cycles(first, last)
                 capacity = externals.pandas.concat([capacity, c], axis=0)
                 voltage = externals.pandas.concat([voltage, v], axis=0)
             continue
@@ -264,10 +265,10 @@ def get_cap(
             if label_cycle_number:
                 c.insert(0, _CCOLS.cycle_num, current_cycle)
             cycle_df = c if cycle_df.empty else externals.pandas.concat([cycle_df, c], axis=0)
-        if capacity_then_voltage:
-            cycle_df = _put_capacity_first(cycle_df)
 
     if return_dataframe:
+        if capacity_then_voltage and not cycle_df.empty:
+            cycle_df = _put_capacity_first(cycle_df)
         return cycle_df
     return capacity, voltage
 
@@ -395,7 +396,7 @@ def _place_half_cycles(
 
 
 def _join_half_cycles(first: _HalfCycle, last: _HalfCycle):
-    """Capacity and potential of the whole cycle, as two series."""
+    """Capacity and potential of a cycle that has at least one half-cycle, as two series."""
     present = [half_cycle for half_cycle in (first, last) if not half_cycle.capacity.empty]
     capacity = externals.pandas.concat([half_cycle.capacity for half_cycle in present], axis=0)
     potential = externals.pandas.concat([half_cycle.potential for half_cycle in present], axis=0)
