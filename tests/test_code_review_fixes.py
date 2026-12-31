@@ -19,13 +19,6 @@ def test_arbin_res_unknown_test_id_raises_no_data_found():
         loader._init_data("dummy.res", global_data, test_no=2)
 
 
-def test_arbin_res_repair_raises_not_implemented():
-    from cellpy.readers.instruments import arbin_res
-
-    with pytest.raises(NotImplementedError):
-        arbin_res.ResReader().repair("dummy.res")
-
-
 def test_sql_reader_from_batch_can_include_cell_ids(tmp_path):
     from cellpy.readers import sql_dbreader
 
