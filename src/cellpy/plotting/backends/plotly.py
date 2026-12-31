@@ -78,7 +78,7 @@ def auto_range(fig: Any, axis_name_1: str, axis_name_2: str) -> list[float]:
                 max_y = np.ma.masked_invalid(y).max()
             except Exception as e:
                 warnings.warn(
-                    f"Could not calculate min and max for y-axis (data set {i}): {e}"
+                    f"Could not calculate min and max for y-axis (data set {i}): {e}", stacklevel=2
                 )
             _range = [min(_range[0], min_y), max(_range[1], max_y)]
     return [0.95 * _range[0], 1.05 * _range[1]]
@@ -655,11 +655,11 @@ class PlotlyBackend:
             # least two colours so a single non-formation cycle works too.
             cmap = px.colors.sample_colorscale(
                 colorscale=colormap,
-                samplepoints=max(n_rest_cycles, 2),
+                samplepoints=max(n_rest_cycles, 2),  # type: ignore[type-var]
                 low=0.0,
                 high=0.8,
                 colortype="rgb",
-            )[: max(n_rest_cycles, 1)]
+            )[: max(n_rest_cycles, 1)]  # type: ignore[type-var]
             fig = px.line(
                 rest_cycles,
                 x="capacity",

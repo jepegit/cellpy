@@ -58,11 +58,11 @@ class PickleProtocol:
 
     def __enter__(self):
         importlib.reload(pickle)
-        pickle.HIGHEST_PROTOCOL = self.level
+        pickle.HIGHEST_PROTOCOL = self.level  # type: ignore[misc]
 
     def __exit__(self, *exc):
         importlib.reload(pickle)
-        pickle.HIGHEST_PROTOCOL = self.previous
+        pickle.HIGHEST_PROTOCOL = self.previous  # type: ignore[misc]
 
 
 def pickle_protocol(level):
@@ -222,18 +222,18 @@ class FileID:
 
     """
 
-    def __init__(self, filename: Union[str, OtherPath] = None, is_db: bool = False):
+    def __init__(self, filename: Union[str, OtherPath, None] = None, is_db: bool = False):
         """Initialize the FileID class."""
 
         self.is_db: bool = is_db
         self._last_data_point: Optional[int] = None
         self.name: Optional[str] = None
         self.full_name: Optional[str] = None
-        self.size: Optional[int] = None
-        self.last_modified: Optional[int] = None
-        self.last_accessed: Optional[int] = None
-        self.last_info_changed: Optional[int] = None
-        self.location: Optional[int] = None
+        self.size: Any = None
+        self.last_modified: Any = None
+        self.last_accessed: Any = None
+        self.last_info_changed: Any = None
+        self.location: Optional[str] = None
         self.absolute_path: Optional[str] = None
 
         if self.is_db:
@@ -527,7 +527,7 @@ class Data:
 
         self.raw_data_files = []
         self.raw_data_files_length = []
-        self.loaded_from = None
+        self.loaded_from: Any = None
         self._raw_id = None
         self._internal_test_number = None
         self.raw_units = get_default_raw_units()
@@ -666,7 +666,7 @@ class Data:
 
     @loading.setter
     def loading(self, loading):
-        self.meta_common.loading = loading
+        self.meta_common.loading = loading  # type: ignore[attr-defined]
 
     @property
     def nom_cap(self):
@@ -1026,9 +1026,8 @@ class InstrumentFactory:
         and are still loaded from their path, unchanged.
         """
         package = "cellpy.readers.instruments"
-        instruments_dir = pathlib.Path(
-            importlib.import_module(package).__file__
-        ).resolve().parent
+        package_file: Any = importlib.import_module(package).__file__
+        instruments_dir = pathlib.Path(package_file).resolve().parent
 
         in_tree = False
         if module_path is not None:
@@ -1045,7 +1044,7 @@ class InstrumentFactory:
             dotted = f"{package}.{pathlib.Path(module_path).stem}"
             return importlib.import_module(dotted)
 
-        spec = importlib.util.spec_from_file_location(module_name, module_path)
+        spec: Any = importlib.util.spec_from_file_location(module_name, module_path)
         loader_module = importlib.util.module_from_spec(spec)
         sys.modules[module_name] = loader_module  # noqa
         spec.loader.exec_module(loader_module)
@@ -1098,7 +1097,7 @@ def instrument_configurations(search_text: str = "") -> Dict[str, Any]:
     loaders = factory.create_all()
 
     for loader, loader_instance in loaders.items():
-        _info = {"__all__": []}
+        _info: dict[str, Any] = {"__all__": []}
         for model, model_instance in loader_instance.items():
             _info["__all__"].append(model)
             _model_info = {}
@@ -1362,12 +1361,10 @@ def find_all_instruments(
     instruments_found = {}
     logger.debug("Searching for modules in base instrument folder:")
 
-    hard_coded_instruments_site = pathlib.Path(
-        hard_coded_instruments_site.__file__
-    ).parent
+    base_folder = pathlib.Path(hard_coded_instruments_site.__file__).parent
     modules_in_hard_coded_instruments_site = [
         s
-        for s in hard_coded_instruments_site.glob(glob_txt)
+        for s in base_folder.glob(glob_txt)
         if not (
             str(s.name).startswith("_")
             or str(s.name).startswith("dev_")
@@ -1460,10 +1457,8 @@ def humanize_bytes(b, precision=1):
     )
     if b == 1:
         return "1 byte"
-    for factor, suffix in abbrevs:
-        if b >= factor:
-            break
-    # return '%.*f %s' % (precision, old_div(b, factor), suffix)
+    # the largest unit that fits (or the smallest one, for zero)
+    factor, suffix = next((abbrev for abbrev in abbrevs if b >= abbrev[0]), abbrevs[-1])
     return "%.*f %s" % (precision, b // factor, suffix)  # noqa
 
 
@@ -1836,7 +1831,7 @@ def group_by_interpolate(
     time_00 = time.time()
     headers_normal = get_headers_normal()
     # bare-df util: the raw frame may be native or legacy; detect from columns.
-    from cellpycore.config import default_schema
+    from cellpy.parameters.cell_schema import default_schema
 
     _raw = default_schema().raw
     _native = _raw.cycle_num in df.columns
@@ -1879,7 +1874,7 @@ def group_by_interpolate(
         )
 
         if tidy or (not tidy and not individual_x_cols):
-            for i, j in zip(group_by, name):
+            for i, j in zip(group_by, name, strict=False):
                 new_group[i] = j
         new_dfs.append(new_group)
 

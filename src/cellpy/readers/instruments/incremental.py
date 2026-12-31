@@ -14,7 +14,7 @@ range, so the result equals a full load.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     import polars as pl
@@ -48,4 +48,5 @@ def last_cycle_start(frame: "pl.DataFrame", cycle_column: str | None) -> int:
     earlier = frame.with_row_index("_row").filter(pl.col(cycle_column) != last)
     if earlier.height == 0:
         return 0
-    return int(earlier.get_column("_row").max()) + 1
+    last_row: Any = earlier.get_column("_row").max()
+    return int(last_row) + 1

@@ -5,10 +5,9 @@ import cellpy.config.profiles as _profiles
 import logging
 from collections import UserDict
 from dataclasses import dataclass, field, fields, asdict
-from typing import List, Optional
+from typing import Any, ClassVar, List, Optional
 
 from . import externals as externals
-from cellpy import prms
 from cellpycore.units import CellpyUnits
 
 logger = logging.getLogger(__name__)
@@ -148,7 +147,7 @@ class CellpyMetaCommon(CellpyMeta):
     cell_name: Optional[str] = None  # used as property
     start_datetime: Optional[str] = None
     time_zone: Optional[str] = None
-    comment: Optional[prms.CellPyDataConfig] = field(
+    comment: Optional[Any] = field(
         default_factory=lambda: config.defaults.cell_info.comment
     )
     file_errors: Optional[str] = None  # not in use at the moment
@@ -158,68 +157,68 @@ class CellpyMetaCommon(CellpyMeta):
     cellpy_file_version: int = HDF5_FILE_VERSION
 
     # about tester
-    tester_ID: Optional[prms.CellPyDataConfig] = None
-    tester_server_software_version: Optional[prms.CellPyDataConfig] = None
-    tester_client_software_version: Optional[prms.CellPyDataConfig] = None
-    tester_calibration_date: Optional[prms.CellPyDataConfig] = None
+    tester_ID: Optional[Any] = None
+    tester_server_software_version: Optional[Any] = None
+    tester_client_software_version: Optional[Any] = None
+    tester_calibration_date: Optional[Any] = None
 
     # about cell
-    material: Optional[prms.CellPyDataConfig] = field(
+    material: Optional[Any] = field(
         default_factory=lambda: config.defaults.materials.default_material
     )
     # TODO @jepe: Maybe we should use values with units here instead (pint)?
-    mass: Optional[prms.CellPyDataConfig] = field(
+    mass: Optional[Any] = field(
         default_factory=lambda: config.defaults.materials.default_mass
     )  # active material
-    tot_mass: Optional[prms.CellPyDataConfig] = field(
+    tot_mass: Optional[Any] = field(
         default_factory=lambda: config.defaults.materials.default_mass
     )  # total material
-    nom_cap: Optional[prms.CellPyDataConfig] = field(
+    nom_cap: Optional[Any] = field(
         default_factory=lambda: config.defaults.materials.default_nom_cap
     )  # nominal capacity   # used as property
-    nom_cap_specifics: Optional[prms.CellPyDataConfig] = field(
+    nom_cap_specifics: Optional[Any] = field(
         default_factory=lambda: _profiles.default_nom_cap_specifics()
     )  # nominal capacity type  # used as property
 
-    active_electrode_area: Optional[prms.CellPyDataConfig] = field(
+    active_electrode_area: Optional[Any] = field(
         default_factory=lambda: config.defaults.cell_info.active_electrode_area
     )
-    active_electrode_thickness: Optional[prms.CellPyDataConfig] = field(
+    active_electrode_thickness: Optional[Any] = field(
         default_factory=lambda: config.defaults.cell_info.active_electrode_thickness
     )
-    active_electrode_loading: Optional[prms.CellPyDataConfig] = field(
+    active_electrode_loading: Optional[Any] = field(
         default_factory=lambda: config.defaults.cell_info.active_electrode_loading
     )  # mAh/cm2
-    # volume: Optional[prms.CellPyDataConfig] = config.defaults.cell_info.volume  # cm3
+    # volume: Optional[Any] = config.defaults.cell_info.volume  # cm3
 
-    electrolyte_volume: Optional[prms.CellPyDataConfig] = field(
+    electrolyte_volume: Optional[Any] = field(
         default_factory=lambda: config.defaults.cell_info.electrolyte_volume
     )
-    electrolyte_type: Optional[prms.CellPyDataConfig] = field(
+    electrolyte_type: Optional[Any] = field(
         default_factory=lambda: config.defaults.cell_info.electrolyte_type
     )
-    active_electrode_type: Optional[prms.CellPyDataConfig] = field(
+    active_electrode_type: Optional[Any] = field(
         default_factory=lambda: config.defaults.cell_info.active_electrode_type
     )
-    counter_electrode_type: Optional[prms.CellPyDataConfig] = field(
+    counter_electrode_type: Optional[Any] = field(
         default_factory=lambda: config.defaults.cell_info.counter_electrode_type
     )
-    reference_electrode_type: Optional[prms.CellPyDataConfig] = field(
+    reference_electrode_type: Optional[Any] = field(
         default_factory=lambda: config.defaults.cell_info.reference_electrode_type
     )
-    experiment_type: Optional[prms.CellPyDataConfig] = field(
+    experiment_type: Optional[Any] = field(
         default_factory=lambda: config.defaults.cell_info.experiment_type
     )
-    cell_type: Optional[prms.CellPyDataConfig] = field(
+    cell_type: Optional[Any] = field(
         default_factory=lambda: config.defaults.cell_info.cell_type
     )
-    separator_type: Optional[prms.CellPyDataConfig] = field(
+    separator_type: Optional[Any] = field(
         default_factory=lambda: config.defaults.cell_info.separator_type
     )
-    active_electrode_current_collector: Optional[prms.CellPyDataConfig] = field(
+    active_electrode_current_collector: Optional[Any] = field(
         default_factory=lambda: config.defaults.cell_info.active_electrode_current_collector
     )
-    reference_electrode_current_collector: Optional[prms.CellPyDataConfig] = field(
+    reference_electrode_current_collector: Optional[Any] = field(
         default_factory=lambda: config.defaults.cell_info.reference_electrode_current_collector
     )
 
@@ -229,22 +228,22 @@ class CellpyMetaIndividualTest(CellpyMeta):
     """Test-dependent meta-data for cellpy."""
 
     # ---------------- test dependent -------------------------------
-    channel_index: Optional[prms.CellPyDataConfig] = None
+    channel_index: Optional[Any] = None
     creator: Optional[str] = None
     schedule_file_name = None
-    test_type: Optional[prms.CellPyDataConfig] = (
+    test_type: Optional[Any] = (
         None  # Not used (and might be put inside test_ID)
     )
-    voltage_lim_low: Optional[prms.CellPyDataConfig] = field(
+    voltage_lim_low: Optional[Any] = field(
         default_factory=lambda: config.defaults.cell_info.voltage_lim_low
     )
-    voltage_lim_high: Optional[prms.CellPyDataConfig] = field(
+    voltage_lim_high: Optional[Any] = field(
         default_factory=lambda: config.defaults.cell_info.voltage_lim_high
     )
-    cycle_mode: Optional[prms.CellPyDataConfig] = field(
+    cycle_mode: Optional[Any] = field(
         default_factory=lambda: _profiles.default_cycle_mode()
     )
-    test_ID: Optional[prms.CellPyDataConfig] = (
+    test_ID: Optional[Any] = (
         None  # id for the test - currently just a number; could become a list or more in the future
     )
 
@@ -277,8 +276,8 @@ class DictLikeClass:
             logger.debug(f"{key} not in fields")
         try:
             return getattr(self, key)
-        except AttributeError:
-            raise KeyError(f"missing key: {key}")
+        except AttributeError as e:
+            raise KeyError(f"missing key: {key}") from e
 
     def __setitem__(self, key, value):
         if key not in self._field_names:
@@ -293,12 +292,11 @@ class DictLikeClass:
         return [field.name for field in fields(self)]
 
     def __iter__(self):
-        for field in self._field_names:
-            yield field
+        yield from self._field_names
 
     def _value_iter(self):
-        for field in self._field_names:
-            yield getattr(self, field)
+        for name in self._field_names:
+            yield getattr(self, name)
 
     def keys(self):
         return [key for key in self.__iter__()]
@@ -307,7 +305,7 @@ class DictLikeClass:
         return [v for v in self._value_iter()]
 
     def items(self):
-        return zip(self.keys(), self.values())
+        return zip(self.keys(), self.values(), strict=False)
 
 
 @dataclass
@@ -353,7 +351,7 @@ class BaseHeaders(BaseSettings):
          >>> header["key_postfix"]  # returns "value_postfix"
     """
 
-    postfixes = []
+    postfixes: ClassVar[List[str]] = []
 
     def __getitem__(self, key):
         postfix = ""
@@ -368,8 +366,8 @@ class BaseHeaders(BaseSettings):
         try:
             v = getattr(self, key)
             return f"{v}{postfix}"
-        except AttributeError:
-            raise KeyError(f"missing key: {key}")
+        except AttributeError as e:
+            raise KeyError(f"missing key: {key}") from e
 
 
 @dataclass

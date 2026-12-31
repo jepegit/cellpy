@@ -48,8 +48,8 @@ class CsvStream(CsvSpool):
     """
 
     def __init__(self, loader):
-        super().__init__(loader, workdir=".")
-        self.path = None
+        super().__init__(loader, workdir=".")  # type: ignore[arg-type]
+        self.path = None  # type: ignore[assignment]
         self._lazy = None
         #: the whole data table (text columns), when it fits in one batch
         self._whole = None
@@ -58,7 +58,7 @@ class CsvStream(CsvSpool):
         #: passthrough number columns (read as Float64) -> whether every value so far is an integer
         self._integral = {}
 
-    def build(self, batch_size: int = None) -> "CsvStream":
+    def build(self, batch_size: int | None = None) -> "CsvStream":
         """Infer dtypes from the first rows and read the whole-file facts.
 
         A data table that fits in one batch of ``batch_size`` rows is read
@@ -302,6 +302,6 @@ class StreamRead(SpooledRead):
         """Raw (native) names of the columns read as floats whose values all were integers."""
         if self.spool is None or not isinstance(self.spool, CsvStream):
             return []
-        declarations = self._declarations or self.loader.declarations()
+        declarations = self._declarations or self.loader.declarations()  # type: ignore[union-attr]
         # a column harmonize maps to the schema gets the schema's dtype
         return [declarations.passthrough[name] for name in self.spool.int_columns if name in declarations.passthrough]

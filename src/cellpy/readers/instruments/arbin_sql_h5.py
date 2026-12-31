@@ -280,7 +280,7 @@ class ArbinSqlH5Loader:
             declarations = _declarations()
             raw = harmonize(pl.from_pandas(data_df), declarations, strict=False)
             if not self.keep_passthrough:
-                from cellpycore.config import default_schema
+                from cellpy.parameters.cell_schema import default_schema
 
                 known = set(default_schema().raw.ordered_names())
                 raw = raw.select([column for column in raw.columns if column in known])

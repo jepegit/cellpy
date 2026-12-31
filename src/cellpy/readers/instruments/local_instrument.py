@@ -13,6 +13,7 @@ is a `ConfigTxtLoader` whose configuration comes from the YAML file
 """
 
 from pathlib import Path
+from typing import Any
 
 import cellpy.config as config
 from cellpy.exceptions import LoaderError
@@ -34,8 +35,8 @@ class LocalInstrumentLoader(ConfigTxtLoader):
     #: Any suffix: the YAML file says how to read it, so the loader is never
     #: picked by suffix (``can_load`` is False).
     supported_suffixes = ()
-    supported_models: dict = {}
-    default_model = None
+    supported_models: dict = {}  # type: ignore[misc]
+    default_model = None  # type: ignore[assignment]
 
     def can_load(self, source) -> bool:
         return False
@@ -60,7 +61,7 @@ class LocalInstrumentLoader(ConfigTxtLoader):
         return self.instrument_file(self.instrument_config).name
 
     #: No incremental read (the cellpy 1 loader never offered one).
-    load_since = None
+    load_since: Any = None
 
 
 LOADER = LocalInstrumentLoader

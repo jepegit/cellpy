@@ -190,7 +190,7 @@ class CsvSpool:
         names = _mangled(header)
         placeholders = [f"_c{i}" for i in range(len(names))]
         wanted = loader._wanted_columns()
-        selected = {placeholder: name for placeholder, name in zip(placeholders, names) if wanted(name)}
+        selected = {placeholder: name for placeholder, name in zip(placeholders, names, strict=False) if wanted(name)}
         pec_columns = loader._find_pec_columns(list(selected.values()))
 
         # the cell id column (first one whose sanitised name is cell_id), as _take_cell_id

@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 try:
     import matplotlib.pyplot as plt
 except ImportError:
-    plt = None
+    plt = None  # type: ignore[assignment]
 import pandas as pd
 
 import cellpy.config as config
@@ -629,7 +629,7 @@ def plot_cycle_life_summary_plotly(summaries: pd.DataFrame, **kwargs):
     sub_titles = [labels.get(n, n.replace("_", " ").title()) for n in plotted_summaries]
     if max_cycle or min_cycle:
         sub_titles.append(f"[{min_cycle}, {max_cycle}]")
-    sub_titles = ", ".join(sub_titles)
+    sub_title = ", ".join(sub_titles)
 
     number_of_cells = len(summaries.cell.unique())
     number_of_rows = len(plotted_summaries)
@@ -672,7 +672,7 @@ def plot_cycle_life_summary_plotly(summaries: pd.DataFrame, **kwargs):
             category_orders={"variable": plotted_summaries},
             template=f"{base_template}+{additional_template}",
             color_discrete_sequence=color_map,
-            title=f"<b>{title}</b><br>{sub_titles}",
+            title=f"<b>{title}</b><br>{sub_title}",
             range_x=x_range,
         )
     except Exception as e:
@@ -720,8 +720,8 @@ def plot_cycle_life_summary_plotly(summaries: pd.DataFrame, **kwargs):
             title_text=f"<b>{n}</b>",
         )
         if adjust_row_heights:
-            domain = domains[i]
-            update_kwargs["domain"] = domain
+            domain = domains[i]  # type: ignore[index]
+            update_kwargs["domain"] = domain  # type: ignore[assignment]
 
         canvas.update_yaxes(**update_kwargs)
 

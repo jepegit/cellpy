@@ -11,7 +11,6 @@ All methods should return None (i.e. nothing).
 
 import logging
 import pathlib
-import tempfile
 import uuid
 from typing import Union
 

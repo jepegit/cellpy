@@ -192,7 +192,7 @@ def prepare(
             ]
             special_height = 800
         else:
-            warnings.warn(f"Plot type {plot_type} not supported")
+            warnings.warn(f"Plot type {plot_type} not supported", stacklevel=2)
             empty = pd.DataFrame()
             return empty, FigureSpec(
                 title=title,
@@ -232,7 +232,7 @@ def prepare(
             kind="line",
             y_axis=AxisSpec(label=lab),
         )
-        for col, lab in zip(y, y_label)
+        for col, lab in zip(y, y_label, strict=False)
     )
     family_name = getattr(family, "name", "raw")
     spec = FigureSpec(

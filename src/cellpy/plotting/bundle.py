@@ -231,7 +231,7 @@ def _curve_panel(frame: pd.DataFrame, spec: FigureSpec, encoding: Any, panel_cls
     else:
         x_field = extras["x"]
         y_field = extras["y"]
-        color_field = extras.get("color")
+        color_field = extras.get("color")  # type: ignore[assignment]
         x_label, x_unit = _split_label(extras.get("x_label") or spec.x_axis.label or x_field)
         y_label, y_unit = _split_label(extras.get("y_label") or y_field)
 

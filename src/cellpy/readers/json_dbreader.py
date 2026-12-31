@@ -319,7 +319,7 @@ class BatBaseJSONReader(BaseJSONReader):
             info_list = self.raw_pages_dict[self._nominal_capacity_unit_key]
             nom_cap_values = _pages_dict[hdr_journal["nom_cap"]]
             new_nom_cap_values = []
-            for info, value in zip(info_list, nom_cap_values):
+            for info, value in zip(info_list, nom_cap_values, strict=False):
                 new_nom_cap_values.append(
                     self._convert_nominal_capacity_unit(info, value)
                 )

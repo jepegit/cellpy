@@ -10,7 +10,7 @@ parameter documented in three places (collectors.py:995-1126, :306-316).
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable
 

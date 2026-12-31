@@ -669,7 +669,7 @@ class SummaryPlotDataPreparer:
         Operates on a copy; the caller's ``summary`` argument is not
         mutated.
         """
-        out = summary.copy() if summary is not None else summary
+        out: Any = summary.copy() if summary is not None else summary
 
         if config.nominal_capacity is not None:
             hdr = c.schema.summary

@@ -258,7 +258,7 @@ def load_v3_to_v4(filename, selector=None) -> tuple["Data", LoadLimits]:
     extract_meta_from_old_cellpy_file_max_v7(
         data, meta_table, filename, upgrade_from_to=upgrade
     )
-    warnings.warn("Loaded old cellpy-file version (<5). Please update and save again.")
+    warnings.warn("Loaded old cellpy-file version (<5). Please update and save again.", stacklevel=2)
     _assign_fids_from_table(data, fid_table, fid_table_selected)
     return data, limits
 

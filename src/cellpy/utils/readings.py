@@ -346,7 +346,7 @@ def checkup_readings(
             c=c,
             summary=summary,
             steps=steps,
-            chosen=chosen,
+            chosen=chosen,  # type: ignore[arg-type]
         )
 
     if row is not None:

@@ -2496,7 +2496,7 @@ def _mcp_probe(command, env=None, timeout: float = 60.0) -> dict:
             try:
                 line = lines.get(timeout=max(remaining, 0))
             except queue.Empty:
-                raise _McpProbeFailed(f"no answer to {method} within {timeout:g} s{_last_error()}")
+                raise _McpProbeFailed(f"no answer to {method} within {timeout:g} s{_last_error()}") from None
             if line is None:
                 code = process.wait()
                 raise _McpProbeFailed(f"server exited with code {code} before answering {method}{_last_error()}")
@@ -2505,7 +2505,7 @@ def _mcp_probe(command, env=None, timeout: float = 60.0) -> dict:
             try:
                 message = json.loads(line)
             except ValueError:
-                raise _McpProbeFailed(f"stdout is not JSON-RPC (stdout is the protocol channel): {line.strip()[:80]!r}")
+                raise _McpProbeFailed(f"stdout is not JSON-RPC (stdout is the protocol channel): {line.strip()[:80]!r}") from None
             if not isinstance(message, dict) or message.get("id") != request_id:
                 continue  # notifications and unrelated messages
             if "error" in message:

@@ -6,9 +6,6 @@ This is based on the work by Chris Kerr
 
 import datetime
 import dateparser
-import shutil
-import tempfile
-import time
 import warnings
 import logging
 import os
@@ -63,7 +60,7 @@ MINIMUM_SELECTION = [
 
 
 def _read_modules(fileobj):
-    module_magic = fileobj.read(len(b"MODULE"))
+    fileobj.read(len(b"MODULE"))  # skip the mark in front of the module
     logger.debug("-")
     hdr_bytes = fileobj.read(hdr_dtype.itemsize)
     hdr = np.frombuffer(hdr_bytes, dtype=hdr_dtype, count=1)
@@ -218,7 +215,7 @@ class MprReader:
 
         log_data = self.mpr_log.get("data")
         if log_data is not None:
-            for key, start, end, dtype in bl_log_pos_dtype:
+            for key, start, _end, dtype in bl_log_pos_dtype:
                 if len(log_data) < start + np.dtype(dtype).itemsize:
                     continue
                 value = np.frombuffer(log_data[start:], dtype=dtype, count=1)[0]
@@ -251,15 +248,6 @@ class MprReader:
         # print(f"flag_name: {flag_name}")
         if flag_name in self.flags_dict:
             mask, dtype = self.flags_dict[flag_name]
-            # print(f"flag: {flag_name}, mask: {mask}, dtype: {dtype}")
-            bin_str = f"{mask:010b}"
-            # print(f"bin_str: {bin_str}")
-            # print([int(x) for x in bin_str])
-            # print(self.mpr_data["flags"])
-            stuff = np.array(
-                self.mpr_data["flags"] & mask, dtype=dtype
-            )  # need to fix this!
-            # print(f"stuff: {stuff}")
             return np.array(
                 self.mpr_data["flags"] & mask, dtype=dtype
             )  # need to fix this!
@@ -272,7 +260,7 @@ class MprReader:
 
     def _load_mpr_data(self, filename, bad_steps):
         if bad_steps is not None:
-            warnings.warn("Exluding bad steps is not implemented")
+            warnings.warn("Exluding bad steps is not implemented", stacklevel=2)
 
         stats_info = os.stat(filename)
         mpr_modules = []
@@ -309,7 +297,7 @@ class MprReader:
 
         # ------------- data -----------------------------------
         data_module = None
-        for i, m in enumerate(mpr_modules):
+        for m in mpr_modules:
             if m["shortname"].decode().strip() == "VMP data":
                 data_module = m
         if data_module is None:
@@ -498,7 +486,7 @@ class MprReader:
 
         try:
             g = self.mpr_data.groupby(self.cellpy_headers["step_index_txt"])
-            for name, group in g:
+            for _, group in g:
                 t = group[self.cellpy_headers["test_time_txt"]].values
                 t = t - t[0]
                 self.mpr_data.loc[group.index, self.cellpy_headers["step_time_txt"]] = t

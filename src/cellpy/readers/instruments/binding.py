@@ -55,7 +55,7 @@ def _units_as_dict(units: Any) -> dict[str, str]:
         return dict(units)
     import dataclasses
 
-    if dataclasses.is_dataclass(units):
+    if dataclasses.is_dataclass(units) and not isinstance(units, type):
         return {key: value for key, value in dataclasses.asdict(units).items() if value is not None}
     return {key: value for key, value in vars(units).items() if value is not None}
 
@@ -94,7 +94,7 @@ def build_data(source: Any, result: LoaderResult, *, is_db: bool = False, label:
     from cellpy.readers import data_structures as ds
     from cellpy.readers.test_meta import apply_test_meta_to_legacy
 
-    from cellpycore.config import default_schema
+    from cellpy.parameters.cell_schema import default_schema
 
     data = ds.Data()
     data.loaded_from = source if label is None else label
@@ -127,7 +127,7 @@ def build_data(source: Any, result: LoaderResult, *, is_db: bool = False, label:
     return data
 
 
-def _instantiate(loader_cls: type, instrument_config: dict | None = None) -> Any:
+def _instantiate(loader_cls: type[Any], instrument_config: dict | None = None) -> Any:
     """Instantiate ``loader_cls`` with the keywords it takes.
 
     ``keep_passthrough=True`` when offered (the legacy loaders kept columns
@@ -138,7 +138,7 @@ def _instantiate(loader_cls: type, instrument_config: dict | None = None) -> Any
     import inspect
 
     try:
-        parameters = inspect.signature(loader_cls).parameters
+        parameters = dict(inspect.signature(loader_cls).parameters)
     except (TypeError, ValueError):
         parameters = {}
     kwargs: dict[str, Any] = {}
@@ -158,7 +158,7 @@ class ContractLoaderBinding:
             (``model=``, ...). Given to ``load()`` as ``instrument_config``.
     """
 
-    def __init__(self, loader_cls: type, **instrument_config: Any) -> None:
+    def __init__(self, loader_cls: type[Any], **instrument_config: Any) -> None:
         self.loader_cls = loader_cls
         self.instrument_config = instrument_config or None
         # One instance serves the optional protocols (load_since,
@@ -187,7 +187,7 @@ class ContractLoaderBinding:
         return self.loader_cls.name
 
     @property
-    def raw_ext(self) -> str:
+    def raw_ext(self) -> str | None:
         """The first supported suffix without the dot (legacy ``raw_ext``)."""
         suffixes = getattr(self.loader_cls, "supported_suffixes", ()) or ()
         return suffixes[0].lstrip(".") if suffixes else None

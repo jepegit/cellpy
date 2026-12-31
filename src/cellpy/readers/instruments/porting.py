@@ -14,7 +14,7 @@ from cellpy.readers.instruments.contract import LoaderResult
 
 def native_only(raw):
     """``raw`` (polars) with only the columns the native raw schema knows."""
-    from cellpycore.config import default_schema
+    from cellpy.parameters.cell_schema import default_schema
 
     known = set(default_schema().raw.ordered_names())
     return raw.select([column for column in raw.columns if column in known])

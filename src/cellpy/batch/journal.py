@@ -200,7 +200,7 @@ def _read_journal_excel(path: Path) -> Journal:
     try:
         mdf = pd.read_excel(path, sheet_name="meta", engine="openpyxl")
         if {"parameter", "value"}.issubset(mdf.columns):
-            meta = dict(zip(mdf["parameter"], mdf["value"]))
+            meta = dict(zip(mdf["parameter"], mdf["value"], strict=False))
     except (ValueError, KeyError):
         pass
 
