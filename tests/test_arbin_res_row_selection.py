@@ -60,3 +60,29 @@ def test_odbc_module_that_cannot_list_drivers_uses_the_configured_one(monkeypatc
     monkeypatch.setattr(config.instruments.Arbin, "odbc_driver", "my_driver", raising=False)
 
     assert arbin_res.ResReader._find_odbc_driver(SimpleNamespace()) == "my_driver"
+
+
+def test_the_database_is_opened_once_and_closed(tmp_path, monkeypatch, normal_table):
+    """Each opening of an Access file costs about half a second."""
+    sa = pytest.importorskip("sqlalchemy")
+    path = tmp_path / "test.res"
+    engine = sa.create_engine(f"sqlite:///{path}", poolclass=sa.pool.NullPool)  # as sqlalchemy-access
+    reader = arbin_res.ResReader()
+    reader.name = path
+    global_table = pd.DataFrame([{**dict.fromkeys(reader.arbin_headers_global.values(), 1), "Test_ID": 1}])
+    aux_global_table = pd.DataFrame(columns=["Channel_Index"])
+    for key, frame in {
+        "global": global_table, "normal": normal_table.assign(Test_Time=0.0), "aux_global": aux_global_table
+    }.items():
+        frame.to_sql(arbin_res.TABLE_NAMES[key], engine, index=False)
+    engine.dispose()
+
+    calls = []
+    sa.event.listen(engine, "connect", lambda *args: calls.append("open"))
+    sa.event.listen(engine, "close", lambda *args: calls.append("close"))
+    monkeypatch.setattr(reader, "_get_connection_or_engine", lambda temp_filename: engine)
+
+    data = reader._loader_win(path, path)
+
+    assert len(data.raw) == 12
+    assert calls == ["open", "close"]

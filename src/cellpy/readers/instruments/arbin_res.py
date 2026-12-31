@@ -444,7 +444,7 @@ class ResReader:
         )
         return sa.create_engine(connection_url)
 
-    def _query_table(self, table_name, conn, test_ids=None):
+    def _query_table(self, table_name, connection, test_ids=None):
         """The whole table, or the rows for the given tests."""
         sa = _sqlalchemy()
 
@@ -453,9 +453,7 @@ class ResReader:
         if test_ids is not None:
             sql += f" where {self._is_one_of(test_ids)}"
         logger.debug(f"sql statement: {sql}")
-        with conn.connect() as connection:
-            df = pd.read_sql_query(sql=sa.text(sql), con=connection)
-        return df
+        return pd.read_sql_query(sql=sa.text(sql), con=connection)
 
     def _make_name_from_frame(self, df, aux_index, data_type, dx_dt=False):
         df_names = df.loc[
@@ -485,14 +483,16 @@ class ResReader:
         """Read the .res-file over ODBC. Options that the reader does not know are ignored."""
         engine = self._get_connection_or_engine(temp_filename)
         try:
-            data = self._init_data(file_name, self._query_table(TABLE_NAMES["global"], engine), dataset_number)
-            test_ids = data._internal_test_number
-            normal_df = self._load_res_normal_table(engine, test_ids, bad_steps, data_points)
-            number_of_rows = len(normal_df)
-            aux_global_data_df = self._query_table(TABLE_NAMES["aux_global"], engine)
-            if not aux_global_data_df.empty:
-                aux_df = self._query_table(TABLE_NAMES["aux"], engine, test_ids)
-                normal_df = self._add_aux_columns(normal_df, aux_df, aux_global_data_df)
+            # One connection for all the tables: Access uses about half a second to open a file.
+            with engine.connect() as connection:
+                data = self._init_data(file_name, self._query_table(TABLE_NAMES["global"], connection), dataset_number)
+                test_ids = data._internal_test_number
+                normal_df = self._load_res_normal_table(connection, test_ids, bad_steps, data_points)
+                number_of_rows = len(normal_df)
+                aux_global_data_df = self._query_table(TABLE_NAMES["aux_global"], connection)
+                if not aux_global_data_df.empty:
+                    aux_df = self._query_table(TABLE_NAMES["aux"], connection, test_ids)
+                    normal_df = self._add_aux_columns(normal_df, aux_df, aux_global_data_df)
         finally:
             engine.dispose()
 
@@ -880,17 +880,16 @@ class ResReader:
             f"where {' AND '.join(conditions)} order by {headers.datetime_txt}"
         )
 
-    def _load_res_normal_table(self, engine, test_ids, bad_steps, data_points):
+    def _load_res_normal_table(self, connection, test_ids, bad_steps, data_points):
         """The rows of the normal table that were asked for, read over ODBC."""
         sql = self._build_normal_table_query(test_ids, bad_steps, data_points)
         logger.debug(f"sql statement: {sql}")
         query = _sqlalchemy().text(sql)
         chunk_size = config.instruments.Arbin.chunk_size
-        with engine.connect() as connection:
-            if not chunk_size:
-                return pd.read_sql_query(sql=query, con=connection)
-            logger.debug(f"chunk-size: {chunk_size}")
-            return self._join_chunks(pd.read_sql_query(sql=query, con=connection, chunksize=chunk_size))
+        if not chunk_size:
+            return pd.read_sql_query(sql=query, con=connection)
+        logger.debug(f"chunk-size: {chunk_size}")
+        return self._join_chunks(pd.read_sql_query(sql=query, con=connection, chunksize=chunk_size))
 
     @staticmethod
     def _join_chunks(chunks):
