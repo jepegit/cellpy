@@ -2010,176 +2010,74 @@ def summary_plotter(collected_curves, cycles_to_plot=None, backend="plotly", **k
 
     # start_cell is used to determine the starting cell for the subplots (plotly)
     start_cell = kwargs.pop("start_cell", "bottom-left")
-    share_y = kwargs.pop("share_y", None)
-    match_axes = kwargs.pop("match_axes", None)
-    y_ranges = kwargs.pop("y_ranges", None) or {}
-    if not isinstance(y_ranges, dict):
-        raise TypeError("y_ranges must be a dict mapping variable name -> [lo, hi]")
-    share_y_resolved = _resolve_share_y(
-        share_y=share_y, match_axes=match_axes, default=False
+    share_y, y_ranges = _resolve_summary_y_axes(
+        share_y=kwargs.pop("share_y", None),
+        match_axes=kwargs.pop("match_axes", None),
+        y_ranges=kwargs.pop("y_ranges", None),
+        backend=backend,
     )
-    if y_ranges:
-        if share_y_resolved:
-            logger.info(
-                "summary_plotter: y_ranges is set; forcing independent y-axes "
-                "(share_y=False)"
-            )
-        share_y_resolved = False
-        if backend != "plotly":
-            warnings.warn(
-                "y_ranges is only applied for backend='plotly'; "
-                f"ignoring for backend={backend!r}",
-                stacklevel=2,
-            )
-            y_ranges = {}
+    cols = kwargs.pop("cols", 1)
+    units = kwargs.pop("units", None)
+    y_label_mapper = kwargs.pop("y_label_mapper", None)
+    order_variables = kwargs.pop("order_variables", None)
+    combine_directions = kwargs.pop("combine_directions", True)
+    height_fractions = kwargs.pop("height_fractions", [])
+    kwargs.pop("method", None)  # also set in BatchCyclesCollector
 
-    col_headers = collected_curves.columns.to_list()
+    curves, id_vars = _melt_summary_curves(collected_curves)
+    g = "variable"
+    if "equivalent_cycle" in id_vars:
+        x, x_label, x_unit = "equivalent_cycle", "Equivalent Cycle", "cum/nom.cap."
+    else:
+        x, x_label, x_unit = "cycle", "Cycle", "n."
 
-    # need to manually update this if new columns are added to collected_curves that should not be plotted:
-    not_available_for_plotting = [hdr_journal.label, hdr_journal.group_label, hdr_journal.selected]
-
-    possible_id_vars = [
-        "cell",
-        "cycle",
-        "equivalent_cycle",
-        "value",
-        "mean",
-        "std",
-        hdr_journal.group,
-        hdr_journal.sub_group,
-    ]
-    id_vars = []
-    for n in possible_id_vars:
-        if n in col_headers:
-            col_headers.remove(n)
-            id_vars.append(n)
-    for n in not_available_for_plotting:
-        if n in col_headers:
-            col_headers.remove(n)
-
-    if "variable" not in col_headers:
-        collected_curves = collected_curves.melt(
-            id_vars=id_vars, value_vars=col_headers
-        )
-
-    normalize_cycles = True if "equivalent_cycle" in id_vars else False
     # A group-averaged frame is tidy long with ``mean``/``std`` and is keyed by
     # ``group`` (no ``cell`` column) -- detect it by the ``mean`` column, NOT by
     # the presence of ``group`` (a non-averaged wide frame also carries ``group``
     # as a key, #785).
-    group_it = "mean" in id_vars
-
-    cols = kwargs.pop("cols", 1)
-
-    z = "cell"
-    g = "variable"
-
-    if normalize_cycles:
-        x = "equivalent_cycle"
-        x_label = "Equivalent Cycle"
-        x_unit = "cum/nom.cap."
-    else:
-        x = "cycle"
-        x_label = "Cycle"
-        x_unit = "n."
-
-    if group_it:
+    if "mean" in id_vars:
         group_cells = False
-        y = "mean"
-        standard_deviation = "std"
+        y, standard_deviation = "mean", "std"
         # the series is the group, not the (absent) per-cell column
-        if hdr_journal.group in id_vars:
-            z = hdr_journal.group
-        # Journal / custom group labels beat the bare group id in the legend
-        # (#923). Groups without a label keep the id so nothing goes missing.
-        label_column = hdr_journal.group_label
-        if label_column in collected_curves.columns:
-            labels = collected_curves[label_column]
-            if labels.notna().any():
-                fallback = (
-                    collected_curves[z].astype(str)
-                    if z in collected_curves.columns
-                    else ""
-                )
-                collected_curves = collected_curves.assign(
-                    **{label_column: labels.where(labels.notna(), fallback)}
-                )
-                z = label_column
+        curves, z = _label_groups(curves, hdr_journal.group if hdr_journal.group in id_vars else "cell")
         # A grouped summary has groups in the legend, not cells (#923).
         kwargs.setdefault("legend_title", "Group")
-
     else:
-        y = "value"
-        standard_deviation = None
         group_cells = kwargs.pop("group_cells", True)
-
-    units = kwargs.pop("units", None)
-    explicit_y_label_mapper = kwargs.pop("y_label_mapper", None)
-    # order the variables by a given order:
-    order_variables = kwargs.pop("order_variables", None)
+        y, standard_deviation = "value", None
+        z = "cell"
 
     # Charge and discharge of one quantity share a panel; the direction is the
-    # dash style (#1009). Keys that name the original variables (order,
-    # y_ranges, explicit labels) are translated to the panel key.
-    combine_directions = kwargs.pop("combine_directions", True)
+    # dash style (#1009).
     directions: list[str] = []
     styled: list[str] = []
     if combine_directions:
-        collected_curves, directions, panel_of = _combine_direction_panels(
-            collected_curves, g
-        )
+        curves, directions, panel_of = _combine_direction_panels(curves, g)
     if directions:
-        if order_variables:
-            order_variables = list(
-                dict.fromkeys(panel_of.get(v, v) for v in order_variables)
-            )
-        y_ranges = {panel_of.get(k, k): v for k, v in y_ranges.items()}
-        if explicit_y_label_mapper:
-            explicit_y_label_mapper = {
-                panel_of.get(k, k): v for k, v in explicit_y_label_mapper.items()
-            }
+        order_variables, y_ranges, y_label_mapper = _use_panel_names(
+            panel_of, order_variables, y_ranges, y_label_mapper
+        )
         # Dash and the Direction legend only when a panel draws both (#1096).
-        styled = _styled_directions(collected_curves, g)
+        styled = _styled_directions(curves, g)
         if styled:
-            mixed = _panels_with_both_directions(collected_curves, g)
-            lone = ~collected_curves[g].isin(mixed)
-            if bool(lone.any()):
-                collected_curves = collected_curves.copy()
-                collected_curves.loc[lone, "direction"] = ""
+            curves = _clear_lone_directions(curves, g)
             if backend == "plotly" and not kwargs.get("spread"):
                 kwargs.setdefault("line_dash", "direction")
                 kwargs.setdefault("line_dash_map", dict(_DIRECTION_DASH))
 
     if order_variables:
-        # Variables that are not in the requested order (derived series such as
-        # the CV split or a normalized retention curve) keep their own order
-        # after the requested ones -- listing them as categories would drop
-        # their rows to NaN and lose a facet (#923).
-        present = list(pd.unique(collected_curves[g]))
-        categories = [v for v in order_variables if v in present]
-        categories += [v for v in present if v not in categories]
-        collected_curves = collected_curves.copy()
-        collected_curves[g] = collected_curves[g].astype(
-            pd.CategoricalDtype(categories=categories, ordered=True)
-        )
         sort_by = [g, z] + (["direction"] if directions else []) + [x]
-        collected_curves = collected_curves.sort_values(by=sort_by)
+        curves = _order_summary_variables(curves, g, order_variables, sort_by=sort_by)
 
-    variables = list(collected_curves[g].unique())
-    if explicit_y_label_mapper is not None:
-        y_label_mapper = explicit_y_label_mapper
-    else:
+    if y_label_mapper is None:
         # Default pretty labels so apps are not stuck with ``variable=…`` (#801).
-        y_label_mapper = _default_summary_y_label_mapper(variables, units=units)
+        y_label_mapper = _default_summary_y_label_mapper(list(curves[g].unique()), units=units)
 
     # TODO: need to refactor and fix how the classes are created so that leftover kwargs are not sent to the backend
     #  (for example if another collector is used and registers a kwarg without popping it)
 
-    _ = kwargs.pop("method", None)  # also set in BatchCyclesCollector
-    height_fractions = kwargs.pop("height_fractions", [])
-
     fig = _cycles_plotter(
-        collected_curves,
+        curves,
         x=x,
         y=y,
         z=z,
@@ -2194,7 +2092,7 @@ def summary_plotter(collected_curves, cycles_to_plot=None, backend="plotly", **k
         method="summary",
         cycles=cycles_to_plot,
         cols=cols,
-        match_axes=share_y_resolved,
+        match_axes=share_y,
         y_ranges=y_ranges,
         **kwargs,
     )
@@ -2204,80 +2102,164 @@ def summary_plotter(collected_curves, cycles_to_plot=None, backend="plotly", **k
             if not kwargs.get("spread"):
                 _dedupe_direction_names(fig)
             _add_direction_toggles(fig, styled)
-
-        # TODO: implement having different heights of the subplots
-
         if len(height_fractions) > 0:
-            # Determine number of rows in the original figure
-            logger.info("height_fractions is an experimental feature")
-            number_of_rows = len([key for key in fig.layout if key.startswith("yaxis")])
-            if number_of_rows == 0:
-                number_of_rows = 1  # Default to 1 if no y-axes found
-
-            # Only proceed if height_fractions matches the number of rows
-            if len(height_fractions) != number_of_rows:
-                logger.warning(
-                    "height_fractions length (%s) does not match number of rows (%s). "
-                    "Ignoring height_fractions.",
-                    len(height_fractions),
-                    number_of_rows,
-                )
-            else:
-                # Update subplot heights using make_subplots parameters
-                from plotly.subplots import make_subplots
-
-                # Get current figure data and layout properties
-                current_data = fig.data
-                current_layout = fig.layout
-
-                # Create new figure with custom row heights
-                new_fig = make_subplots(
-                    rows=number_of_rows,
-                    cols=1,
-                    start_cell=start_cell,
-                    shared_xaxes=True,
-                    row_heights=height_fractions[::-1],
-                    vertical_spacing=0.02,
-                    subplot_titles=[ann.text for ann in current_layout.annotations]
-                    if current_layout.annotations
-                    else None,
-                )
-
-                new_height_fractions = {}
-                for key in new_fig.layout:
-                    if key.startswith("yaxis"):
-                        new_height_fractions[key] = new_fig.layout[key].domain
-
-                # Add traces from original figure
-                for trace in current_data:
-                    new_fig.add_trace(trace)
-
-                # Update layout properties from original figure (including theme)
-                new_fig.update_layout(current_layout)
-                for key in new_height_fractions:
-                    new_fig.layout[key].domain = new_height_fractions[key]
-
-                fig = new_fig
-                # Preserve x-axis linking and only show labels on bottom row with small gaps
-                fig.update_xaxes(matches="x")
-                fig.update_yaxes(matches=None, showticklabels=True)
-
-                # Only show x-axis labels on the bottom subplot (not needed anymore?)
-                # for i in range(1, len(height_fractions)):
-                #     fig.update_xaxes(showticklabels=False, row=i, col=1)
-
+            fig = _apply_height_fractions(fig, height_fractions, start_cell=start_cell)
         if y_ranges and fig is not None:
             _apply_summary_y_ranges(fig, y_ranges, facet=g)
         return fig
-    if backend == "seaborn":
-        logger.info("using seaborn (experimental feature)")
+    if backend in ("seaborn", "matplotlib", "bokeh"):
+        logger.info(f"using {backend} (experimental feature)")
         return fig
-    if backend == "matplotlib":
-        logger.info("using matplotlib (experimental feature)")
+    return None
+
+
+# ----------------- summary_plotter helpers --------------------------------------
+
+
+def _resolve_summary_y_axes(*, share_y, match_axes, y_ranges, backend) -> tuple[bool, dict]:
+    """Whether the panels share one y-axis, and the fixed limits per variable.
+
+    Fixed limits need independent axes, so they win over ``share_y``. They are
+    dropped, with a warning, for other backends than plotly.
+    """
+    y_ranges = y_ranges or {}
+    if not isinstance(y_ranges, dict):
+        raise TypeError("y_ranges must be a dict mapping variable name -> [lo, hi]")
+    share_y = _resolve_share_y(share_y=share_y, match_axes=match_axes, default=False)
+    if not y_ranges:
+        return share_y, y_ranges
+
+    if share_y:
+        logger.info(
+            "summary_plotter: y_ranges is set; forcing independent y-axes "
+            "(share_y=False)"
+        )
+    if backend != "plotly":
+        warnings.warn(
+            "y_ranges is only applied for backend='plotly'; "
+            f"ignoring for backend={backend!r}",
+            stacklevel=3,
+        )
+        y_ranges = {}
+    return False, y_ranges
+
+
+def _melt_summary_curves(curves: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
+    """The curves in long format, and the names of the columns that are not variables.
+
+    A frame that has a "variable" column already is returned as it is.
+    """
+    possible_id_vars = [
+        "cell",
+        "cycle",
+        "equivalent_cycle",
+        "value",
+        "mean",
+        "std",
+        hdr_journal.group,
+        hdr_journal.sub_group,
+    ]
+    # need to manually update this if new columns are added to the curves that should not be plotted:
+    not_available_for_plotting = [hdr_journal.label, hdr_journal.group_label, hdr_journal.selected]
+
+    id_vars = [name for name in possible_id_vars if name in curves.columns]
+    if "variable" in curves.columns:
+        return curves, id_vars
+    value_vars = [name for name in curves.columns if name not in id_vars + not_available_for_plotting]
+    return curves.melt(id_vars=id_vars, value_vars=value_vars), id_vars
+
+
+def _label_groups(curves: pd.DataFrame, group_column: str) -> tuple[pd.DataFrame, str]:
+    """The curves, and the column that names the groups in the legend.
+
+    Journal / custom group labels beat the bare group id (#923). Groups
+    without a label keep the id so nothing goes missing.
+    """
+    label_column = hdr_journal.group_label
+    if label_column not in curves.columns or not curves[label_column].notna().any():
+        return curves, group_column
+    labels = curves[label_column]
+    fallback = curves[group_column].astype(str) if group_column in curves.columns else ""
+    return curves.assign(**{label_column: labels.where(labels.notna(), fallback)}), label_column
+
+
+def _use_panel_names(panel_of: dict, order_variables, y_ranges: dict, y_label_mapper):
+    """Translate options that name the original variables to the panels they are drawn in."""
+    if order_variables:
+        order_variables = list(dict.fromkeys(panel_of.get(name, name) for name in order_variables))
+    y_ranges = {panel_of.get(name, name): limits for name, limits in y_ranges.items()}
+    if y_label_mapper:
+        y_label_mapper = {panel_of.get(name, name): label for name, label in y_label_mapper.items()}
+    return order_variables, y_ranges, y_label_mapper
+
+
+def _clear_lone_directions(curves: pd.DataFrame, g: str) -> pd.DataFrame:
+    """Empty the direction in panels that draw only one of them, so that they stay solid."""
+    lone = ~curves[g].isin(_panels_with_both_directions(curves, g))
+    if bool(lone.any()):
+        curves = curves.copy()
+        curves.loc[lone, "direction"] = ""
+    return curves
+
+
+def _order_summary_variables(curves: pd.DataFrame, g: str, order_variables, *, sort_by: list[str]) -> pd.DataFrame:
+    """Sort the curves so that the panels come in the asked-for order.
+
+    Variables that are not in the requested order (derived series such as
+    the CV split or a normalized retention curve) keep their own order
+    after the requested ones -- listing them as categories would drop
+    their rows to NaN and lose a facet (#923).
+    """
+    present = list(pd.unique(curves[g]))
+    categories = [name for name in order_variables if name in present]
+    categories += [name for name in present if name not in categories]
+    curves = curves.copy()
+    curves[g] = curves[g].astype(pd.CategoricalDtype(categories=categories, ordered=True))
+    return curves.sort_values(by=sort_by)
+
+
+def _apply_height_fractions(fig, height_fractions, *, start_cell: str):
+    """A copy of the plotly figure where each row has its own share of the height.
+
+    The figure itself is returned, with a warning in the log, if the number
+    of fractions is not the number of rows.
+    """
+    logger.info("height_fractions is an experimental feature")
+    number_of_rows = len([key for key in fig.layout if key.startswith("yaxis")]) or 1
+    if len(height_fractions) != number_of_rows:
+        logger.warning(
+            "height_fractions length (%s) does not match number of rows (%s). "
+            "Ignoring height_fractions.",
+            len(height_fractions),
+            number_of_rows,
+        )
         return fig
-    if backend == "bokeh":
-        logger.info("using bokeh (experimental feature)")
-        return fig
+
+    from plotly.subplots import make_subplots
+
+    annotations = fig.layout.annotations
+    new_fig = make_subplots(
+        rows=number_of_rows,
+        cols=1,
+        start_cell=start_cell,
+        shared_xaxes=True,
+        row_heights=height_fractions[::-1],
+        vertical_spacing=0.02,
+        subplot_titles=[annotation.text for annotation in annotations] if annotations else None,
+    )
+    domains = {key: new_fig.layout[key].domain for key in new_fig.layout if key.startswith("yaxis")}
+
+    for trace in fig.data:
+        new_fig.add_trace(trace)
+    # The old layout (including the theme) brings the old row heights with it.
+    new_fig.update_layout(fig.layout)
+    for key, domain in domains.items():
+        new_fig.layout[key].domain = domain
+
+    # Preserve x-axis linking and only show labels on bottom row with small gaps
+    new_fig.update_xaxes(matches="x")
+    new_fig.update_yaxes(matches=None, showticklabels=True)
+    return new_fig
 
 
 def cycles_plotter(
