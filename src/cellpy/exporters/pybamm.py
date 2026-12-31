@@ -93,7 +93,7 @@ def to_pybamm_data(cell: "CellpyCell", cycles: Cycles = None, *, zero_below: Opt
     Examples:
         ```python
         measured = to_pybamm_data(c, cycles=2)
-        simulated = solution["Voltage [V]"](measured["Time [s]"])
+        simulated = solution["Voltage [V]"](measured["Time [s]"].to_numpy())
         error = simulated - measured["Voltage [V]"]
         ```
     """

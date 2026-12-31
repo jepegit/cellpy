@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from cellpycore.config import STEP_TYPES, CurveCols
 
 import cellpy.config as config
+from cellpy import eis
 
 from . import externals as externals
 from cellpy.readers import data_structures as ds
@@ -689,6 +690,7 @@ def get_ocv(
 
 
 _OCV_STEP_TYPES = ("ocvrlx_up", "ocvrlx_down")
+_KNOWN_STEP_TYPES = (*STEP_TYPES, eis.STEP_TYPE)
 _REST_TRACE_NAMES = (
     "cycle_num",
     "step_num",
@@ -759,11 +761,11 @@ def resolve_step_types(step_type) -> tuple[str, ...]:
     for name in names:
         if name == "ocv":
             resolved.extend(_OCV_STEP_TYPES)
-        elif name in STEP_TYPES:
+        elif name in _KNOWN_STEP_TYPES:
             resolved.append(name)
         else:
             raise ValueError(
-                f"unknown step type {name!r} (known: {', '.join(STEP_TYPES)}, "
+                f"unknown step type {name!r} (known: {', '.join(_KNOWN_STEP_TYPES)}, "
                 "and 'ocv' for both ocvrlx types)"
             )
     return tuple(dict.fromkeys(resolved))

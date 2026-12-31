@@ -130,6 +130,14 @@ def test_interpolate_gives_an_even_grid():
     assert (out.dtypes == raw.dtypes).all()
 
 
+def test_interpolate_keeps_single_precision_columns():
+    """Bio-Logic files have float32 columns; a new value must fit in them."""
+    raw = frame([1.0, 1.1, 1.3], time=[0.0, 10.0, 30.0]).astype({"potential": "float32"})
+    out = cleaning.interpolate(raw, Names, every=5)
+    assert out["potential"].dtype == "float32"
+    assert out["potential"].tolist() == pytest.approx([1.0, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3])
+
+
 def test_interpolate_does_not_cross_a_step_change():
     raw = frame([1.0, 1.0, 9.0, 9.0], step=[1, 1, 2, 2], time=[0.0, 4.0, 10.0, 14.0])
     out = cleaning.interpolate(raw, Names, every=1)

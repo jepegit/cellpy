@@ -34,6 +34,14 @@ A few things to know about `remove_spikes`:
 - A short pulse *inside* one step number can be taken for a spike. Compare
   before and after if your protocol has those.
 
+And about `interpolate` and `downsample`:
+
+- `interpolate` stops with an error if the test time goes backwards inside a
+  step. Arbin files can have this where the tester was restarted.
+  `downsample` works on such files.
+- They thin out impedance sweeps too. Get the [spectra](eis.md) from the
+  original cell.
+
 ## See what was done, and undo it
 
 ```python

@@ -136,6 +136,16 @@ def test_step_table_labels_only_steps_that_are_mostly_impedance_points(eis_cell)
     assert eis.STEP_TYPE in eis_cell.list_of_step_types
 
 
+def test_impedance_steps_can_be_picked_by_their_type(eis_cell):
+    _keep_only_impedance_points_in_first_eis_step(eis_cell)
+    eis_cell.make_step_table()
+
+    trace = eis_cell.get_first_rest(step_type=eis.STEP_TYPE)
+
+    assert len(trace) > 0
+    assert set(trace["step_type"]) == {eis.STEP_TYPE}
+
+
 def test_arrays_are_float64_and_complex128(eis_cell):
     frequencies, z = to_eis_arrays(eis_cell, spectrum=2)
 
