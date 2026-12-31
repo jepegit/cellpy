@@ -6,6 +6,20 @@ except for the six `prms` settings below, which now stop working silently. What
 still warns, and when it goes, is listed in
 [`DEPRECATIONS.md`](../reference/deprecations.md).
 
+## Numbers that can change
+
+- **A new mass on a saved cell.** `cellpy.get("x.cellpy", mass=...)` now updates
+  the summary to the new mass. In 2.4 the cell got the new mass, but the mAh/g
+  values were still for the saved one. The same goes for `area`,
+  `nominal_capacity`, `nom_cap_specifics`, `cycle_mode` and `units`, and for a
+  batch whose journal has another mass than the saved cell. Pass
+  `auto_summary=False` to keep the saved summary.
+- **Arbin `.h5` exports with repeated data points** could give wrong capacities.
+  Load such files from raw again; saved cells keep the old numbers.
+- **`cellpy.get(raw_file, cellpy_file="x.cellpy")`** opens the `.cellpy` file when
+  the raw file is unchanged, so changes you saved in it are kept. In 2.4 the raw
+  file was read again every time.
+
 ## Removed names
 
 | Removed in 2.5 | Use instead |
