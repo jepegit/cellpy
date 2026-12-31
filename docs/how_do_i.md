@@ -335,6 +335,7 @@ from cellpy import ica
 
 fit = ica.fit_peaks(c, cycles=[2, 3, 4], direction="charge")  # needs cellpy[fit]
 fit.peaks[["cycle", "peak", "center", "area", "fwhm"]]
+fit.plot(c)        # the peaks drawn over the measured dQ/dV
 ```
 
 → [Fit peaks](guides/ica.md#fit-peaks)

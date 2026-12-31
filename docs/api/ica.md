@@ -74,4 +74,11 @@ Recipe: [Fit peaks](../guides/ica.md#fit-peaks).
 al. (Batteries 2023, 9, 251) and gives the capacity of each phase and the
 reservoir. Recipe: [Silicon delithiation](../guides/ica.md#silicon-delithiation).
 
+Plots: `fit.plot(c)` and `fit.plot_peaks()`. A whole batch:
+[`collect_ica_peaks`][cellpy.collect.ica_peaks.collect_ica_peaks].
+
 ::: cellpy.ica_fit
+
+::: cellpy.ica_fit_plot
+
+::: cellpy.collect.ica_peaks

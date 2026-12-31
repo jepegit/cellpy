@@ -110,7 +110,17 @@ class Collection:
         is the column that sets the colours (default ``cell``).
         ``backend="matplotlib"`` needs the ``plotting-mpl`` extra.
         ``backend="plotly"`` needs the ``batch`` extra.
+
+        An ``ica_peaks`` collection draws the fitted peaks against cycle
+        number, one line per cell and peak
+        (`cellpy.ica_fit_plot.plot_peaks`: ``quantities``,
+        ``only_identifiable``, ``backend``).
         """
+        if (family_kind or self.kind) == "ica_peaks":
+            from cellpy.ica_fit_plot import plot_peaks
+
+            return plot_peaks(self.data, **kwargs)
+
         if (family_kind or self.kind) == "first_rest":
             from cellpy.collect.rest_plot import plot_first_rest
 

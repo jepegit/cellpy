@@ -34,6 +34,7 @@ from cellpy.collect.collector import (
 from cellpy.collect.curves import collect_cycles
 from cellpy.collect.dva import collect_dva
 from cellpy.collect.ica import collect_ica
+from cellpy.collect.ica_peaks import collect_ica_peaks
 from cellpy.collect.options import (
     CurveOptions,
     FirstRestOptions,
@@ -51,6 +52,7 @@ __all__ = [
     "collect_cycles",
     "collect_first_rest",
     "collect_ica",
+    "collect_ica_peaks",
     "collect_dva",
     "from_cells",
     "iter_cells",

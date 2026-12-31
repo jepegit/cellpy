@@ -207,12 +207,45 @@ the peak inside the measured voltage window; use it when a broad peak runs
 past a cut-off voltage. Peak areas are empirical: they are not phase
 fractions.
 
-To draw the fit over the data, compute dQ/dV in the same units:
+### Plot the fit
+
+```python
+fit.plot(c)            # model and peaks over the measured dQ/dV, one panel per cycle
+fit.plot(c, cycles=[2, 10], parts=False, backend="matplotlib")
+fit.plot_peaks()       # centre and area of every peak against cycle number
+fit.plot_peaks(quantities=("center", "area", "fwhm"))
+```
+
+`fit.plot(c)` draws the dQ/dV of the cell as points (not normalised, so the
+units are those of the fit), the model as a solid line and every peak and the
+background as dashed lines. Leave out the cell to draw the model alone. In
+`plot_peaks` the error bars are one standard error, and fits that are not
+identifiable have open markers. Plotly is the default (`cellpy[batch]`);
+`backend="matplotlib"` needs `cellpy[plotting-mpl]`. The result of
+`fit_silicon_delithiation` has the same `plot(c)`.
+
+To draw it yourself, compute dQ/dV in the same units:
 
 ```python
 data = ica.dqdv(c, cycles=5, direction="charge", normalize=False)
 model = fit.curves[(fit.curves.cycle == 5) & (fit.curves.component == "model")]
 ```
+
+### Peaks of a whole batch
+
+```python
+from cellpy.collect import collect_ica_peaks
+
+peaks = collect_ica_peaks(b, cycles=[2, 10, 50], direction="charge", n_peaks=2)
+peaks.data     # the peak columns plus cell, group and sub_group
+peaks.plot()   # one line per cell and peak: colour is the cell, marker is the peak
+```
+
+Every cell is fitted on its own with the same recipe. Without `n_peaks` the
+number of peaks is found per cell, so check the centres before you compare
+"peak 2" between cells. Cells with no fitted peak are left out with a warning
+(`meta.cells_skipped`). `meta.options["not_identifiable"]` counts the
+doubtful fits per cell.
 
 One half-cycle as arrays, without a cell:
 [`fit_half_cycle`][cellpy.ica_fit.fit_half_cycle]`(voltage, capacity)`.
