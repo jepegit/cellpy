@@ -2,13 +2,21 @@
 
 ## [2.5.0] - unreleased
 
-<!-- changelog-ids: 0c79919fbcf2 0dfa53c35b93 1d6b58f2a9c4 2f8d61b09ae4 3e9a41c7b680 3fa84d1c6e90 4b1e7c93d2a6 4b7e19c2a6d0 4c1e9a72b35d 4f8a62be07d3 5a83c1e7f402 5b20f7d9c3e6 5c1e7a90d3b2 5c1e8a3f9d27 5c1e9a4d07b3 5d09e7a3c61f 5d81c3f0a97e 5e1b8c2f7a90 6c2f80e4d19b 70955cd22208 7b2e90c4d1a8 7b3e90d1c52a 7c41e9a2d508 7d2f90b6a4c8 880ef41685cd 8d02f6b1a4e7 8f24b6c1e05d 91b6f3d07ea4 91be4d07c2f6 92c5d0e7ab14 9d05f2ab7c18 a70d5b1f92ce b3d7f2084e6a b7e24c90d1f6 c3a90d7e4f16 c7a0418e6b5d c9fc6feb20f5 e19b47d0c6a8 f64c80f0b7c6 -->
+<!-- changelog-ids: 0c79919fbcf2 0dfa53c35b93 1d6b58f2a9c4 2f8d61b09ae4 3e9a41c7b680 3fa84d1c6e90 4b1e7c93d2a6 4b7e19c2a6d0 4c1e9a72b35d 4f8a62be07d3 5a83c1e7f402 5b20f7d9c3e6 5c1e7a90d3b2 5c1e8a3f9d27 5c1e9a4d07b3 5d09e7a3c61f 5d81c3f0a97e 5e1b8c2f7a90 6c2f80e4d19b 70955cd22208 7b2e90c4d1a8 7b3e90d1c52a 7c41e9a2d508 7d2f90b6a4c8 880ef41685cd 8d02f6b1a4e7 8f24b6c1e05d 91b6f3d07ea4 91be4d07c2f6 92c5d0e7ab14 9d05f2ab7c18 a70d5b1f92ce b3d7f2084e6a b7e24c90d1f6 c3a90d7e4f16 c5a34a385df3 c7a0418e6b5d c9fc6feb20f5 e19b47d0c6a8 f09f3f5b1585 f64c80f0b7c6 -->
 
 Depends on `cellpycore==0.2.9`. Includes the fixes in 2.4.1 to 2.4.6, which are
 listed under those versions.
 
 How to move over: the migration page "From cellpy 2.4"
 (`docs/getting_started/migration_v2.4_to_2.5.md`).
+
+### Packages that now need an extra
+
+- Plain `cellpy` no longer installs the packages that serve one instrument
+  family or a few commands. Install `cellpy[arbin]` for Arbin `.res` files on
+  Windows and Arbin SQL Server, `cellpy[cli]` for `cellpy new` and `cellpy pull`,
+  and `cellpy[remote]` for `ssh://`, `sftp://` and `scp://` paths. cellpy says
+  which one is missing. (#1248, #1533)
 
 ### Changes that can alter your numbers
 
@@ -98,6 +106,10 @@ How to move over: the migration page "From cellpy 2.4"
 - Arbin `.res` files read over ODBC (Windows): `bad_steps` is no longer ignored
   when `limit_loaded_cycles` is one cycle, and a load no longer leaves a copy of
   the file in the temp folder. (#1527)
+- `get_cap` with `split=True` or `capacity_then_voltage=True` crashed on a cycle
+  without charge and discharge steps. The cycle is now skipped. (#1528)
+- `summary_plotter` crashed when `group_cells` was given for group-averaged data.
+  (#1528)
 
 ### Removed
 
