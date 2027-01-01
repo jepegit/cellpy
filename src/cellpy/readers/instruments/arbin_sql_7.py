@@ -186,7 +186,7 @@ class ArbinSql7Loader:
         from cellpy.exceptions import LoaderError
         from cellpy.readers.instruments.porting import harmonized_result
 
-        warnings.warn("This loader is under development and might be missing some features.")
+        warnings.warn("This loader is under development and might be missing some features.", stacklevel=2)
         try:
             data_df, meta_data = self._query_sql(str(source))
         except Exception as exc:  # noqa: BLE001 - the contract wraps vendor failures

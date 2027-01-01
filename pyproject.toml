@@ -178,93 +178,44 @@ extend-exclude = ["src/cellpy/libs"]
 # Formatting stays with black until a separate ruff-format switch.
 select = ["E9", "F", "B", "LOG"]
 
-[tool.ruff.lint.per-file-ignores]
-# Baseline from the December 2026 code review: findings that existed when
-# ruff was added. New files start clean; shrink this list as files are touched.
-"src/cellpy/__init__.py" = ["F401"]
-"src/cellpy/batch/__init__.py" = ["F401"]
-"src/cellpy/batch/_dbengine.py" = ["B028", "B905", "F401"]
-"src/cellpy/batch/journal.py" = ["B905"]
-"src/cellpy/batch/source.py" = ["B905"]
-"src/cellpy/cli.py" = ["B904"]
-"src/cellpy/cli_api.py" = ["B904"]
-"src/cellpy/collect/_summary_ops.py" = ["B905"]
-"src/cellpy/collect/options.py" = ["F401"]
-"src/cellpy/exporters/tabular.py" = ["B028"]
-"src/cellpy/log.py" = ["B028", "F401"]
-"src/cellpy/parameters/internal_settings.py" = ["B904", "B905", "F402"]
-"src/cellpy/parameters/prmreader.py" = ["B028", "B904"]
-"src/cellpy/parameters/prms.py" = ["F401"]
-"src/cellpy/plotting/backends/mpl.py" = ["B028"]
-"src/cellpy/plotting/backends/plotly.py" = ["B028"]
-"src/cellpy/plotting/batch_summary.py" = ["B028"]
-"src/cellpy/plotting/cell.py" = ["B006", "B007", "B028", "F401", "F811"]
-"src/cellpy/plotting/collected.py" = ["F841"]
-"src/cellpy/plotting/context.py" = ["F401"]
-"src/cellpy/plotting/prepare/raw.py" = ["B028", "B905"]
-"src/cellpy/plotting/prepare/steps.py" = ["B028"]
-"src/cellpy/readers/capacity_curves.py" = ["B028", "B904", "B905", "F401"]
-"src/cellpy/readers/cellpy_file/fids.py" = ["B028", "B905"]
-"src/cellpy/readers/cellpy_file/legacy_read.py" = ["B028"]
-"src/cellpy/readers/cellpy_file/meta.py" = ["B028", "B904"]
-"src/cellpy/readers/cellpy_file/read.py" = ["B028", "F811"]
-"src/cellpy/readers/cellreader.py" = ["B028", "B904", "B905", "F401"]
-"src/cellpy/readers/data_structures.py" = ["B007", "B905"]
-"src/cellpy/readers/dbreader.py" = ["B028", "B905", "F401"]
-"src/cellpy/readers/filefinder.py" = ["B028", "F401", "F811", "F841"]
-"src/cellpy/readers/instruments/arbin_sql.py" = ["B007", "F841"]
-"src/cellpy/readers/instruments/arbin_sql_7.py" = ["B028", "F841"]
-"src/cellpy/readers/instruments/arbin_sql_csv.py" = ["F401", "F841"]
-"src/cellpy/readers/instruments/arbin_sql_h5.py" = ["F841"]
-"src/cellpy/readers/instruments/arbin_sql_xlsx.py" = ["F401"]
-"src/cellpy/readers/instruments/base.py" = ["B007", "B904", "F401"]
-"src/cellpy/readers/instruments/biologics_mpr.py" = ["B007", "B028", "F401", "F841"]
-"src/cellpy/readers/instruments/local_instrument.py" = ["F401"]
-"src/cellpy/readers/instruments/neware_nda.py" = ["B904"]
-"src/cellpy/readers/instruments/neware_txt.py" = ["F401"]
-"src/cellpy/readers/instruments/neware_xlsx.py" = ["B007", "B904", "F841"]
-"src/cellpy/readers/instruments/pec_csv.py" = ["B028"]
-"src/cellpy/readers/instruments/pec_csv_spool.py" = ["B905"]
-"src/cellpy/readers/instruments/_post_processors.py" = ["B028", "F841"]
-"src/cellpy/readers/instruments/_pre_processors.py" = ["F401"]
-"src/cellpy/readers/instruments/testing.py" = ["B905"]
-"src/cellpy/readers/json_dbreader.py" = ["B905"]
-"src/cellpy/readers/merger.py" = ["B023"]
-"src/cellpy/readers/native_core.py" = ["B905"]
-"src/cellpy/readers/sql_dbreader.py" = ["F401"]
-"src/cellpy/readers/streaming.py" = ["B023"]
-"src/cellpy/readers/test_meta.py" = ["F401"]
-"src/cellpy/utils/diagnostics.py" = ["F401"]
-"src/cellpy/utils/energy.py" = ["F841"]
-"src/cellpy/utils/example_data.py" = ["B028", "B904", "F401"]
-"src/cellpy/utils/helpers.py" = ["B007", "B026", "B028", "B905", "F401", "F841"]
-"src/cellpy/utils/ocv_rlx.py" = ["B007", "B028", "B905", "F401", "F841"]
-"src/cellpy/utils/plotutils.py" = ["F401"]
-"src/cellpy/utils/rpt.py" = ["B905"]
-"src/cellpy/utils/soc.py" = ["B007", "B905"]
-
 [tool.mypy]
-# Type checking starts small (#1330): only the newer, typed packages are
-# checked. Run with `uv run mypy` (CI does the same). Widen `files` as more
-# packages get annotations.
-files = ["src/cellpy/config", "src/cellpy/batch", "src/cellpy/collect"]
+# All of cellpy is checked (#1330). Run with `uv run mypy` (CI does the same).
+# The heaviest older modules have a baseline at the end of this section.
+files = ["src/cellpy"]
+exclude = ["^src/cellpy/libs/"]
 python_version = "3.13"
 plugins = ["pydantic.mypy"]
 check_untyped_defs = true
 warn_unused_configs = true
-# Imported cellpy modules outside `files` are analysed for types but their
-# own errors are not reported, so legacy code does not fail this check.
+# `cellpy.libs` (bundled code) is read for types, but its errors are not shown.
 follow_imports = "silent"
 
 # Third-party packages without type information. cellpycore, polars, numpy
 # and rich ship py.typed and are checked normally.
 [[tool.mypy.overrides]]
 module = [
+    "adodbapi.*",
+    "ampworks.*",
+    "cookiecutter.*",
+    "dateparser.*",
+    "dateutil.*",
     "dotenv.*",
+    "fastnda.*",
+    "fsspec.*",
+    "galvani.*",
     "ipywidgets.*",
+    "jinja2_time.*",
+    "lmfit.*",
     "pandas.*",
+    "paramiko.*",
     "plotly.*",
+    "pyarrow.*",
+    "pybamm.*",
+    "pyodbc.*",
+    "pypyodbc.*",
     "scipy.*",
+    "seaborn.*",
+    "sqlalchemy_access.*",
     "tqdm.*",
     "yaml.*",
 ]
@@ -312,6 +263,81 @@ disable_error_code = ["return-value", "arg-type"]
 # sum() over sizes where mypy cannot see the all-not-None guard.
 module = ["cellpy.batch.source"]
 disable_error_code = ["misc"]
+
+[[tool.mypy.overrides]]
+# Paths turned into text for the cookiecutter call.
+module = ["cellpy.cli_api"]
+disable_error_code = ["assignment", "misc", "no-redef", "union-attr", "var-annotated"]
+
+[[tool.mypy.overrides]]
+# Headers looked up by format version may be None.
+module = ["cellpy.parameters.legacy.update_headers"]
+disable_error_code = ["arg-type"]
+
+[[tool.mypy.overrides]]
+# Matplotlib styles given as tuples and numbers.
+module = ["cellpy.plotting.backends.mpl"]
+disable_error_code = ["arg-type", "assignment", "dict-item", "union-attr"]
+
+[[tool.mypy.overrides]]
+# Units given as text, number or None.
+module = ["cellpy.readers.cell_metadata"]
+disable_error_code = ["arg-type", "attr-defined", "call-overload", "operator", "return-value", "var-annotated"]
+
+[[tool.mypy.overrides]]
+# Search folders are one path or a list of paths.
+module = ["cellpy.readers.filefinder"]
+disable_error_code = ["arg-type", "assignment", "attr-defined", "operator", "return-value", "union-attr", "var-annotated"]
+
+[[tool.mypy.overrides]]
+# Optional ODBC modules, and test metadata set on Data.
+module = ["cellpy.readers.instruments.arbin_res"]
+disable_error_code = ["arg-type", "assignment", "attr-defined", "index", "misc", "no-redef"]
+
+[[tool.mypy.overrides]]
+# Settings that AutoLoader subclasses add.
+module = ["cellpy.readers.instruments.base"]
+disable_error_code = ["arg-type", "assignment", "attr-defined", "operator", "override"]
+
+[[tool.mypy.overrides]]
+# The open file's frames are None until it is read.
+module = ["cellpy.readers.instruments.biologics_mpr"]
+disable_error_code = ["assignment", "attr-defined", "index", "operator", "str-bytes-safe", "union-attr"]
+
+[[tool.mypy.overrides]]
+# Workbook cells of any type.
+module = ["cellpy.readers.instruments.neware_xlsx"]
+disable_error_code = ["arg-type", "assignment", "attr-defined", "index", "var-annotated"]
+
+[[tool.mypy.overrides]]
+# Column maps filled while reading.
+module = ["cellpy.readers.instruments.pec_csv"]
+disable_error_code = ["arg-type", "assignment", "attr-defined", "operator", "union-attr", "var-annotated"]
+
+[[tool.mypy.overrides]]
+# Frames that are None until the file is built.
+module = ["cellpy.readers.instruments.pec_csv_spool"]
+disable_error_code = ["attr-defined", "union-attr", "var-annotated"]
+
+[[tool.mypy.overrides]]
+# Dictionary keys read from the user's own file.
+module = ["cellpy.readers.json_dbreader"]
+disable_error_code = ["arg-type", "assignment", "override", "return-value", "union-attr", "var-annotated"]
+
+[[tool.mypy.overrides]]
+# Overrides cellpy-core methods with wider signatures.
+module = ["cellpy.readers.native_core"]
+disable_error_code = ["arg-type", "override", "union-attr"]
+
+[[tool.mypy.overrides]]
+# SQLAlchemy columns that may be None.
+module = ["cellpy.readers.sql_dbreader"]
+disable_error_code = ["arg-type", "assignment", "index", "return-value"]
+
+[[tool.mypy.overrides]]
+# Frames and sizes that are None until the first chunk.
+module = ["cellpy.readers.streaming"]
+disable_error_code = ["arg-type", "assignment", "call-overload", "index", "type-var", "union-attr", "var-annotated"]
 
 [tool.coverage.run]
 source = ["src/cellpy"]

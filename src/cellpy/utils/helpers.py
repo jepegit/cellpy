@@ -1,5 +1,4 @@
 import logging
-import os
 import pathlib
 from typing import Optional
 import warnings
@@ -11,16 +10,13 @@ from scipy import stats
 
 from cellpycore.config import StepType
 
-import cellpy
 import cellpy.config as config
-from cellpy import prms
 from cellpy.parameters.internal_settings import (
     get_headers_journal,
     get_headers_summary,
     get_headers_step_table,
     get_headers_normal,
 )
-from cellpy.readers.cellreader import CellpyCell
 from cellpy.batch import Batch
 from cellpy.internals.connections import check_connection as _check_connection
 
@@ -38,7 +34,7 @@ def _summary_cycle_column(summary):
     Bare-DataFrame helpers do not carry a cell, so they cannot use the shim;
     a summary may be native (``cycle_num``) or legacy (``cycle_index``).
     """
-    from cellpycore.config import default_schema
+    from cellpy.parameters.cell_schema import default_schema
 
     for name in (default_schema().cycle.cycle_num, hdr_summary.cycle_index):
         if name in summary.columns:
@@ -184,7 +180,7 @@ def remove_outliers_from_summary_on_window(
     def fractional_std(x):
         return np.std(x) / np.mean(x)
 
-    for j in range(iterations):
+    for _ in range(iterations):
         fractional_deviation_series = (
             s[col]
             .rolling(window=window_size, center=True, min_periods=1)
@@ -374,7 +370,7 @@ def yank_after(b, last=None, keep_old=False):
     if last is None:
         return b
 
-    for cell_number, cell_label in enumerate(b.experiment.cell_names):
+    for cell_label in b.experiment.cell_names:
         c = b.experiment.data[cell_label]
         s = c.data.summary
         if isinstance(last, dict):
@@ -406,7 +402,7 @@ def yank_before(b, first=None, keep_old=False):
     if first is None:
         return b
 
-    for cell_number, cell_label in enumerate(b.experiment.cell_names):
+    for cell_label in b.experiment.cell_names:
         c = b.experiment.data[cell_label]
         s = c.data.summary
         if isinstance(first, dict):
@@ -467,7 +463,7 @@ def yank_outliers(
     removed_cycles = dict()
 
     # remove based on indexes and values
-    for cell_number, cell_label in enumerate(b.experiment.cell_names):
+    for cell_label in b.experiment.cell_names:
         logger.debug(f"yanking {cell_label} ")
         c = b.experiment.data[cell_label]
         s = c.data.summary
@@ -521,9 +517,9 @@ def yank_outliers(
 
     if zscore_limit is not None:
         logger.info("using the zscore - removed cycles not kept track on")
-        for j in range(iterations):
+        for _ in range(iterations):
             tot_rows_removed = 0
-            for cell_number, cell_label in enumerate(b.experiment.cell_names):
+            for cell_label in b.experiment.cell_names:
                 c = b.experiment.data[cell_label]
                 n1 = len(c.data.summary)
                 s = remove_outliers_from_summary_on_zscore(
@@ -646,7 +642,7 @@ def _cv_partition_summary_frames(c):
 def _partition_summary_based_on_cv_steps(
     c,
     column_set: Optional[list] = None,
-    x: str = None,
+    x: str | None = None,
 ):
     """Partition the summary data into CV and non-CV steps.
 
@@ -770,7 +766,7 @@ def collect_frames(
     hdr_norm_cycle: str,
     keys: list,
     normalize_cycles: bool,
-    hooks: list = None,
+    hooks: list | None = None,
 ):
     """Concatenate summary frames, one per key, into one long frame."""
     cycle_header = "cycle"
@@ -866,7 +862,7 @@ def select_summary_based_on_rate(
     if summary.index.name != cycle_number_header:
         warnings.warn(
             f"{cycle_number_header} not set as index\n"
-            f"Current index :: {summary.index}\n"
+            f"Current index :: {summary.index}\n", stacklevel=2
         )
 
         if fix_index:
@@ -902,7 +898,7 @@ def select_summary_based_on_rate(
         filtered_index = summary.index.intersection(filtered_cycles)
 
     if filtered_index.empty:
-        warnings.warn("EMPTY")
+        warnings.warn("EMPTY", stacklevel=2)
 
     return summary.loc[filtered_index, :]
 
@@ -956,7 +952,7 @@ def add_normalized_capacity(
     for col_name, norm_col_name, norm_value in zip(
         [col_name_charge, col_name_discharge],
         [col_name_norm_charge, col_name_norm_discharge],
-        [norm_val_charge, norm_val_discharge],
+        [norm_val_charge, norm_val_discharge], strict=False,
     ):
         cell.data.summary[norm_col_name] = (
             scale * cell.data.summary[col_name] / norm_value

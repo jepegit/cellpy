@@ -24,7 +24,6 @@ try:
 except ImportError as e:
     raise OptionalDependencyError("The SQL database reader needs sqlalchemy: pip install sqlalchemy") from e
 
-from cellpy.parameters import prms
 from cellpy.parameters.internal_settings import (
     ATTRS_TO_IMPORT_FROM_EXCEL_SQLITE,
     BATCH_ATTRS_TO_IMPORT_FROM_EXCEL_SQLITE,
@@ -169,7 +168,7 @@ class Batch(Base):
 class SQLReader(BaseSimpleDbReader):
     """A custom database reader for the batch utility in cellpy."""
 
-    def __init__(self, db_connection: str = None, batch: str = None, **kwargs) -> None:
+    def __init__(self, db_connection: str | None = None, batch: str | None = None, **kwargs) -> None:
         """Initialize the SQLReader."""
         self.db_connection = db_connection
         self.batch = batch  # not used - only here for compatibility with BaseDbReader
@@ -284,7 +283,7 @@ class SQLReader(BaseSimpleDbReader):
         Returns:
             dict: dictionary with the data.
         """
-        pages_dict = defaultdict(list)
+        pages_dict: dict[str, list] = defaultdict(list)
         arguments = []
         cell_ids = []
         with Session(self.engine) as session:
@@ -432,7 +431,7 @@ class SQLReader(BaseSimpleDbReader):
 
     def import_cells_from_excel_sqlite(
         self,
-        db_path: str = None,
+        db_path: str | None = None,
         echo: bool = False,
         allow_duplicates: bool = False,
         allow_updates: bool = True,

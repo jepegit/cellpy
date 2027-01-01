@@ -30,7 +30,7 @@ from __future__ import annotations
 import logging
 from importlib.metadata import EntryPoint, entry_points
 from pathlib import Path
-from typing import Iterable
+from typing import Any, Iterable
 
 from cellpy.exceptions import LoaderError
 from cellpy.readers.instruments.contract import InstrumentLoader
@@ -40,14 +40,14 @@ logger = logging.getLogger(__name__)
 
 ENTRY_POINT_GROUP = "cellpy.loaders"
 
-_REGISTRY: dict[str, type] | None = None
+_REGISTRY: dict[str, type[Any]] | None = None
 
 # Attributes the registry routes on; a loader missing any of them cannot be
 # registered, because the registry could not place it.
 _REQUIRED_CAPABILITIES = ("name", "instrument", "supported_suffixes")
 
 
-def _builtin(name: str) -> type | None:
+def _builtin(name: str) -> type[Any] | None:
     """The built-in loader called ``name``, or None.
 
     A ported module (one that defines ``LOADER``, Stage 6 P2) gives that
@@ -67,7 +67,7 @@ def _builtin(name: str) -> type | None:
     return getattr(importlib.import_module(module_name), "LOADER", None)
 
 
-def _validate_capabilities(loader_cls: type, source: str) -> None:
+def _validate_capabilities(loader_cls: type[Any], source: str) -> None:
     """Reject a loader the registry could not route, and say why."""
     missing = [
         attribute
@@ -107,9 +107,9 @@ def _iter_entry_points() -> Iterable[EntryPoint]:
     return entry_points(group=ENTRY_POINT_GROUP)
 
 
-def _discover() -> dict[str, type]:
+def _discover() -> dict[str, type[Any]]:
     """Load, validate and index every declared loader."""
-    found: dict[str, type] = {}
+    found: dict[str, type[Any]] = {}
     for entry_point in _iter_entry_points():
         try:
             loader_cls = entry_point.load()
@@ -150,7 +150,7 @@ def _discover() -> dict[str, type]:
     return found
 
 
-def get_registry(*, refresh: bool = False) -> dict[str, type]:
+def get_registry(*, refresh: bool = False) -> dict[str, type[Any]]:
     """The registered loaders, keyed by ``name``. Discovers on first use."""
     global _REGISTRY
     if _REGISTRY is None or refresh:
@@ -164,7 +164,7 @@ def clear_registry() -> None:
     _REGISTRY = None
 
 
-def register(loader_cls: type) -> None:
+def register(loader_cls: type[Any]) -> None:
     """Register a loader directly, bypassing entry points.
 
     For tests and for notebook-defined loaders. Packaged loaders should
@@ -181,7 +181,7 @@ def register(loader_cls: type) -> None:
     _REGISTRY[loader_cls.name] = loader_cls
 
 
-def available_loaders() -> dict[str, dict[str, object]]:
+def available_loaders() -> dict[str, dict[str, Any]]:
     """Describe every registered loader — for ``print_instruments`` and docs."""
     return {
         name: {
@@ -197,7 +197,7 @@ def find_loader(
     source: Path | None = None,
     *,
     instrument: str | None = None,
-) -> type | None:
+) -> type[Any] | None:
     """Pick a loader for ``source``, or return None if none applies.
 
     Routing order (architecture plan §5.3): an explicit ``instrument`` wins;

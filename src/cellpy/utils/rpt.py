@@ -931,7 +931,7 @@ def _row_keys(frame: Any, test_column: str, cycle_column: str) -> _RowKeys:
         cycles = [_whole_number(value) for value in frame[cycle_column]]
     else:
         cycles = [None] * len(tests)
-    return _RowKeys(list(zip(tests, cycles)))
+    return _RowKeys(list(zip(tests, cycles, strict=False)))
 
 
 def _exclusive_cycles(keys: _RowKeys, test_ids: set[int]) -> set[int]:
@@ -1096,7 +1096,7 @@ def _claim_pairs(
     cycles = frame[cycle_column].iloc[positions]
     tests = frame[test_column].iloc[positions] if test_column in frame.columns else [None] * len(positions)
     found: set[tuple[int | None, int]] = set()
-    for test, value in zip(tests, cycles):
+    for test, value in zip(tests, cycles, strict=False):
         cycle = _whole_number(value)
         if cycle is not None:
             found.add((_whole_number(test), cycle))
@@ -1318,7 +1318,7 @@ def _runs(cycles: list[int], *, max_gap: int, isolate: bool) -> list[list[int]]:
     if not cycles:
         return []
     grouped = [[cycles[0]]]
-    for previous, current in zip(cycles, cycles[1:]):
+    for previous, current in zip(cycles, cycles[1:], strict=False):
         if current - previous > max_gap + 1:
             grouped.append([current])
         else:

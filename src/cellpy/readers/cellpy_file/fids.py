@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 def convert2fid_table(cell):
     # used when saving cellpy-file
     logger.debug("converting FileID object to fid-table that can be saved")
-    fidtable = collections.OrderedDict()
+    fidtable: collections.OrderedDict[str, list] = collections.OrderedDict()
     fidtable["raw_data_name"] = []
     fidtable["raw_data_full_name"] = []
     fidtable["raw_data_size"] = []
@@ -36,7 +36,7 @@ def convert2fid_table(cell):
     fidtable["last_data_point"] = []
     fids = cell.raw_data_files
     if fids:
-        for fid, length in zip(fids, cell.raw_data_files_length):
+        for fid, length in zip(fids, cell.raw_data_files_length, strict=False):
             try:
                 fidtable["raw_data_name"].append(fid.name)
                 fidtable["raw_data_full_name"].append(fid.full_name)
@@ -59,7 +59,7 @@ def convert2fid_table(cell):
                 fid.last_data_point
             )  # will most likely be the same as length
     else:
-        warnings.warn("seems you lost info about your raw-data (missing fids)")
+        warnings.warn("seems you lost info about your raw-data (missing fids)", stacklevel=2)
     return fidtable
 
 

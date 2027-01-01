@@ -22,7 +22,7 @@ from typing import Any, List, Optional
 import pandas as pd
 
 import cellpy.config as config
-from cellpy import filefinder, prms
+from cellpy import filefinder
 from cellpy.exceptions import UnderDefined
 from cellpy.parameters.internal_settings import (
     get_headers_journal,
@@ -142,7 +142,7 @@ def _dump_raw_file_directory(project=None, raw_file_dir=None, project_dir=None):
         ", ".join(r.full_path for r in roots),
     )
     return filefinder.find_in_raw_file_directory(
-        raw_file_dir=roots if len(roots) > 1 else roots[0]
+        raw_file_dir=roots if len(roots) > 1 else roots[0]  # type: ignore[arg-type]
     )
 
 
@@ -211,7 +211,7 @@ def find_files(
             if raw_ext:
                 config.file_names.raw_extension = raw_ext
         except IndexError:
-            warnings.warn(f"no instrument given for {run_name}")
+            warnings.warn(f"no instrument given for {run_name}", stacklevel=2)
 
         logger.debug(f"checking for {run_name}")
         raw_files, cellpyfile = filefinder.search_for_files(
@@ -223,7 +223,7 @@ def find_files(
             **kwargs,
         )
         if not raw_files:
-            raw_files = None
+            raw_files = None  # type: ignore[assignment]
             missing_raw.append(str(run_name))
         info_dict[hdr_journal["raw_file_names"]].append(raw_files)
         info_dict[hdr_journal["cellpy_file_name"]].append(cellpyfile)
@@ -287,7 +287,7 @@ def make_unique_groups(info_df):
     unique_g = sorted(unique_g)
     new_unique_g = list(range(len(unique_g)))
     info_df[hdr_journal.sub_group] = info_df[hdr_journal.group] * 0
-    for i, j in zip(unique_g, new_unique_g):
+    for i, j in zip(unique_g, new_unique_g, strict=False):
         counter = 1
         for indx, _row in info_df.loc[info_df[hdr_journal.group] == i].iterrows():
             info_df.at[indx, hdr_journal.sub_group] = counter

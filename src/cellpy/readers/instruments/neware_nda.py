@@ -393,9 +393,11 @@ class NewareNdaLoader:
                     from types import MappingProxyType
                     import fastnda.ndax as _ndax
                     _ndax.AUX_CHL_MAP = MappingProxyType(CUSTOM_AUX_MAPPING)
-                import fastnda as fnda
-            except ImportError:
-                raise ImportError("fastnda is not installed. Please install it using `pip install fastnda`.")
+                import fastnda as fnda  # type: ignore[no-redef]
+            except ImportError as e:
+                raise ImportError(
+                    "fastnda is not installed. Please install it using `pip install fastnda`."
+                ) from e
 
         raw_data = fnda.read(pathlib.Path(file_name), **kwargs)
         raw_data = raw_data.to_pandas()

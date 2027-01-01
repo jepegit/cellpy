@@ -39,17 +39,17 @@ PLOTLY_BASE_TEMPLATE = "plotly"
 MAX_POINTS_SEABORN_FACET_GRID = 60_000
 
 supported_backends: list[str] = []
-px = None
-go = None
-pio = None
-plt = None
-sns = None
+px: Any = None
+go: Any = None
+pio: Any = None
+plt: Any = None
+sns: Any = None
 
 try:
     import plotly
-    import plotly.express as px
-    import plotly.graph_objects as go
-    import plotly.io as pio
+    import plotly.express as px  # type: ignore[no-redef]
+    import plotly.graph_objects as go  # type: ignore[no-redef]
+    import plotly.io as pio  # type: ignore[no-redef]
 
     supported_backends.append("plotly")
 except ImportError:
@@ -63,7 +63,7 @@ except ImportError:
     plt = None
 
 try:
-    import seaborn as sns
+    import seaborn as sns  # type: ignore[no-redef]
 
     supported_backends.append("seaborn")
 except ImportError:
@@ -392,7 +392,7 @@ def sequence_plotter(
     y: str = _CCOLS.potential,
     z: str = _CCOLS.cycle_num,
     g: str = "cell",
-    standard_deviation: str = None,
+    standard_deviation: str | None = None,
     group: str = hdr_journal.group,
     subgroup: str = hdr_journal.sub_group,
     x_label: str = "Capacity",
@@ -401,7 +401,7 @@ def sequence_plotter(
     y_unit: str = "V",
     z_label: str = "Cycle",
     z_unit: str = "n.",
-    y_label_mapper: dict = None,
+    y_label_mapper: dict | None = None,
     nbinsx: int = 100,
     histfunc: str = "avg",
     histscale: str = "abs-log",
@@ -412,14 +412,14 @@ def sequence_plotter(
     group_cells: bool = True,
     group_legend_muting: bool = True,
     backend: str = "plotly",
-    cycles: list = None,
+    cycles: list | None = None,
     facetplot: bool = False,
     cols: int = 3,
-    palette_discrete: str = None,
+    palette_discrete: str | None = None,
     palette_continuous: str = "Viridis",
-    palette_range: tuple = None,
-    height: float = None,
-    width: float = None,
+    palette_range: tuple | None = None,
+    height: float | None = None,
+    width: float | None = None,
     spread: bool = False,
     **kwargs,
 ) -> Any:
@@ -619,7 +619,7 @@ def _sequence_base_arguments(
             nbinsx=nbinsx,
             histfunc=histfunc,
         )
-        seaborn_arguments = dict(x=x, y=z, z=y, labels=labels, row=g, col=subgroup)
+        seaborn_arguments: dict[str, Any] = dict(x=x, y=z, z=y, labels=labels, row=g, col=subgroup)
 
     elif method == "summary":
         labels = {
@@ -1850,8 +1850,8 @@ def _cycles_plotter(
     if layout_updates and not isinstance(layout_updates, dict):
         raise TypeError("layout_updates must be a dict of Plotly layout kwargs")
     # kwargs from default `BatchCollector.render` method not used by `sequence_plotter`:
-    journal = kwargs.pop("journal", None)
-    units = kwargs.pop("units", None)
+    kwargs.pop("journal", None)
+    kwargs.pop("units", None)
 
     if palette is not None:
         kwargs["palette_continuous"] = palette
@@ -2460,7 +2460,7 @@ def dva_plotter(
     )
 
 
-def histogram_equalization(image: np.array) -> np.array:
+def histogram_equalization(image: np.ndarray) -> np.ndarray:
     """Perform histogram equalization on a numpy array."""
     # from http://www.janeriksolem.net/histogram-equalization-with-python-and.html
     number_bins = 256

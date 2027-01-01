@@ -7,15 +7,13 @@ Moved here from ``cellpy.utils.plotutils`` (#1331), which still re-exports
 everything for backwards compatibility.
 """
 
-import collections
 import dataclasses
 import importlib
 import itertools
 import logging
 from multiprocessing import Process
-import pickle as pkl
 import pprint
-from typing import Any, Callable, Optional, Union
+from typing import Any, Optional, Union
 import warnings
 from pathlib import Path
 
@@ -24,7 +22,7 @@ logger = logging.getLogger(__name__)
 try:
     import matplotlib.pyplot as plt
 except ImportError:
-    plt = None
+    plt = None  # type: ignore[assignment]
 import pandas as pd
 import numpy as np
 
@@ -34,9 +32,6 @@ from cellpy._deprecation import warn_once
 
 from cellpy.parameters.internal_settings import (
     get_headers_journal,
-    get_headers_normal,
-    get_headers_step_table,
-    get_headers_summary,
 )
 from cellpy.exceptions import UnitsError
 from cellpy.units import units_label, with_cellpy_unit
@@ -53,11 +48,8 @@ from cellpy.plotting.figures import (  # noqa: F401
     make_matplotlib_manager,
     save_matplotlib_figure,
 )
-from cellpy.plotting.labels import legend_replacer as _plotly_legend_replacer
-from cellpy.plotting.labels import remove_markers as _plotly_remove_markers
 from cellpy.plotting import registry as plot_registry
-from cellpy.plotting.headers import LiveHeaders as _LiveHeaders
-from cellpy.plotting.theme import make_plotly_template as _make_plotly_template
+from cellpy.plotting.headers import LiveHeaders as _LiveHeaders  # noqa: F401 - re-exported
 
 plotly_available = importlib.util.find_spec("plotly") is not None
 seaborn_available = importlib.util.find_spec("seaborn") is not None
@@ -408,7 +400,7 @@ def create_plotly_default_template(
     marker = dict(
         size=marker_size,
     )
-    line = dict()
+    line: dict = dict()
 
     if marker_edge_on:
         if marker_width is None:
@@ -467,7 +459,7 @@ def create_colormarkerlist_for_journal(
     logger.debug("symbol_label: " + symbol_label)
     logger.debug("color_style_label: " + color_style_label)
     groups = journal.pages[_hdr_journal.group].unique()
-    sub_groups = journal.pages[_hdr_journal.subgroup].unique()
+    sub_groups = journal.pages[_hdr_journal.sub_group].unique()
     return create_colormarkerlist(groups, sub_groups, symbol_label, color_style_label)
 
 
@@ -493,9 +485,9 @@ def create_colormarkerlist(
     symbol_cycler = itertools.cycle(symbol_list)
     _color_list = []
     _symbol_list = []
-    for i in groups:
+    for _ in groups:
         _color_list.append(next(color_cycler))
-    for i in sub_groups:
+    for _ in sub_groups:
         _symbol_list.append(next(symbol_cycler))
     return _color_list, _symbol_list
 
@@ -752,7 +744,7 @@ class SummaryPlotInfo:
     def __repr__(self) -> str:
         return self.__str__()
 
-    def _create_label_dict(self, c: Any) -> tuple[dict, dict]:
+    def _create_label_dict(self, c: Any) -> None:
         """Create label dictionary for summary plots.
 
         Args:
@@ -810,7 +802,7 @@ class SummaryPlotInfo:
         normalization_factor: Optional[float] = None,
         normalization_type: str = "max",
         normalization_scaler: float = 1.0,
-        normalization_indexes: list[int] = [1],
+        normalization_indexes: Optional[list[int]] = None,
     ) -> np.ndarray:
         """Normalize a column.
 
@@ -819,7 +811,7 @@ class SummaryPlotInfo:
             normalization_factor: normalization factor
             normalization_type: normalization type
             normalization_scaler: normalization scaler
-            normalization_indexes: indexes to use for normalization
+            normalization_indexes: indexes to use for normalization (the first cycle if not given)
 
         Normalization types:
             - divide: divide by normalization factor and then multiply by normalization scaler
@@ -835,11 +827,14 @@ class SummaryPlotInfo:
         Returns:
             normalized column
         """
+        if normalization_indexes is None:
+            normalization_indexes = [1]
+
         # These normalization types do NOT require a normalization factor:
         if normalization_type == "area":
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
-                area = np.trapzoid(x, dx=1)
+                area = np.trapezoid(x, dx=1)
             return (x / area) * normalization_scaler
 
         elif normalization_type == "max":
@@ -891,7 +886,7 @@ class SummaryPlotInfo:
         else:
             raise ValueError(f"Invalid normalization type: {normalization_type}")
 
-    def _create_col_info(self, c: Any) -> tuple[tuple, dict, dict, dict]:
+    def _create_col_info(self, c: Any) -> None:
         """Create column information for summary plots.
 
         Thin adapter over `registry`. Column-set
@@ -1172,7 +1167,7 @@ def summary_plot(
 
     if resolved_backend == "plotly" and not plotly_available:
         warnings.warn(
-            "plotly not available, and it is currently the only supported plotly backend"
+            "plotly not available, and it is currently the only supported plotly backend", stacklevel=2
         )
         return None
 
@@ -1220,7 +1215,6 @@ def partition_summary_cv_steps(
     Returns:
         ``pandas.DataFrame`` (melted with columns x, var_name, value_name, and optionally "row" if split is True)
     """
-    import pandas as pd
 
     # Copies — `set_index(..., inplace=True)` must not touch `c.data.summary`
     # (#567). Frames come from helpers (exclude_step_types + full−non_cv; #654).
@@ -1246,7 +1240,7 @@ def partition_summary_cv_steps(
         summary_only_cv["row"] = "with CV"
         summary["row"] = "all"
     else:
-        id_vars = x
+        id_vars = x  # type: ignore[assignment]
 
     summary_no_cv = summary_no_cv.reset_index()
     summary_only_cv = summary_only_cv.reset_index()
@@ -1307,7 +1301,7 @@ def raw_plot(
     resolved_backend = backend or "plotly"
 
     if resolved_backend == "plotly" and not plotly_available:
-        warnings.warn("Can not perform interactive plotting. Plotly is not available.")
+        warnings.warn("Can not perform interactive plotting. Plotly is not available.", stacklevel=2)
         resolved_backend = "matplotlib"
 
     from cellpy.plotting.backends import get_backend
@@ -1374,7 +1368,7 @@ def cycle_info_plot(
     resolved_backend = backend or "plotly"
 
     if resolved_backend == "plotly" and not plotly_available:
-        warnings.warn("Can not perform interactive plotting. Plotly is not available.")
+        warnings.warn("Can not perform interactive plotting. Plotly is not available.", stacklevel=2)
         resolved_backend = "matplotlib"
 
     from cellpy.plotting.backends import get_backend
@@ -1504,7 +1498,7 @@ def cycles_plot(
     resolved_backend = backend or "plotly"
 
     if resolved_backend == "plotly" and not plotly_available:
-        warnings.warn("Can not perform interactive plotting. Plotly is not available.")
+        warnings.warn("Can not perform interactive plotting. Plotly is not available.", stacklevel=2)
         resolved_backend = "matplotlib"
 
     if return_figure is None:
@@ -1574,7 +1568,7 @@ def _resolve_plot_backend(backend: Optional[str]) -> str:
     """Resolve the plotting backend for plot entry points (default ``plotly``)."""
     resolved = backend or "plotly"
     if resolved == "plotly" and not plotly_available:
-        warnings.warn("Can not perform interactive plotting. Plotly is not available.")
+        warnings.warn("Can not perform interactive plotting. Plotly is not available.", stacklevel=2)
         resolved = "matplotlib"
     return resolved
 
@@ -1831,7 +1825,6 @@ def _check_plotter_plotly():
 
 def _check_plotter_matplotlib():
     import matplotlib.pyplot as plt
-    import seaborn as sns
     import pathlib
 
     import cellpy

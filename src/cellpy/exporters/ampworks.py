@@ -17,7 +17,7 @@ ampworks is imported only when `to_ampworks` is called.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import TYPE_CHECKING, Literal, Optional, Union
+from typing import TYPE_CHECKING, Any, Literal, Optional, Union
 
 import numpy as np
 import pandas as pd
@@ -122,7 +122,7 @@ def _ampworks_frame(cell, cycles, direction, *, rests=True, zero_below=None) -> 
     if direction is not None:
         # Both counters: current runs in one direction only, and some loaders
         # book it on the other counter.
-        gained = sum(
+        gained: Any = sum(
             _increments(raw[counter], raw[cols.cycle_num])
             for counter in (cols.cumulative_charge_capacity, cols.cumulative_discharge_capacity)
         )

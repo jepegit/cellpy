@@ -18,13 +18,14 @@ import importlib.util
 import logging
 import pickle as pkl
 from pathlib import Path
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
 try:
     import matplotlib.pyplot as plt
 except ImportError:
-    plt = None
+    plt = None  # type: ignore[assignment]
 
 plotly_available = importlib.util.find_spec("plotly") is not None
 
@@ -84,7 +85,7 @@ def make_matplotlib_manager(fig):
 
     require_matplotlib("showing a matplotlib figure")
     dummy = plt.figure()
-    new_manager = dummy.canvas.manager
+    new_manager: Any = dummy.canvas.manager
     new_manager.canvas.figure = fig
     fig.set_canvas(new_manager.canvas)
     return fig

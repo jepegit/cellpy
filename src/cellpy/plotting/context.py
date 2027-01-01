@@ -7,7 +7,7 @@ The only code in ``cellpy.plotting`` that should reach into ``CellpyCell`` /
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any
 
 
 @dataclass

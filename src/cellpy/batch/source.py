@@ -109,7 +109,7 @@ def pages_from_records(
     mtimes: list[str | None] = []
     links: dict[str, dict] = {}
     needs_search: list[int] = []
-    for i, (record, label) in enumerate(zip(records, labels)):
+    for i, (record, label) in enumerate(zip(records, labels, strict=False)):
         raws = record.raw_files()
         cellpy_ref = record.cellpy_file()
         uris = [ref.uri for ref in raws]

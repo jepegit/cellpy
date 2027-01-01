@@ -288,7 +288,7 @@ class ArbinSqlLoader:
         datas_df = []
         stats_df = []
 
-        for index, row in sql_query.iterrows():
+        for _, row in sql_query.iterrows():
             # TODO: use variables - see above
             # TODO: consider to use f-strings
             data_query = (

@@ -107,4 +107,4 @@ raw_limits = {
     "ir_change": 0.00001,
 }
 
-formatters = {}
+formatters: dict = {}

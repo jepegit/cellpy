@@ -63,10 +63,10 @@ def prepare(
     # Matplotlib keeps the historical single-cycle asymmetry (epic #567).
     if backend == "matplotlib":
         if cycle is None:
-            warnings.warn("Only one cycle at a time is supported for matplotlib")
+            warnings.warn("Only one cycle at a time is supported for matplotlib", stacklevel=2)
             cycle = 1
         if isinstance(cycle, (list, tuple)):
-            warnings.warn("Only one cycle at a time is supported for matplotlib")
+            warnings.warn("Only one cycle at a time is supported for matplotlib", stacklevel=2)
             cycle = cycle[0]
 
     data = c.data.raw.copy()
@@ -191,7 +191,7 @@ def prepare(
     return frame, spec
 
 
-def _plotly_title(c: Any, cycle: list, kwargs: dict) -> str:
+def _plotly_title(c: Any, cycle: list | tuple, kwargs: dict) -> str:
     cell_name = kwargs.get("title", c.cell_name)
     title_start = f"<b>{cell_name}</b> Cycle"
     if len(cycle) > 2:

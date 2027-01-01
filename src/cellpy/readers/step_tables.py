@@ -129,7 +129,7 @@ def _renumber_cycles(cell: "CellpyCell", opening: str) -> bool:
     tmp = CoreData()
     tmp.raw = _core_raw(raw, schema).with_row_index("__row")
     tmp.steps = pl.from_pandas(cell.data.steps)
-    new_raw = renumber_cycles(tmp, schema=schema, opening=opening).raw.sort("__row")
+    new_raw = renumber_cycles(tmp, schema=schema, opening=opening).raw.sort("__row")  # type: ignore[union-attr, arg-type]
 
     cycle_col = schema.raw.cycle_num
     if (new_raw[cycle_col].to_numpy() == raw[cycle_col].to_numpy()).all():
