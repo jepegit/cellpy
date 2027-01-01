@@ -242,7 +242,7 @@ load = pybamm.step.current(to_pybamm_drive_cycle(c, cycles=2))
 sim = pybamm.Simulation(model, parameter_values=params, experiment=pybamm.Experiment([load]))
 solution = sim.solve(initial_soc=f"{measured['Voltage [V]'].iloc[0]} V")
 
-simulated = solution["Voltage [V]"](measured["Time [s]"])
+simulated = solution["Voltage [V]"](measured["Time [s]"].to_numpy())
 error = simulated - measured["Voltage [V]"]
 ```
 

@@ -95,6 +95,7 @@ def interpolate(raw: pd.DataFrame, schema, *, every: float) -> pd.DataFrame:
         if pd_types.is_float_dtype(column.dtype):
             values = column.to_numpy(dtype=float, na_value=np.nan)
             new = values[rows] + (values[rows + 1] - values[rows]) * w
+            new = pd.array(new, dtype=column.dtype)  # Bio-Logic columns are float32
         elif pd_types.is_datetime64_any_dtype(column.dtype):
             before = column.iloc[rows].reset_index(drop=True)
             after = column.iloc[rows + 1].reset_index(drop=True)
