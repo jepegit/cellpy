@@ -38,7 +38,7 @@ path for people new to Python.
 
     ```console
     uv venv --python 3.13
-    uv pip install "cellpy[batch,legacy-files]"
+    uv pip install "cellpy[batch,legacy-files,arbin]"
     uv run cellpy setup
     ```
 
@@ -58,7 +58,7 @@ path for people new to Python.
 
            ```console
            uv venv --python 3.13
-           uv pip install "cellpy[batch,legacy-files]"
+           uv pip install "cellpy[batch,legacy-files,arbin]"
            ```
 
         4. Start Jupyter for the tutorials: `uv run jupyter lab`.
@@ -73,7 +73,7 @@ path for people new to Python.
     ```console
     python -m venv .venv
     .venv\Scripts\activate
-    python -m pip install "cellpy[batch,legacy-files]"
+    python -m pip install "cellpy[batch,legacy-files,arbin]"
     ```
 
     **Conda**
@@ -86,10 +86,12 @@ path for people new to Python.
     tutorials). Install into a conda environment if you can.
 
     !!! note "Arbin `.res` files"
-        `.res` files are Microsoft Access databases. You need an Access /
+        `.res` files are Microsoft Access databases. With uv and pip you need
+        the `arbin` extra, as in the commands above; conda includes it. You also
+        need an Access /
         ACE ODBC driver that matches your Python bitness
-        ([Microsoft download](https://www.microsoft.com/en-us/download/details.aspx?id=54920)).
-        This is the same whether you install with uv, pip or conda.
+        ([Microsoft download](https://www.microsoft.com/en-us/download/details.aspx?id=54920)),
+        whether you install with uv, pip or conda.
 
 === ":fontawesome-brands-apple: macOS"
 
@@ -131,8 +133,9 @@ path for people new to Python.
     **System packages**
 
     For Arbin `.res` support, cellpy uses **mdbtools** to export to temporary CSV
-    (there is no Access ODBC path like on Windows). `pyodbc` also needs the
-    unixODBC runtime library. Ubuntu/Debian example:
+    (there is no Access ODBC path like on Windows). Reading from an Arbin SQL
+    Server also needs the `arbin` extra and the unixODBC runtime library.
+    Ubuntu/Debian example:
 
     ```console
     sudo apt update
@@ -226,13 +229,12 @@ uv pip install "cellpy[batch,legacy-files]"     # or: python -m pip install ...
 | `notebook` | `ipykernel`, `ipython` | running the tutorial notebooks (a subset of `batch`) |
 | `fit` | `lmfit` | the fitting helpers (OCV relaxation, ICA peaks) |
 | `arbin` | `pyodbc`, `sqlalchemy`, `sqlalchemy-access` (Windows) | Arbin `.res` over ODBC (Windows) and Arbin SQL Server (`arbin_sql`) |
-| `cli` | `PyGithub`, `cookiecutter`, `jinja2_time` | `cellpy new` and pulling templates or examples from GitHub |
+| `cli` | `PyGithub`, `cookiecutter`, `jinja2_time` | `cellpy new` and `cellpy pull` |
 | `remote` | `paramiko` | `scp://` / `sftp://` / `ssh://` raw file paths |
 | `all` | everything above | the lot |
 
-In 2.4 the `arbin`, `cli` and `remote` packages are still installed with plain
-`cellpy` too. From 2.5 they come only with their extra, so add
-`cellpy[arbin]` (etc.) to your requirements now if you use them.
+Since 2.5 the `arbin`, `cli` and `remote` packages come only with their extra.
+Up to 2.4 they were also installed with plain `cellpy`.
 
 Extras combine: `uv pip install "cellpy[batch,plotting-mpl]"`.
 

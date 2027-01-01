@@ -15,13 +15,16 @@ Failures are contained: a plugin that cannot be imported, or that is not a
 from __future__ import annotations
 
 import logging
+import sys
 from importlib.metadata import EntryPoint, entry_points
-from typing import Any, Iterable
+from typing import TYPE_CHECKING, Any, Iterable
 
-import click
 import typer
 import typer.main
 from typer.core import TyperGroup
+
+if TYPE_CHECKING:
+    import click
 
 ENTRY_POINT_GROUP = "cellpy.cli_plugins"
 
@@ -56,7 +59,9 @@ def _is_cli_plugin(obj: object) -> bool:
     # Typer is not a Click subclass; check it first.
     if isinstance(obj, typer.Typer):
         return True
-    return isinstance(obj, click.Command)
+    # cellpy does not install click. A plugin that is a click command has imported it.
+    click_module = sys.modules.get("click")
+    return click_module is not None and isinstance(obj, click_module.Command)
 
 
 def _iter_entry_points() -> Iterable[EntryPoint]:

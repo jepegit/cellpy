@@ -234,6 +234,8 @@ def find_in_raw_file_directory(
         try:
             # files_only: directories matching "*" are excluded without remote is_file STATs.
             matches = list(d.rglob(glob_txt, files_only=True))
+        except cellpy.exceptions.OptionalDependencyError:
+            raise  # nothing remote can be found before the extra is installed
         except Exception as exc:
             logger.critical(
                 f"Errors encounter when searching in {d.raw_path}: {exc}"

@@ -20,6 +20,22 @@ still warns, and when it goes, is listed in
   the raw file is unchanged, so changes you saved in it are kept. In 2.4 the raw
   file was read again every time.
 
+## Packages that now need an extra
+
+Plain `cellpy` no longer installs the packages that serve one instrument family
+or a few commands. Add the extra if you use them:
+
+| You use | Install |
+|---|---|
+| Arbin `.res` files on Windows, or Arbin SQL Server | `pip install "cellpy[arbin]"` |
+| `cellpy new` or `cellpy pull` | `pip install "cellpy[cli]"` |
+| `ssh://`, `sftp://` or `scp://` paths | `pip install "cellpy[remote]"` |
+
+Extras combine, for example `"cellpy[batch,arbin]"`, and `cellpy[all]` has them
+all. Reading `.res` files on Linux and macOS needs only `mdbtools`. An existing
+environment keeps the packages when you upgrade with pip; a new one does not get them.
+The conda package includes them.
+
 ## Removed names
 
 | Removed in 2.5 | Use instead |

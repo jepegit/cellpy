@@ -8,16 +8,21 @@ from collections import defaultdict
 from datetime import datetime
 from typing import Any, List, Optional
 
-from sqlalchemy import (
-    Column,
-    ForeignKey,
-    MetaData,
-    Table,
-    create_engine,
-    delete,
-    select,
-)
-from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship
+from cellpy.exceptions import OptionalDependencyError
+
+try:
+    from sqlalchemy import (
+        Column,
+        ForeignKey,
+        MetaData,
+        Table,
+        create_engine,
+        delete,
+        select,
+    )
+    from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship
+except ImportError as e:
+    raise OptionalDependencyError("The SQL database reader needs sqlalchemy: pip install sqlalchemy") from e
 
 from cellpy.parameters.internal_settings import (
     ATTRS_TO_IMPORT_FROM_EXCEL_SQLITE,

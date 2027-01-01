@@ -56,6 +56,9 @@ uv pip install cellpy            # preferred; or: pip install cellpy
 # old .h5 cellpy files: uv pip install "cellpy[legacy-files]"  (tables wheel bundles HDF5, no conda)
 # matplotlib backend:   uv pip install "cellpy[plotting-mpl]"
 # Jupyter kernel:       uv pip install "cellpy[notebook]"
+# Arbin .res on Windows, Arbin SQL Server: uv pip install "cellpy[arbin]"
+# ssh:// sftp:// scp:// paths:             uv pip install "cellpy[remote]"
+# cellpy new / cellpy pull:                uv pip install "cellpy[cli]"
 # or: conda install -c conda-forge cellpy
 ```
 
