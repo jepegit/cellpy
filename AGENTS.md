@@ -218,6 +218,7 @@ Quick facts:
   `ProxyJump` / `ProxyCommand` are not. Diagnose with
   `cellpy.utils.helpers.check_connection(uri)`. (#687)
 - Frames: `c.data.raw` / `.steps` / `.summary`; columns via `c.schema.*`.
+- Unit of a column: `cellpy.units.units_label(c.schema.raw.potential, units=c.data.raw_units)`.
   After a raw load, each cycle's raw capacity starts at 0. A forgotten tester
   reset that 1.x plotted as doubled capacity is rebased on load for every
   loader; a `UserWarning` names the columns and how many cycles carried over

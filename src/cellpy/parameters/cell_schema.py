@@ -24,6 +24,11 @@ attribute returns ``"voltage"`` — the name that actually indexes that frame.
 That uniformity is what lets cellpy's own internals, which must run on both
 runtimes, be written once against the native vocabulary.
 
+**A column also knows what it measures.** It is a ``str`` with a ``kind``
+(``c.schema.raw.potential.kind`` is ``"voltage"``) and a ``dtype``, declared in
+cellpy-core. The unit itself belongs to the cell, so ask for it with
+``cellpy.units.units_label(c.schema.raw.potential, units=c.data.raw_units)``.
+
 The contract in one line: whatever ``c.schema.<frame>.<column>`` returns is a
 valid key into ``c.data.<frame>``.
 """
@@ -48,6 +53,9 @@ if TYPE_CHECKING:
 def default_schema() -> "NativeSchema":
     """The native column names, as cellpy-core has them (``raw`` / ``step`` / ``cycle``)."""
     return cast("NativeSchema", config.default_schema())
+
+
+_NATIVE_SCHEMA = default_schema()
 
 # HeadersSummary specific-column postfixes (native and legacy names match).
 _SPECIFIC_MODES = ("gravimetric", "areal", "absolute")
@@ -77,6 +85,14 @@ class _LegacySpellingAdapter:
         object.__setattr__(self, "_frame", frame)
 
     def _resolve(self, name: str) -> str:
+        """The legacy column name, which knows what it measures like the native one."""
+        column = self._legacy_name(name)
+        native = getattr(getattr(_NATIVE_SCHEMA, self._frame), name, None)
+        if isinstance(native, config.Column):
+            return config.Column(column, native.dtype_name, native.kind)
+        return column
+
+    def _legacy_name(self, name: str) -> str:
         legacy = self._legacy
 
         # Native name -> legacy attribute -> the legacy column name.

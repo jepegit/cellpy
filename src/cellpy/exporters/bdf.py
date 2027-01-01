@@ -34,9 +34,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Literal, Optional, Union
 
 import pandas as pd
+from cellpycore.config import UnitKind
 
 from cellpy.filters import filter_cycles
 from cellpy.readers import data_structures as core
+from cellpy.units import column_kind
 
 if TYPE_CHECKING:
     from cellpy.parameters.internal_settings import CellpyUnits
@@ -62,7 +64,9 @@ class _BdfColumn:
     that holds the source unit (e.g. ``"charge"`` -> ``cellpy_units.charge``)
     and, when ``bdf_units`` override is used, the target unit.
     ``bdf_unit`` is the BDF spec target unit symbol that ``pint`` understands
-    (e.g. ``"Ah"``). The special value `DATETIME_KIND` for ``unit_kind``
+    (e.g. ``"Ah"``). ``unit_kind`` is filled in from the cellpy-core header of the
+    column; give it only for a column that is not declared there.
+    The special value `DATETIME_KIND` for ``unit_kind``
     skips pint and routes the column through Unix-seconds conversion.
     Use ``None`` for both fields when no unit conversion is needed
     (e.g. dimensionless cycle / step indices).
@@ -84,6 +88,11 @@ class _BdfColumn:
     unit_kind: Optional[str] = None
     bdf_unit: Optional[str] = None
 
+    def __post_init__(self) -> None:
+        kind = column_kind(self.cellpy_field)
+        if self.unit_kind is None and kind is not None and kind != UnitKind.NONE:
+            object.__setattr__(self, "unit_kind", kind.value)
+
 
 _COLUMN_MAP: tuple[_BdfColumn, ...] = (
     _BdfColumn(
@@ -93,7 +102,6 @@ _COLUMN_MAP: tuple[_BdfColumn, ...] = (
         base_preferred="Test Time",
         base_machine="test_time",
         tier="required",
-        unit_kind="time",
         bdf_unit="s",
     ),
     _BdfColumn(
@@ -103,7 +111,6 @@ _COLUMN_MAP: tuple[_BdfColumn, ...] = (
         base_preferred="Voltage",
         base_machine="voltage",
         tier="required",
-        unit_kind="voltage",
         bdf_unit="V",
     ),
     _BdfColumn(
@@ -113,7 +120,6 @@ _COLUMN_MAP: tuple[_BdfColumn, ...] = (
         base_preferred="Current",
         base_machine="current",
         tier="required",
-        unit_kind="current",
         bdf_unit="A",
     ),
     _BdfColumn(
@@ -149,7 +155,6 @@ _COLUMN_MAP: tuple[_BdfColumn, ...] = (
         base_preferred="Charging Capacity",
         base_machine="charging_capacity",
         tier="optional",
-        unit_kind="charge",
         bdf_unit="Ah",
     ),
     _BdfColumn(
@@ -159,7 +164,6 @@ _COLUMN_MAP: tuple[_BdfColumn, ...] = (
         base_preferred="Discharging Capacity",
         base_machine="discharging_capacity",
         tier="optional",
-        unit_kind="charge",
         bdf_unit="Ah",
     ),
     _BdfColumn(
@@ -169,7 +173,6 @@ _COLUMN_MAP: tuple[_BdfColumn, ...] = (
         base_preferred="Charging Energy",
         base_machine="charging_energy",
         tier="optional",
-        unit_kind="energy",
         bdf_unit="Wh",
     ),
     _BdfColumn(
@@ -179,7 +182,6 @@ _COLUMN_MAP: tuple[_BdfColumn, ...] = (
         base_preferred="Discharging Energy",
         base_machine="discharging_energy",
         tier="optional",
-        unit_kind="energy",
         bdf_unit="Wh",
     ),
     _BdfColumn(
@@ -199,7 +201,6 @@ _COLUMN_MAP: tuple[_BdfColumn, ...] = (
         base_preferred="Internal Resistance",
         base_machine="internal_resistance",
         tier="optional",
-        unit_kind="resistance",
         bdf_unit="ohm",
     ),
 )

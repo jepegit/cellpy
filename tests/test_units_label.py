@@ -112,3 +112,70 @@ def test_plotutils_capacity_unit_keeps_its_placeholder(dataset):
     from cellpy.utils.plotutils import _get_capacity_unit
 
     assert _get_capacity_unit(dataset, mode="not_a_mode") == "-"
+
+
+# ---- units of the columns, from the cellpy-core headers (#1437) --------------
+
+
+def _all_columns():
+    from cellpycore.config import default_schema
+
+    schema = default_schema()
+    return [column for cols in (schema.raw, schema.step, schema.cycle) for column in type(cols).ordered_names()]
+
+
+@pytest.mark.essential
+def test_a_name_has_the_same_kind_in_every_frame():
+    """A plain name is looked up without saying which frame it is from."""
+    kinds = {}
+    for column in _all_columns():
+        assert kinds.setdefault(str(column), column.kind) == column.kind, column
+
+
+@pytest.mark.essential
+def test_every_column_has_a_unit_or_says_that_it_has_none():
+    from cellpycore.config import UnitKind
+
+    for column in _all_columns():
+        if column.kind in (UnitKind.NONE, UnitKind.TIMESTAMP):
+            with pytest.raises(UnitsError, match="no unit"):
+                units_label(column)
+        elif column.kind == UnitKind.PERCENT:
+            assert units_label(column) == "%"
+        elif column.kind == UnitKind.C_RATE:
+            assert units_label(column) == "1/h"
+        else:
+            assert units_label(column) == units_label(str(column)) == units_label(column.kind.value)
+
+
+@pytest.mark.essential
+def test_column_of_a_cell_with_the_units_of_its_raw_data():
+    import cellpy
+
+    raw_units = CellpyUnits(voltage="mV", charge="Ah")
+    for native in (True, False):
+        c = cellpy.readers.cellreader.CellpyCell(native_schema=native)
+        raw, summary = c.schema.raw, c.schema.summary
+        assert raw.potential == ("potential" if native else "voltage")
+        assert units_label(raw.potential, units=raw_units) == "mV"
+        assert units_label(raw.cumulative_charge_capacity, units=raw_units) == "Ah"
+        assert units_label(summary.discharge_capacity, "areal") == "mAh/cm**2"
+        assert units_label(summary.coulombic_efficiency) == "%"
+        assert with_cellpy_unit("Voltage", raw.potential, units=raw_units) == "Voltage (mV)"
+
+
+@pytest.mark.essential
+def test_percent_has_no_specific_unit():
+    with pytest.raises(UnitsError, match="gravimetric"):
+        units_label("coulombic_efficiency", "gravimetric")
+
+
+@pytest.mark.essential
+def test_efficiencies_are_labelled_in_percent():
+    """They were labelled with the energy unit, or with none."""
+    from cellpy.plotting.collected import _pretty_variable_label
+
+    assert _pretty_variable_label("energy_efficiency") == "Energy Efficiency (%)"
+    assert _pretty_variable_label("voltage_efficiency") == "Voltage Efficiency (%)"
+    assert _pretty_variable_label("charge_energy") == "Charge Energy (Wh)"
+    assert _pretty_variable_label("capacity_gravimetric") == "Capacity (mAh/g)"
