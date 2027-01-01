@@ -3,6 +3,7 @@
 Both must give the same rows. The sql is run on sqlite here, so no Access driver is needed.
 """
 
+import os
 import sqlite3
 from types import SimpleNamespace
 
@@ -62,27 +63,88 @@ def test_odbc_module_that_cannot_list_drivers_uses_the_configured_one(monkeypatc
     assert arbin_res.ResReader._find_odbc_driver(SimpleNamespace()) == "my_driver"
 
 
-def test_the_database_is_opened_once_and_closed(tmp_path, monkeypatch, normal_table):
-    """Each opening of an Access file costs about half a second."""
+@pytest.fixture
+def load_over_sql(tmp_path, monkeypatch):
+    """Gives a function that loads a normal table with the ODBC route, from a sqlite file."""
     sa = pytest.importorskip("sqlalchemy")
     path = tmp_path / "test.res"
     engine = sa.create_engine(f"sqlite:///{path}", poolclass=sa.pool.NullPool)  # as sqlalchemy-access
-    reader = arbin_res.ResReader()
-    reader.name = path
-    global_table = pd.DataFrame([{**dict.fromkeys(reader.arbin_headers_global.values(), 1), "Test_ID": 1}])
-    aux_global_table = pd.DataFrame(columns=["Channel_Index"])
-    for key, frame in {
-        "global": global_table, "normal": normal_table.assign(Test_Time=0.0), "aux_global": aux_global_table
-    }.items():
-        frame.to_sql(arbin_res.TABLE_NAMES[key], engine, index=False)
-    engine.dispose()
+    monkeypatch.setattr(arbin_res, "_keep_access_loaded", lambda: None)
 
+    def load(normal_table, calls=None):
+        reader = arbin_res.ResReader()
+        reader.name = path
+        test_ids = normal_table["Test_ID"].unique()
+        header = dict.fromkeys(reader.arbin_headers_global.values(), 1)
+        tables = {
+            "global": pd.DataFrame([{**header, "Test_ID": test_id} for test_id in test_ids]),
+            "normal": normal_table.assign(Test_Time=0.0),
+            "aux_global": pd.DataFrame(columns=["Channel_Index"]),
+        }
+        for key, frame in tables.items():
+            frame.to_sql(arbin_res.TABLE_NAMES[key], engine, index=False)
+        engine.dispose()
+        if calls is not None:
+            sa.event.listen(engine, "connect", lambda *args: calls.append("open"))
+            sa.event.listen(engine, "close", lambda *args: calls.append("close"))
+        monkeypatch.setattr(reader, "_get_connection_or_engine", lambda temp_filename: engine)
+        return reader._loader_win(path, path).raw
+
+    return load
+
+
+def test_the_database_is_opened_once_and_closed(load_over_sql, normal_table):
+    """Each opening of an Access file costs about half a second."""
     calls = []
-    sa.event.listen(engine, "connect", lambda *args: calls.append("open"))
-    sa.event.listen(engine, "close", lambda *args: calls.append("close"))
-    monkeypatch.setattr(reader, "_get_connection_or_engine", lambda temp_filename: engine)
 
-    data = reader._loader_win(path, path)
+    raw = load_over_sql(normal_table, calls)
 
-    assert len(data.raw) == 12
+    assert len(raw) == 24
     assert calls == ["open", "close"]
+
+
+@pytest.mark.parametrize("select_minimal", [False, True])
+def test_rows_stay_in_order_when_the_clock_goes_back(load_over_sql, normal_table, monkeypatch, select_minimal):
+    """The clock goes back in October. Sorted on time, rows from two cycles were mixed."""
+    monkeypatch.setattr(config.reader, "select_minimal", select_minimal)
+    for column in set(arbin_res.MINIMUM_SELECTION) - set(normal_table.columns) - {"Test_Time"}:
+        normal_table[column] = 0.0
+    one_test = normal_table[normal_table["Test_ID"] == 1].copy()
+    one_test.loc[one_test["Data_Point"] > 5, "DateTime"] -= 0.0025
+
+    raw = load_over_sql(one_test)
+
+    assert raw["Data_Point"].tolist() == list(range(1, 13))
+
+
+def test_several_tests_come_in_the_order_they_were_started(load_over_sql, normal_table):
+    """Test_ID is not always in time order, and Data_Point can start again in each test."""
+    second = normal_table["Test_ID"] == 2
+    normal_table.loc[second, "Data_Point"] -= 12
+    normal_table.loc[second, "DateTime"] -= 1
+
+    raw = load_over_sql(normal_table)
+
+    assert raw["Test_ID"].tolist() == [2] * 12 + [1] * 12
+    assert raw["Data_Point"].tolist() == list(range(1, 13)) * 2
+
+
+@pytest.mark.parametrize("has_driver", [True, False])
+def test_access_is_kept_loaded_with_one_connection(monkeypatch, has_driver):
+    folders = []
+
+    def connect(connection_string, autocommit):
+        assert "Text Driver" in connection_string  # no .res file is kept open
+        folders.append(connection_string.split("Dbq=")[1].rstrip(";"))
+        if not has_driver:
+            raise RuntimeError("no such driver")
+        return object()
+
+    monkeypatch.setattr(arbin_res, "_access_keeper", None)
+    monkeypatch.setattr(arbin_res, "_get_dbloader", lambda: SimpleNamespace(connect=connect))
+
+    arbin_res._keep_access_loaded()
+    arbin_res._keep_access_loaded()
+
+    assert len(folders) == 1
+    assert not os.path.exists(folders[0])

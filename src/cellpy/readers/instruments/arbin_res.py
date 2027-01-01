@@ -34,6 +34,7 @@ import shutil
 import tempfile
 import time
 import warnings
+from typing import Any
 
 import pandas as pd
 
@@ -143,6 +144,32 @@ def _get_dbloader():
             logger.debug(f"dbloader: {module}")
         _DBLOADERS[odbc] = module
     return _DBLOADERS[odbc]
+
+
+#: An open connection that keeps the Access engine loaded (False: could not be made).
+_access_keeper: Any = None
+
+
+def _keep_access_loaded() -> None:
+    """Keep the Access engine in memory, so that the next .res-file opens quickly.
+
+    Windows unloads the engine when its last connection is closed, and loading it
+    again takes about half a second for each file. The Access text driver uses the
+    same engine and can be connected to an empty folder, so that no data file is
+    kept open. The folder is not needed after that. Without the driver, loading is
+    only slower.
+    """
+    global _access_keeper
+    if _access_keeper is not None:
+        return
+    _access_keeper = False
+    try:
+        with tempfile.TemporaryDirectory(prefix="cellpy_res_") as folder:
+            _access_keeper = _get_dbloader().connect(
+                f"Driver={{Microsoft Access Text Driver (*.txt, *.csv)}};Dbq={folder};", autocommit=True
+            )
+    except Exception as e:  # noqa: BLE001 - only the speed depends on it
+        logger.debug(f"could not keep the Access engine loaded: {e}")
 
 
 def mdb_export_unavailable_reason(sub_process_path: str | None = None) -> str | None:
@@ -493,6 +520,7 @@ class ResReader:
         try:
             # One connection for all the tables: Access uses about half a second to open a file.
             with engine.connect() as connection:
+                _keep_access_loaded()
                 data = self._init_data(file_name, self._query_table(TABLE_NAMES["global"], connection), dataset_number)
                 test_ids = data._internal_test_number
                 normal_df = self._load_res_normal_table(connection, test_ids, bad_steps, data_points)
@@ -504,12 +532,23 @@ class ResReader:
         finally:
             engine.dispose()
 
-        # The datetime (used in the sql query) is not accurate enough to give the right order.
-        data.raw = normal_df.sort_values(
-            by=[self.arbin_headers_normal.datetime_txt, self.arbin_headers_normal.test_time_txt]
-        )
+        data.raw = self._in_measured_order(normal_df)
         data.raw_data_files_length.append(number_of_rows)
         return data
+
+    def _in_measured_order(self, normal_df):
+        """The rows by data point within each test, and the tests by when they started.
+
+        ``DateTime`` cannot order the rows: it goes back when the clock does (in October).
+        ``Test_ID`` cannot order the tests: a later test can have a lower number.
+        """
+        headers = self.arbin_headers_normal
+        started = normal_df.groupby(headers.test_id_txt)[headers.datetime_txt].transform("min")
+        return (
+            normal_df.assign(_started=started)
+            .sort_values(["_started", headers.test_id_txt, headers.data_point_txt])
+            .drop(columns="_started")
+        )
 
     def _loader_posix(
         self,
@@ -882,7 +921,7 @@ class ResReader:
             if d2 is not None:
                 conditions.append(f"{headers.data_point_txt}<={int(d2)}")
 
-        columns = ", ".join(MINIMUM_SELECTION) if config.reader.select_minimal else "*"
+        columns = ", ".join([headers.test_id_txt, *MINIMUM_SELECTION]) if config.reader.select_minimal else "*"
         return (
             f"select {columns} from {TABLE_NAMES['normal']} "
             f"where {' AND '.join(conditions)} order by {headers.datetime_txt}"
