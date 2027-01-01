@@ -521,6 +521,24 @@ class IcaFitResult:
     fits: dict[tuple[int, str], HalfCycleFit] = field(repr=False)
     options: IcaFitOptions
 
+    def plot(self, source=None, **kwargs):
+        """Draw the model and its peaks over the measured dQ/dV of *source*, one panel per half-cycle.
+
+        See [`plot_fit`][cellpy.ica_fit_plot.plot_fit].
+        """
+        from cellpy.ica_fit_plot import plot_fit
+
+        return plot_fit(self, source, **kwargs)
+
+    def plot_peaks(self, **kwargs):
+        """Draw centre and area of every peak against cycle number.
+
+        See [`plot_peaks`][cellpy.ica_fit_plot.plot_peaks].
+        """
+        from cellpy.ica_fit_plot import plot_peaks
+
+        return plot_peaks(self.peaks, **kwargs)
+
 
 def _fit_in_order(half_cycles, options: IcaFitOptions):
     """Fit the half-cycles of one direction. Returns `{cycle: fit or error message}`."""
@@ -947,6 +965,15 @@ class SiliconFitResult:
     report: pd.DataFrame
     curves: pd.DataFrame
     fits: dict[int, SiliconFit] = field(repr=False)
+
+    def plot(self, source=None, **kwargs):
+        """Draw the model and its two phases over the measured dQ/dV of *source*, one panel per cycle.
+
+        See [`plot_fit`][cellpy.ica_fit_plot.plot_fit].
+        """
+        from cellpy.ica_fit_plot import plot_fit
+
+        return plot_fit(self, source, **kwargs)
 
 
 def fit_silicon_delithiation(

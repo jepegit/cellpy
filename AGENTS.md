@@ -336,6 +336,8 @@ Quick facts:
   (`n_peaks`, `identifiable`, `restarted`), `fit.curves`. Fits Q(V), not
   the smoothed dQ/dV, by default (`domain="dqdv"` for that); finds the peak
   count unless `n_peaks=`; follows peaks from `reference_cycle=`.
+  Plots: `fit.plot(c)`, `fit.plot_peaks()`. Batch:
+  `collect_ica_peaks(batch, cycles=..., n_peaks=2)` → `.data`, `.plot()`.
   Silicon half-cell: `ica.fit_silicon_delithiation(c, cycles=...)` (Huld et
   al. 2023, #889) → `.phases` (capacity, share per phase I/II), `.report`
   (`capacity_model`, `reservoir`, `at_bound`); `zero_at_start=True` fits

@@ -675,7 +675,10 @@ Peaks in dQ/dV: `fit = ica.fit_peaks(c, cycles=[2, 3, 4], direction="charge")`
 `fwhm`, each with `_se`), `fit.report` one row per half-cycle (`n_peaks`,
 `identifiable`, `restarted`, `message`), `fit.curves` the model to plot. The
 default fits the measured Q(V) curve, not the smoothed dQ/dV. Check
-`identifiable` before quoting a peak. Silicon half-cell, charge step:
+`identifiable` before quoting a peak. Plots: `fit.plot(c)` (model and peaks
+over the data), `fit.plot_peaks()` (centre and area against cycle). Batch:
+`cellpy.collect.collect_ica_peaks(batch, cycles=..., n_peaks=2)` → a
+`Collection` (`.data` = peak columns + `cell`, `.plot()`). Silicon half-cell, charge step:
 `ica.fit_silicon_delithiation(c, cycles=...)` gives `.phases` (capacity and
 share of phase I and II) and `.report` (`capacity_model`, `reservoir`,
 `at_bound`). Recipe:
