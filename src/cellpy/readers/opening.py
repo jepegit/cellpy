@@ -14,7 +14,7 @@ from typing import NamedTuple, Optional, Union
 import cellpy.config as config
 import cellpy.internals.connections as internals
 from cellpy.exceptions import EmptyRawFile, LoaderError, MixedCycleModesError, NoDataFound
-from cellpy.readers import cell_metadata, summaries, summary_extras
+from cellpy.readers import cell_metadata, step_tables, summaries, summary_extras
 from cellpy.readers.raw_loading import DB_READER_INSTRUMENTS
 
 logger = logging.getLogger(__name__)
@@ -143,6 +143,7 @@ def get(
     source_extra=None,
     strict=None,
     cycle_opening=None,
+    cccv_split=None,
     chunk_rows: Optional[int] = None,
     cell_name: Optional[str] = None,
     **kwargs,
@@ -169,6 +170,13 @@ def get(
             starts with a discharge. For a cellpy-file, a new value re-makes the
             step table and summary (needs the raw rows). See
             ``CellpyCell.cycle_opening``. Not with ``chunk_rows`` (``ValueError``).
+        cccv_split (bool or list of int): show combined CCCV steps (constant current
+            followed by constant voltage, reported as one step) as two rows in the
+            step table, and add ``cv_share`` to the summary. ``True`` looks at every
+            step, a list only at those step numbers. Default ``None``: off, or what
+            a cellpy-file was saved with. For a cellpy-file, a new value re-makes the
+            step table and summary (needs the raw rows). See
+            ``CellpyCell.make_step_table``. Not with ``chunk_rows`` (``ValueError``).
         chunk_rows (int): read each raw ``pec_csv`` file this many rows at a time
             (default ``None``: read each file whole, unless a local ``pec_csv`` file
             is at least ``config.reader.auto_chunk_mib`` MiB (256): then
@@ -181,8 +189,8 @@ def get(
             rounding). Several files are one continued test, and
             ``max_raw_files_to_merge`` does not apply. Only ``instrument="pec_csv"``.
             A cellpy file, no raw file, ``load_raw=False``, ``step_kwargs``,
-            ``summary_kwargs`` other than ``find_ir``, or ``cycle_opening``
-            raises ``ValueError``. Rows with no cycle number, or cycle numbers
+            ``summary_kwargs`` other than ``find_ir``, ``cycle_opening`` or
+            ``cccv_split`` raises ``ValueError``. Rows with no cycle number, or cycle numbers
             that go back, raise ``LoaderError``.
         cell_name (str): name stored on the cell. Wins over the name taken
             from the filename. Omit it (``None``) to keep that filename-based
@@ -350,6 +358,7 @@ def get(
     given_meta = dict(
         cycle_mode=cycle_mode,
         cycle_opening=cycle_opening,
+        cccv_split=cccv_split,
         mass=mass,
         nominal_capacity=nominal_capacity,
         nom_cap_specifics=nom_cap_specifics,
@@ -363,6 +372,8 @@ def get(
     if filename is None and cellpy_file is None:
         if chunk_rows is not None:
             raise ValueError("chunk_rows needs one or more raw pec_csv files")
+        if cccv_split is not None:
+            raise ValueError("cccv_split needs a file; give it to make_step_table once the cell has data")
         logger.info("Running cellpy.get without a filename")
         logger.info("Returning an empty CellpyCell object.")
         _update_meta(cell, **given_meta)
@@ -403,7 +414,13 @@ def get(
         chunk_rows = auto_chunk_rows(
             filename,
             instrument,
-            dict(step_kwargs=step_kwargs, summary_kwargs=summary_kwargs, cycle_opening=cycle_opening, **kwargs),
+            dict(
+                step_kwargs=step_kwargs,
+                summary_kwargs=summary_kwargs,
+                cycle_opening=cycle_opening,
+                cccv_split=cccv_split,
+                **kwargs,
+            ),
         )
         auto_chunked = chunk_rows is not None
 
@@ -557,11 +574,14 @@ def _open_cellpy_file(
     source_changed_settings = _summary_settings(cell) != saved_settings
 
     stored_cycle_opening = cell.cycle_opening
+    new_cccv_split = given_meta["cccv_split"] is not None and (
+        step_tables.checked_cccv_split(given_meta["cccv_split"]) != cell.data.cccv_split
+    )
     _update_meta(cell, **given_meta)
-    if cell.cycle_opening != stored_cycle_opening:
+    if cell.cycle_opening != stored_cycle_opening or new_cccv_split:
         if cell.data.raw.empty:
             raise ValueError(
-                "cycle_opening renumbers the raw cycles, but this cell has no raw rows "
+                "a new cycle_opening or cccv_split needs the raw data, but this cell has no raw rows "
                 "(load it without load_raw=False)"
             )
         cell.make_step_table(**step_kwargs)
@@ -985,6 +1005,7 @@ def _update_meta(
     units=None,
     volume=None,  # not implemented yet
     cycle_opening=None,
+    cccv_split=None,
 ):
     """Used by get to update metadata in the CellpyCell object."""
     # Note: this is a bit messy, but it is a quick fix for now.
@@ -1000,6 +1021,10 @@ def _update_meta(
     if cycle_opening is not None:
         logger.debug(f"Setting cycle opening: {cycle_opening}")
         cellpy_instance.cycle_opening = cycle_opening
+
+    if cccv_split is not None:
+        logger.debug(f"Setting CCCV split: {cccv_split}")
+        cellpy_instance.data.cccv_split = step_tables.checked_cccv_split(cccv_split)
 
     if nom_cap_specifics is not None:
         logger.info(f"Setting nom_cap_specifics as given {nom_cap_specifics=}")

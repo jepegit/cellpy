@@ -157,6 +157,7 @@ class NativeCellpyCellCore(CellpyCellCore):
         skip_steps: Optional[Sequence] = None,
         sort_rows: bool = True,
         from_data_point: Optional[int] = None,
+        cccv_split: Union[bool, Sequence[int]] = False,
     ) -> Union[object, "externals.pandas.DataFrame"]:
         """Build the native step table (pandas in / pandas out, native names)."""
         from cellpycore import summarizers
@@ -174,6 +175,7 @@ class NativeCellpyCellCore(CellpyCellCore):
             skip_steps=skip_steps,
             sort_rows=sort_rows,
             from_data_point=from_data_point,
+            cccv_split=cccv_split,
         )
         if raw_limits is not None:
             kwargs["raw_limits"] = raw_limits

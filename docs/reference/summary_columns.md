@@ -303,7 +303,9 @@ in `c.schema.summary` but are **not** in a default summary frame:
 
 - per-direction current / potential / power statistics
   (`current_charge_mean`, `potential_discharge_max`, …)
-- `cv_share`, `cv_charge_capacity`, `cc_charge_capacity` and the CV/CC split
+- `cv_share` (percent of the charge capacity from constant voltage), unless you
+  load with `cccv_split=True` or call `c.make_summary(calculate_cv_share=True)` (#312)
+- `cv_charge_capacity`, `cc_charge_capacity`
 - `charge_energy`, `discharge_energy`, `energy_efficiency`, `voltage_efficiency`,
   `potential_*_mean_cw` and `potential_hysteresis_cw`, unless you opt in with
   `c.add_energy_columns()` or `make_summary(calculate_energy=True)` (#1291)

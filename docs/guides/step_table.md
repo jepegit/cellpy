@@ -28,7 +28,7 @@ One row per (cycle, step, sub-step). The identity columns are:
 | --- | --- |
 | `cycle_num` | cycle number |
 | `step_num` | the tester's step number within the cycle |
-| `sub_step_num` | sub-step, when the tester splits one step |
+| `sub_step_num` | sub-step: 2 for the constant-voltage part of a [split CCCV step](#cccv-charges-reported-as-one-step) |
 | `step_type` | what cellpy decided this step is |
 | `c_rate` | C-rate estimate for the step |
 
@@ -208,6 +208,54 @@ c.make_step_table(step_specifications=spec, short=True)
 c.make_step_table(...)
 c.make_summary()
 ```
+
+## CCCV charges reported as one step
+
+Some testers report constant current followed by constant voltage (CCCV) as one
+step. The step table then has one row for both parts. With `cccv_split` cellpy
+finds where the constant-voltage part starts and gives it a row of its own:
+
+```python
+c = cellpy.get("cell.ndax", instrument="neware_nda", cccv_split=True)
+c.data.steps[["cycle_num", "step_num", "sub_step_num", "step_type"]]
+c.data.summary["cv_share"]
+```
+
+| `step_num` | `sub_step_num` | `step_type` |
+| --- | --- | --- |
+| 5 | 1 | `charge` |
+| 5 | 2 | `cv_charge` |
+
+- `cccv_split=True` looks at every step. `cccv_split=[5, 9]` looks only at those
+  step numbers. Steps without a constant-voltage part keep their single row, and
+  discharges are split in the same way.
+- The raw data, the capacities in the summary and the curves from `get_cap` do
+  not change. `charge_c_rate` in the summary does: it is now the C-rate of the
+  constant-current part, and no longer an average over both parts.
+- The summary gets `cv_share`, the percentage of the charge capacity that comes
+  from constant voltage. `c.make_summary(exclude_step_types=["cv_"])` leaves the
+  constant-voltage part out of the capacities.
+- The choice is saved in the `.cellpy` file and used again by `c.update()`,
+  `c.append_raw()` and `c.make_step_table()`. An HDF5 (`.h5`) file does not store
+  it. To change it on a loaded cell:
+
+```python
+c.make_step_table(cccv_split=True)      # or False
+c.make_summary()
+```
+
+For a batch, use `batch.load(name=..., project=..., cccv_split=True)`.
+`cccv_split` cannot be combined with `chunk_rows`, and a big PEC file is read
+whole when you ask for it.
+
+If the tester already has separate steps for the two parts, no split is needed.
+`c.make_summary(calculate_cv_share=True)` adds `cv_share` to the summary.
+
+!!! note "`cv_share` is slightly low when rows are far apart"
+    The capacity between the last constant-current row and the first
+    constant-voltage row is not counted. `cv_share` is also only as good as the
+    capacity counter: if cellpy warns that the counters restart inside a cycle,
+    do not trust it for that cycle.
 
 ## Cells that start with a discharge
 

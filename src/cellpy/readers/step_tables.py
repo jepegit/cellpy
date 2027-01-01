@@ -11,7 +11,10 @@ cell that has a ``cycle_opening``.
 import logging
 import time
 import warnings
-from typing import TYPE_CHECKING
+from numbers import Integral
+from typing import TYPE_CHECKING, Iterable, List, Union
+
+import numpy as np
 
 import cellpy.config as config
 from cellpy import eis
@@ -37,6 +40,7 @@ def make_step_table(
     sort_rows=True,
     from_data_point=None,
     nom_cap_specifics=None,
+    cccv_split=None,
 ):
     """Make the step table of ``cell`` (see ``CellpyCell.make_step_table``)."""
     # TODO: @jepe - include option for omitting steps
@@ -59,6 +63,8 @@ def make_step_table(
     # nominal capacity for the C-rate, and supplying the instrument resolution
     # limits (``cell.raw_limits``). Both ``nom_cap`` (absolute) and
     # ``raw_limits`` are passed across the seam by value.
+    if cccv_split is not None:
+        cell.data.cccv_split = checked_cccv_split(cccv_split)
     nom_cap_abs = None
     if add_c_rate:
         # remark that no unit conversion is done with the current values!
@@ -77,6 +83,7 @@ def make_step_table(
         skip_steps=skip_steps,
         sort_rows=sort_rows,
         from_data_point=from_data_point,
+        **cccv_split_kwargs(cell),
     )
     if usteps and cell.cycle_opening is not None:
         raise ValueError("cycle_opening does not support usteps=True")
@@ -104,6 +111,26 @@ def make_step_table(
         return result
 
     return cell
+
+
+def checked_cccv_split(value) -> Union[bool, List[int]]:
+    """``value`` as it is stored on the cell: a bool or a list of step numbers."""
+    if isinstance(value, (bool, np.bool_)):
+        return bool(value)
+    if isinstance(value, Iterable) and not isinstance(value, (str, bytes)):
+        numbers = list(value)
+        if all(isinstance(number, Integral) and not isinstance(number, bool) for number in numbers):
+            return [int(number) for number in numbers] or False
+    raise ValueError(f"cccv_split must be True, False or a list of step numbers (got {value!r})")
+
+
+def cccv_split_kwargs(cell: "CellpyCell") -> dict:
+    """The keyword that makes cellpy-core split the CCCV steps of this cell; empty if it should not."""
+    if not cell.data.cccv_split:
+        return {}
+    if not cell.native_schema:
+        raise ValueError("cccv_split needs a native-schema cell (the cellpy 2 default)")
+    return {"cccv_split": cell.data.cccv_split}
 
 
 def _renumber_cycles(cell: "CellpyCell", opening: str) -> bool:
@@ -207,11 +234,14 @@ def validate_step_table(cell: "CellpyCell", simple=False) -> bool:
                         ]
                     )
                 )
+                # unique: a split CCCV step has two rows with the same step number
                 no_steps_step_table = len(
-                    s.loc[
-                        s[cell.schema.steps.cycle_num] == cycle_number,
-                        cell.schema.steps.step_num,
-                    ]
+                    externals.numpy.unique(
+                        s.loc[
+                            s[cell.schema.steps.cycle_num] == cycle_number,
+                            cell.schema.steps.step_num,
+                        ]
+                    )
                 )
                 if no_steps_raw != no_steps_step_table:
                     validated = False

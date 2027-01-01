@@ -76,6 +76,7 @@ def copy_metadata(cell: "CellpyCell", new_cell: "CellpyCell") -> None:
     new_cell.data._provenance = dict(cell.data._provenance)
     new_cell.data.external_links = dict(getattr(cell.data, "external_links", None) or {})
     new_cell.data.cycle_opening = getattr(cell.data, "cycle_opening", None)
+    new_cell.data.cccv_split = cell.data.cccv_split
     new_cell.data.counter_resets = list(getattr(cell.data, "counter_resets", None) or [])
     # The caller fills in the rows, and the original ones if it has them (see slicing).
     new_cell.data.cleaning_steps = list(getattr(cell.data, "cleaning_steps", None) or [])

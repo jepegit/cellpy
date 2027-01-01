@@ -133,6 +133,7 @@ def make_summary(
     find_ir=False,
     calculate_ir=False,
     calculate_energy=False,
+    calculate_cv_share=None,
     find_end_voltage=True,
     use_cellpy_stat_file=None,
     ensure_step_table=True,
@@ -182,6 +183,7 @@ def make_summary(
         find_ir=find_ir,
         calculate_ir=calculate_ir,
         calculate_energy=calculate_energy,
+        calculate_cv_share=calculate_cv_share,
         find_end_voltage=find_end_voltage,
         use_cellpy_stat_file=use_cellpy_stat_file,
         ensure_step_table=ensure_step_table,
@@ -213,6 +215,7 @@ def _make_summary(
     find_ir=True,
     calculate_ir=False,
     calculate_energy=False,
+    calculate_cv_share=None,
     find_end_voltage=False,
     ensure_step_table=True,
     remove_duplicates=True,
@@ -339,6 +342,8 @@ def _make_summary(
         from cellpy.utils.step_ir import add_step_ir_frames
 
         data.steps, data.summary = add_step_ir_frames(data.steps, data.summary, **_step_ir_scales(cell))
+    if data.cccv_split if calculate_cv_share is None else calculate_cv_share:
+        add_cv_share(cell, data)
     if calculate_energy:
         data.summary, _ = _energy_frames(cell, data, exclude_step_types=exclude_step_types)
 
@@ -366,6 +371,22 @@ def _make_summary(
 
     logger.debug(f"(dt: {(time.time() - time_00):4.2f}s)")
     return data
+
+
+def add_cv_share(cell: "CellpyCell", data) -> None:
+    """Add ``cv_share`` to the summary of ``data``, read from its step table."""
+    import polars as pl
+    from cellpycore import summarizers
+    from cellpycore.cell_core import Data as CoreData
+
+    if not cell.native_schema:
+        raise ValueError("cv_share needs a native-schema cell (the cellpy 2 default)")
+    column = cell.schema.summary.cv_share
+    core_data = CoreData()
+    core_data.steps = pl.from_pandas(data.steps)
+    core_data.summary = pl.from_pandas(data.summary)
+    summary: Any = summarizers.cv_share_to_summary(core_data, schema=cell.core.schema).summary
+    data.summary = data.summary.assign(**{column: summary[column].to_numpy()})
 
 
 def absolute_nominal_capacity(cell: "CellpyCell", data, nom_cap=None, nom_cap_specifics=None, mass=None):

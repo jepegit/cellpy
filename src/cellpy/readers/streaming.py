@@ -542,6 +542,15 @@ def _check_cycle_opening(mode: str, chunk_rows, n_files: int = 2) -> None:
         )
 
 
+def _check_cccv_split(chunk_rows) -> None:
+    """Refuse ``cccv_split`` with ``chunk_rows``: the CV part is found from the rows of the whole step."""
+    if chunk_rows is not None:
+        raise ValueError(
+            "cccv_split needs every row of a step at once, but chunk_rows reads a file in pieces; "
+            "leave out chunk_rows"
+        )
+
+
 def auto_chunk_rows(file_names, instrument, kwargs: dict):
     """The ``chunk_rows`` a call that gave none reads with, or ``None`` (#1314).
 
@@ -552,7 +561,7 @@ def auto_chunk_rows(file_names, instrument, kwargs: dict):
     ``config.reader.auto_chunk_rows`` rows at a time. Off (``None``) for
     instruments without chunked-read support (`SupportsChunkedRead`), remote
     files, or keywords a chunked read refuses (``step_kwargs``,
-    ``summary_kwargs`` beyond ``find_ir``, ``cycle_opening``).
+    ``summary_kwargs`` beyond ``find_ir``, ``cycle_opening``, ``cccv_split``).
     Set ``config.reader.auto_chunk_mib = None`` to always read whole files.
     """
     from cellpy import config
@@ -564,6 +573,8 @@ def auto_chunk_rows(file_names, instrument, kwargs: dict):
     if kwargs.get("step_kwargs") or set(kwargs.get("summary_kwargs") or {}) - {"find_ir"}:
         return None
     if kwargs.get("cycle_opening") is not None or kwargs.get("chunked") is not None:
+        return None
+    if kwargs.get("cccv_split"):
         return None
     sizes = []
     for file_name in _as_list(file_names):
@@ -1155,6 +1166,8 @@ def build_cellpy_file(
     _check_chunk_rows(chunk_rows, get_kwargs.get("instrument"), get_kwargs)
     if get_kwargs.get("cycle_opening") is not None:
         _check_cycle_opening(mode, chunk_rows, n_files=len(files))
+    if get_kwargs.get("cccv_split"):
+        _check_cccv_split(chunk_rows)
     path = _local_target(path)
     if path.exists() and not overwrite:
         raise FileExistsError(f"{path} exists (pass overwrite=True to replace it)")
@@ -1294,11 +1307,15 @@ def append_to_cellpy_file(
         _check_cycle_opening(mode, chunk_rows)
         if mode == "campaign":
             kwargs.setdefault("cycle_opening", cell.cycle_opening)
+    if cell.data.cccv_split:
+        _check_cccv_split(chunk_rows)
+        if mode == "campaign":
+            kwargs.setdefault("cccv_split", cell.data.cccv_split)
     out = _local_target(out if out is not None else path)
 
     empty_files = [] if skip_empty else None
     appended = None
-    if chunk_rows is None and cell.cycle_opening is None:
+    if chunk_rows is None and cell.cycle_opening is None and not cell.data.cccv_split:
         auto = auto_chunk_rows(new_files, _cell_instrument(cell, kwargs, mode), kwargs)
         if auto is not None:
             try:

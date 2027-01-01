@@ -105,6 +105,9 @@ def build_meta_document(
     cycle_opening = getattr(data, "cycle_opening", None)
     if cycle_opening is not None:
         doc["cycle_opening"] = cycle_opening
+    cccv_split = getattr(data, "cccv_split", False)
+    if cccv_split:
+        doc["cccv_split"] = cccv_split
     counter_resets = getattr(data, "counter_resets", None)
     if counter_resets:
         doc["counter_resets"] = [dict(record) for record in counter_resets]
@@ -198,6 +201,7 @@ def apply_meta_document(data: "Data", meta_doc: Mapping[str, Any]) -> None:
             if isinstance(payload, Mapping)
         }
     data.cycle_opening = meta_doc.get("cycle_opening")
+    data.cccv_split = meta_doc.get("cccv_split") or False
     data.counter_resets = [dict(record) for record in meta_doc.get("counter_resets") or []]
     data.cleaning_steps = [dict(record) for record in (meta_doc.get("curation") or {}).get("recipe") or []]
 
