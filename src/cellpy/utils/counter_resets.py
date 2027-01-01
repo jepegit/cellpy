@@ -105,7 +105,7 @@ def make_cuts(cuts: Iterable[Sequence[int]], columns: Iterable[str] = ("discharg
     unknown = [c for c in columns if c not in DIRECTIONS]
     if unknown or not columns:
         raise ValueError(f"columns must be one or both of {DIRECTIONS} (got {columns!r})")
-    result = []
+    result: list[CounterCut] = []
     for cut in cuts:
         if isinstance(cut, CounterCut):
             result.append(cut)

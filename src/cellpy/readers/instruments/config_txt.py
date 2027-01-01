@@ -23,7 +23,7 @@ import logging
 import shutil
 import tempfile
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import pandas as pd
 
@@ -93,7 +93,7 @@ def find_delimiter_and_start(
         )
         if results:
             r = results.best()
-            encoding = r.encoding
+            encoding = r.encoding  # type: ignore[union-attr]
 
     with open(file_name, "r") as fin:
         lines = []
@@ -217,7 +217,7 @@ class ConfigTxtLoader:
     def __init__(self, *, keep_passthrough: bool = False, instrument_config: dict | None = None) -> None:
         self.keep_passthrough = keep_passthrough
         self.instrument_config = dict(instrument_config or {})
-        self._config_params = None
+        self._config_params: Any = None
 
     # -- configuration -----------------------------------------------------
     def configuration(self, instrument_config: dict | None = None):

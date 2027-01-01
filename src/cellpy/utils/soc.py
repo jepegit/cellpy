@@ -156,7 +156,7 @@ def _as_pairs(values: Any) -> tuple[tuple[Optional[int], int], ...]:
         raise TypeError(
             f"reanchor pairs must be a sequence of (test_id, cycle), got {type(values).__name__}"
         )
-    pairs = []
+    pairs: list[tuple[Optional[int], int]] = []
     for item in values:
         if (
             isinstance(item, (str, bytes))
@@ -169,7 +169,7 @@ def _as_pairs(values: Any) -> tuple[tuple[Optional[int], int], ...]:
                 "test_id; wrap a single pair in a list."
             )
         test_id = _as_pair_part(item[0], "test_id", allow_none=True)
-        cycle = _as_pair_part(item[1], "cycle", allow_none=False)
+        cycle: Any = _as_pair_part(item[1], "cycle", allow_none=False)
         pairs.append((test_id, cycle))
     return tuple(pairs)
 
@@ -275,7 +275,7 @@ class ReanchorSettings:
         if self.mode == REANCHOR_EXPLICIT:
             data["pairs"] = [list(pair) for pair in self.pairs]
         if self.mode == REANCHOR_RPT:
-            data["rpt"] = self.rpt if isinstance(self.rpt, str) else dict(self.rpt)
+            data["rpt"] = self.rpt if isinstance(self.rpt, str) else dict(self.rpt)  # type: ignore[arg-type]
             data["rpt_role"] = self.rpt_role
         return data
 
@@ -329,7 +329,7 @@ def resolve_reanchor(
         return None
     if isinstance(reanchor, ReanchorSettings):
         return reanchor
-    knobs = dict(
+    knobs: dict[str, Any] = dict(
         state=state,
         fraction=fraction,
         reference=reference,
@@ -496,10 +496,12 @@ def _find_first_full_state_index(
     if not np.isfinite(nom_cap_ah) or nom_cap_ah <= 0:
         return None, 0.0
     threshold = deep_fraction * nom_cap_ah
-    for i, (qc, qd) in enumerate(zip(q_charge.to_numpy(), q_discharge.to_numpy())):
+    # Look only at the cycles that have both.
+    n = min(len(q_charge), len(q_discharge))
+    for i, qd in enumerate(q_discharge.to_numpy()[:n]):
         if qd >= threshold:
             return i, 0.0  # empty at end of this cycle
-    for i, (qc, qd) in enumerate(zip(q_charge.to_numpy(), q_discharge.to_numpy())):
+    for i, qc in enumerate(q_charge.to_numpy()[:n]):
         if qc >= threshold:
             return i, float(nom_cap_ah)  # full at end of this cycle
     return None, 0.0
@@ -862,7 +864,7 @@ def add_soc_to_summary(
             test_id_col=test_id_col,
             cycle_col=cycle_col,
         )
-    block_kwargs = dict(
+    block_kwargs: dict[str, Any] = dict(
         charge_col=charge_col,
         discharge_col=discharge_col,
         nom_cap_ah=float(nom_cap_ah),

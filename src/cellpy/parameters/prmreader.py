@@ -58,9 +58,9 @@ def initialize():
         reload(options=options)
         _load_env_file()
     except FileNotFoundError:
-        warnings.warn("Could not find the config-file")
+        warnings.warn("Could not find the config-file", stacklevel=2)
     except OSError:
-        warnings.warn("Could not read the config-file")
+        warnings.warn("Could not read the config-file", stacklevel=2)
 
 
 def _load_env_file():
@@ -122,8 +122,8 @@ def _write_prm_file(file_name=None):
                 explicit_start=True,
                 explicit_end=True,
             )
-    except YAMLError:
-        raise ConfigFileNotWritten
+    except YAMLError as e:
+        raise ConfigFileNotWritten from e
 
 
 def _write_env_file(env_file_name=None):

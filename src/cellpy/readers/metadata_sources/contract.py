@@ -269,7 +269,7 @@ class ExternalLink:
         object.__setattr__(self, "file_refs", _coerce_files(self.file_refs))
 
     def to_dict(self) -> dict[str, Any]:
-        payload = {
+        payload: dict[str, Any] = {
             "source_name": self.source_name,
             "external_id": self.external_id,
             "source_uri": self.source_uri,

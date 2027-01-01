@@ -126,8 +126,9 @@ def register(source: Any) -> None:
     assert _REGISTRY is not None
     if isinstance(source, type) or not isinstance(source, MetadataSource):
         _validate_factory(source, "direct registration")
-        _REGISTRY[source.name] = source
-        _INSTANCES.pop(source.name, None)
+        name = getattr(source, "name")  # noqa: B009 - checked by _validate_factory
+        _REGISTRY[name] = source
+        _INSTANCES.pop(name, None)
         return
     name = getattr(source, "name", None)
     if not isinstance(name, str) or not name:

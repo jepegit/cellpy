@@ -336,8 +336,8 @@ def _reread_counter_resets(cell: "CellpyCell", new_raw) -> list:
 
     rc = cell.schema.raw
     chunk = new_raw if isinstance(new_raw, pl.DataFrame) else pl.from_pandas(new_raw)
-    first_new = chunk.group_by([rc.test_id, rc.cycle_num]).agg(pl.col(rc.datapoint_num).min())
-    first_new = {(int(t), int(c)): int(d) for t, c, d in first_new.iter_rows()}
+    first_rows = chunk.group_by([rc.test_id, rc.cycle_num]).agg(pl.col(rc.datapoint_num).min())
+    first_new = {(int(t), int(c)): int(d) for t, c, d in first_rows.iter_rows()}
     raw = cell.data.raw
     reread = []
     for record in records:
@@ -481,7 +481,7 @@ def append_raw_file(cell: "CellpyCell", /, file_name, find_ir=True, fold=None, *
     data = cell.data
     if not isinstance(data.loaded_from, (list, tuple)):
         data.loaded_from = [data.loaded_from]
-    data.loaded_from.append(new_data.loaded_from)
+    data.loaded_from.append(new_data.loaded_from)  # type: ignore[union-attr]
     data.raw_data_files.extend(new_data.raw_data_files)
     data.raw_data_files_length.extend(new_data.raw_data_files_length)
     logger.info(f"append_raw: appended {len(new_raw)} raw rows from {file_name.name}")
@@ -700,7 +700,7 @@ def _frame_to_pandas(frame):
 
 def _null_column(index, dtype):
     """An all-null column for ``index`` of ``dtype`` (float for integer and bool, which hold no null)."""
-    if getattr(dtype, "kind", None) in "iub":
+    if getattr(dtype, "kind", None) in "iub":  # type: ignore[operator]
         dtype = "float64"
     return externals.pandas.Series(index=index, dtype=dtype)
 

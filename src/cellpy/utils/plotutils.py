@@ -17,7 +17,6 @@ from cellpy.plotting.cell import (  # noqa: F401
     SYMBOL_DICT,
     SummaryPlotConfig,
     SummaryPlotInfo,
-    _LiveHeaders,
     _MAPPING_FRAME,
     _NORMALIZED_CYCLE_INDEX,
     _cell_and_output_path,
@@ -31,10 +30,7 @@ from cellpy.plotting.cell import (  # noqa: F401
     _has_special_top_row,
     _hdr_journal,
     _image_exporter_plotly,
-    _make_plotly_template,
     _plotly_label_dict,
-    _plotly_legend_replacer,
-    _plotly_remove_markers,
     _plotly_top_row_label,
     _resolve_plot_backend,
     _resolve_summary_column,
@@ -63,6 +59,10 @@ from cellpy.plotting.cell import (  # noqa: F401
     summary_plot,
     supported_backends,
 )
+from cellpy.plotting.headers import LiveHeaders as _LiveHeaders  # noqa: F401
+from cellpy.plotting.labels import legend_replacer as _plotly_legend_replacer  # noqa: F401
+from cellpy.plotting.labels import remove_markers as _plotly_remove_markers  # noqa: F401
+from cellpy.plotting.theme import make_plotly_template as _make_plotly_template  # noqa: F401
 
 
 def __getattr__(name: str):

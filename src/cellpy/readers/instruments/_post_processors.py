@@ -165,7 +165,7 @@ def convert_date_time_to_datetime(data: Data, config_params: ModelParameters) ->
         data.raw[hdr_date_time] = pd.to_datetime(data.raw[hdr_date_time])
     except ValueError:
         warnings.warn(
-            "Could not convert date_time to datetime. Will try mixed format (slow)."
+            "Could not convert date_time to datetime. Will try mixed format (slow).", stacklevel=2
         )
         data.raw[hdr_date_time] = pd.to_datetime(
             data.raw[hdr_date_time], format="mixed"
@@ -367,7 +367,6 @@ def _state_splitter(
         }
     state_column = states["column_name"]
     charge_keys = states["charge_keys"]
-    rest_keys = states["rest_keys"]
     discharge_keys = states["discharge_keys"]
 
     raw[temp_col_name_charge] = 0.0

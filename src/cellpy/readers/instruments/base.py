@@ -12,10 +12,9 @@ import logging
 import pathlib
 import shutil
 import sys
-import tempfile
 import weakref
 from abc import ABC
-from typing import List, Union
+from typing import Union
 
 import pandas as pd
 
@@ -668,7 +667,7 @@ class AutoLoader(BaseLoader):
                     data = self._perform_post_process_step(data, processor_name)
                 except Exception as e:
                     logger.error(f"failed to run {processor_name}: {e}")
-                    raise WrongFileVersion(f"failed to run {processor_name}: {e}")
+                    raise WrongFileVersion(f"failed to run {processor_name}: {e}") from e
 
         # non-ordered post-processing steps
         for processor_name in self.post_processors:
@@ -677,7 +676,7 @@ class AutoLoader(BaseLoader):
                     data = self._perform_post_process_step(data, processor_name)
                 except Exception as e:
                     logger.error(f"failed to run {processor_name}: {e}")
-                    raise WrongFileVersion(f"failed to run {processor_name}: {e}")
+                    raise WrongFileVersion(f"failed to run {processor_name}: {e}") from e
         return data
 
     def _perform_post_process_step(self, data, processor_name):

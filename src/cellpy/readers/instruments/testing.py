@@ -70,7 +70,7 @@ def check_raw_frame(result: LoaderResult) -> None:
     )
     assert raw.height, "LoaderResult.raw is empty; raise LoaderError instead"
 
-    from cellpycore.config import default_schema
+    from cellpy.parameters.cell_schema import default_schema
 
     known = set(default_schema().raw.ordered_names())
     unknown = [column for column in raw.columns if column not in known]
@@ -134,7 +134,7 @@ def check_determinism(loader_cls: type, fixture: Path, **kwargs: Any) -> None:
     first = loader_cls().load(fixture, **kwargs)
     second = loader_cls().load(fixture, **kwargs)
     assert len(first) == len(second), "load() is not deterministic (different lengths)"
-    for a, b in zip(first, second):
+    for a, b in zip(first, second, strict=False):
         assert a.raw.equals(b.raw), "load() is not deterministic (raw frames differ)"
 
 
@@ -152,7 +152,7 @@ def check_reset_granularity(result: LoaderResult) -> None:
     import math
 
     import polars as pl
-    from cellpycore.config import default_schema
+    from cellpy.parameters.cell_schema import default_schema
 
     from cellpy.readers.instruments.harmonize import CYCLE_START_RTOL
 
@@ -177,10 +177,10 @@ def check_reset_granularity(result: LoaderResult) -> None:
         assert all(v is not None and not (isinstance(v, float) and math.isnan(v)) for v in values), (
             f"reset-granularity check: {column} has non-finite per-cycle lasts"
         )
-        scale = raw[column].abs().max() or 0.0
+        scale: Any = raw[column].abs().max() or 0.0
         carried = [
             cyc
-            for cyc, first in zip(per_cycle[cycle].to_list(), per_cycle[f"{column}__first"].to_list())
+            for cyc, first in zip(per_cycle[cycle].to_list(), per_cycle[f"{column}__first"].to_list(), strict=False)
             if first is not None and first > CYCLE_START_RTOL * scale
         ]
         assert not carried, (

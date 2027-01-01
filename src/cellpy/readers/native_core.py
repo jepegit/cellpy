@@ -127,7 +127,7 @@ def _apply_spec_info(steps, step_specifications, schema, short):
         }
         steps["info"] = [
             info_by_key.get((c, s))
-            for c, s in zip(steps[cycle_col], steps[step_col])
+            for c, s in zip(steps[cycle_col], steps[step_col], strict=False)
         ]
     return steps
 

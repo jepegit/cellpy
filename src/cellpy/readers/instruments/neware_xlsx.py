@@ -347,7 +347,6 @@ class NewareXlsxLoader:
         test_sheet = "test"
 
         hdr_step_step = "Step Type"
-        hdr_step_step_number = "Step Number"
         hdr_step_step_index = "Step Index"
         hdr_step_cycle = "Cycle Index"
 
@@ -356,7 +355,6 @@ class NewareXlsxLoader:
         hdr_end = "End Date"
         hdr_cycle = "Cycle Index"
         hdr_step = "Step Type"
-        hdr_step_number = "Step Number"
         hdr_step_index = "Step Index"
 
         if file_format == "xls":
@@ -449,7 +447,7 @@ class NewareXlsxLoader:
             data_frame = pd.read_excel(file_name, engine=engine, sheet_name=data_sheet)
         except ValueError as e:
             logger.debug("could not parse file: %s", e)
-            raise WrongFileVersion(f"could not parse file: {e}")
+            raise WrongFileVersion(f"could not parse file: {e}") from e
 
         # combining the step and data frames
         data_frame[[hdr_date]] = data_frame[[hdr_date]].apply(pd.to_datetime)
@@ -459,7 +457,7 @@ class NewareXlsxLoader:
 
         data_frame[hdr_cycle] = 0
         data_frame[hdr_step_index] = 0
-        for index, sub_frame in step_frame.iterrows():
+        for _, sub_frame in step_frame.iterrows():
             start_date = sub_frame[hdr_start]
             end_date = sub_frame[hdr_end]
             step = sub_frame[hdr_step_step]

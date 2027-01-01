@@ -47,9 +47,9 @@ from cellpy.exceptions import NoDataFound
 from cellpy.parameters.cell_schema import CellSchema
 from cellpy.parameters.internal_settings import (
     get_cellpy_units,
-    headers_normal,
-    headers_step_table,
-    headers_summary,
+    headers_normal as headers_normal,  # not used here, kept for code that takes them from this module
+    headers_step_table as headers_step_table,
+    headers_summary as headers_summary,
     raw_limits_are_recorded,
     get_default_output_units,
     CellpyUnits,
@@ -111,6 +111,12 @@ class CellpyCell:
         tester: tester
         cell_name: cell name (session name, defaults to concatenated names of the subtests)
     """
+
+    # Set in raw_loading.py and utils/live.py.
+    loader: Any
+    loader_class: Any
+    _instrument_raw_limits: Any
+    poll_status: Any
 
     # TODO: CellpyCell contains many thousand lines of code. It needs to be simplified. Use dependency injection to
     #   separate concerns better!
@@ -1284,8 +1290,8 @@ class CellpyCell:
         steptype: str = "charge",
         allctypes: bool = True,
         pdtype: bool = False,
-        cycle_number: int = None,
-        trim_taper_steps: int = None,
+        cycle_number: int | None = None,
+        trim_taper_steps: int | None = None,
         steps_to_skip: Optional[list] = None,
         steptable: Any = None,
         usteps: bool = False,
@@ -2326,10 +2332,10 @@ class CellpyCell:
 
     def get_converter_to_specific(
         self,
-        dataset: ds.Data = None,
-        value: float = None,
-        from_units: CellpyUnits = None,
-        to_units: CellpyUnits = None,
+        dataset: ds.Data | None = None,
+        value: float | None = None,
+        from_units: CellpyUnits | None = None,
+        to_units: CellpyUnits | None = None,
         mode: str = "gravimetric",
     ) -> float:
         """Convert from absolute units to specific (areal or gravimetric).
@@ -2886,7 +2892,7 @@ def instruments_dict():
     Returns:
         dict: dictionary with the available instrument loaders.
     """
-    instruments = dict()
+    instruments: dict = dict()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         for name, value in ds.instrument_configurations().items():

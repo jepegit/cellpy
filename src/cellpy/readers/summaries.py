@@ -14,7 +14,7 @@ import copy
 import logging
 import time
 import warnings
-from typing import TYPE_CHECKING, Optional, Union
+from typing import TYPE_CHECKING, Any, Optional, Union
 
 import numpy as np
 from cellpycore import units as core_units
@@ -477,9 +477,9 @@ def _refresh_soc_columns_if_present(cell: "CellpyCell"):
     if soc_mod.SOC_END not in summary.columns:
         return
     meta = getattr(cell.data, "meta_test_dependent", None)
-    anchor = soc_mod.ANCHOR_FIRST_FULL_STATE
+    anchor: str | float = soc_mod.ANCHOR_FIRST_FULL_STATE
     carry = False
-    kwargs = {}
+    kwargs: dict[str, Any] = {}
     if meta is not None:
         stored = getattr(meta, soc_mod.SOC_META_ANCHOR, None)
         if stored:
