@@ -140,7 +140,6 @@ def add_energy_frames(
     rc = _resolve(raw, _RAW_NAMES, ("datapoint", "cycle"), "raw")
     sc = _resolve(working, _SUMMARY_NAMES, ("cycle",), "summary")
     use_test = _use_test_id(raw, working, rc, sc)
-    keys = ["test_id", "cycle"] if use_test else ["cycle"]
     excluded = _excluded_steps(steps, exclude_step_types)
 
     if _has_energy_counters(raw, rc):

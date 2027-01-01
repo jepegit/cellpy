@@ -2,18 +2,14 @@
 
 import difflib
 import fnmatch
-import glob
 import logging
 import os
 import pathlib
 import re
-import sys
-import time
 from typing import Optional, Union, List, Tuple
 import warnings
 
 import cellpy.exceptions
-from cellpy.parameters import prms
 from cellpy.internals.connections import OtherPath
 import cellpy.config as config
 
@@ -238,6 +234,8 @@ def find_in_raw_file_directory(
         try:
             # files_only: directories matching "*" are excluded without remote is_file STATs.
             matches = list(d.rglob(glob_txt, files_only=True))
+        except cellpy.exceptions.OptionalDependencyError:
+            raise  # nothing remote can be found before the extra is installed
         except Exception as exc:
             logger.critical(
                 f"Errors encounter when searching in {d.raw_path}: {exc}"
@@ -414,8 +412,6 @@ def search_for_files(
     #  sub-folders, several folders, db, cloud etc
     # TODO: @jepe - find a way to implement automatic file_list creation in a top level func.
     logger.debug(f"searching for {run_name}")
-    version = 0.4
-    t0 = time.time()
 
     if reg_exp is None:
         reg_exp = config.file_names.reg_exp
@@ -432,7 +428,7 @@ def search_for_files(
     # backward compatibility check:
     if cellpy_file_extension.startswith("."):
         warnings.warn(
-            "Deprecation warning: cellpy_file_extension should not include the '.'"
+            "Deprecation warning: cellpy_file_extension should not include the '.'", stacklevel=2
         )
         cellpy_file_extension = cellpy_file_extension[1:]
 
@@ -475,10 +471,10 @@ def search_for_files(
         # backward compatibility check
         if raw_extension.startswith("."):
             warnings.warn(
-                "Deprecation warning: raw_extension should not include the '.'"
+                "Deprecation warning: raw_extension should not include the '.'", stacklevel=2
             )
             raw_extension = raw_extension[1:]
-            warnings.warn(f"Removing it -> {raw_extension}")
+            warnings.warn(f"Removing it -> {raw_extension}", stacklevel=2)
         # TODO: give warning/error-message if run_name contains more than one file (due to duplicate in db)
         glob_text_raw = f"{run_name}*.{raw_extension}"
     else:
@@ -518,7 +514,7 @@ def search_for_files(
                 logger.debug("external file")
             if not d.is_dir():
                 hint = did_you_mean(d) if project_dir is not None else ""
-                warnings.warn(f"your raw file directory cannot be accessed!{hint}")
+                warnings.warn(f"your raw file directory cannot be accessed!{hint}", stacklevel=2)
                 # raise cellpy.exceptions.IOError("your raw file directory cannot be accessed!")
                 _run_files = []
             else:

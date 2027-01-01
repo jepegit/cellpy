@@ -138,7 +138,8 @@ tester = "arbin_res"
 `.res` files are Microsoft Access databases, so reading them needs a driver
 that cellpy does not ship.
 
-- **Windows:** you need an Access / ACE ODBC driver **whose bitness matches
+- **Windows:** you need the `arbin` extra (`pip install "cellpy[arbin]"`; not
+  needed with conda), and an Access / ACE ODBC driver **whose bitness matches
   your Python** (64-bit Python needs the 64-bit driver). A mismatch is the
   single most common cause.
 - **Linux / macOS:** you need `mdbtools`. cellpy raises a message that names
@@ -460,7 +461,7 @@ print(list(c.data.summary.columns))
 
 ### `OptionalDependencyError` when plotting or saving a figure
 
-cellpy keeps the plotting stack optional so a headless install stays small. The
+cellpy keeps plotting and some other packages optional so a plain install stays small. The
 error names the extra to install (use `uv pip install` or `python -m pip install`):
 
 | Message mentions | Install |
@@ -468,6 +469,9 @@ error names the extra to install (use `uv pip install` or `python -m pip install
 | matplotlib | `pip install "cellpy[plotting-mpl]"` |
 | kaleido (static PNG/SVG/PDF export) | `pip install "cellpy[batch]"` |
 | PyTables / HDF5 | `pip install "cellpy[legacy-files]"` |
+| pyodbc or sqlalchemy (Arbin `.res` on Windows, Arbin SQL Server) | `pip install "cellpy[arbin]"` |
+| paramiko (`ssh://`, `sftp://`, `scp://` paths) | `pip install "cellpy[remote]"` |
+| cookiecutter or PyGithub (`cellpy new`, `cellpy pull`) | `pip install "cellpy[cli]"` |
 
 [Plot one cell](guides/plotting.md) covers what each extra actually buys you.
 

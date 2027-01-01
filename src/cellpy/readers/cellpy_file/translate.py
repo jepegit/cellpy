@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from cellpycore.config import default_schema
+from cellpy.parameters.cell_schema import default_schema
 from cellpycore.legacy import mapping
 
 if TYPE_CHECKING:

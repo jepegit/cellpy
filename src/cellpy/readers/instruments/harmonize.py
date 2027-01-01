@@ -34,7 +34,7 @@ from typing import Any
 
 import polars as pl
 from cellpycore.cell_core import validate_raw_frame
-from cellpycore.config import default_schema
+from cellpy.parameters.cell_schema import default_schema
 
 from cellpy.exceptions import LoaderError
 from cellpy.readers.instruments.declarations import LoaderDeclarations, ResetGranularity
@@ -189,13 +189,13 @@ def normalize_reset_granularity(
     # each cycle's first value of every per-cycle column, in one pass (a
     # column's rebase below changes only that column, so these stay valid)
     per_cycle = [column for column, granularity in granularities.items() if granularity is ResetGranularity.PER_CYCLE]
-    cycle_starts = raw.group_by(cycle_column, maintain_order=True).agg(pl.col(per_cycle).first()) if per_cycle else None
+    cycle_starts: Any = raw.group_by(cycle_column, maintain_order=True).agg(pl.col(per_cycle).first()) if per_cycle else None
     for column, granularity in granularities.items():
         if state is not None and granularity is not ResetGranularity.PER_CYCLE:
             raise LoaderError(f"a chunked read supports per-cycle reset granularity only; {column!r} is {granularity}")
         if granularity is ResetGranularity.PER_CYCLE:
             if state is None:
-                scale = out.get_column(column).abs().max()
+                scale: Any = out.get_column(column).abs().max()
             else:
                 scale = state.scales.get(column)
             if scale is None or scale <= 0:
@@ -233,7 +233,8 @@ def normalize_reset_granularity(
                 )
                 if state is None:
                     # judge restarts against the counts without what was carried over
-                    threshold = CYCLE_START_RTOL * out.get_column(column).abs().max()
+                    scale = out.get_column(column).abs().max()
+                    threshold = CYCLE_START_RTOL * scale
             if state is None and declarations.keep_restarted_counters:
                 out, found = _keep_restarted(out, column, threshold)
                 kept.append(found)
@@ -430,7 +431,8 @@ def _parse_datetime_column(series: pl.Series, kind: str) -> pl.Series:
         import pandas as pd
 
         parsed = pd.to_datetime(series.to_pandas(), errors="coerce")
-        return pl.from_pandas(parsed).cast(pl.Datetime("us"))
+        dates: Any = pl.from_pandas(parsed)
+        return dates.cast(pl.Datetime("us"))
 
     if kind == "epoch_seconds":
         return (series.cast(pl.Float64) * _NS_PER_SECOND).cast(pl.Int64).cast(
@@ -519,7 +521,7 @@ def _convert_timestamps(
 
     if dtype == pl.Datetime:
         series = raw[column]
-        if series.dtype.time_zone is None:
+        if series.dtype.time_zone is None:  # type: ignore[attr-defined]
             if declarations.timezone is None:
                 # Decision (2026-07-21, #560): a naive timestamp is read as
                 # **UTC**, not the host's local zone. This matches

@@ -393,10 +393,10 @@ def to_cellpy_unit(cell: "CellpyCell", value, physical_property):
 
 def get_converter_to_specific(
     cell: "CellpyCell",
-    dataset: ds.Data = None,
-    value: float = None,
-    from_units: CellpyUnits = None,
-    to_units: CellpyUnits = None,
+    dataset: ds.Data | None = None,
+    value: float | None = None,
+    from_units: CellpyUnits | None = None,
+    to_units: CellpyUnits | None = None,
     mode: str = "gravimetric",
 ) -> float:
     """See ``CellpyCell.get_converter_to_specific``."""

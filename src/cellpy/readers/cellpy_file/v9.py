@@ -266,8 +266,8 @@ def save(
     scratch._active_test_id = data.active_test_id
     scratch._provenance = dict(getattr(data, "_provenance", {}) or {})
     scratch.external_links = dict(getattr(data, "external_links", {}) or {})
-    scratch.raw_units = dict(data.raw_units)
-    scratch.raw_limits = dict(data.raw_limits)
+    scratch.raw_units = dict(data.raw_units)  # type: ignore[assignment]
+    scratch.raw_limits = dict(data.raw_limits)  # type: ignore[assignment]
     scratch.raw_data_files = list(data.raw_data_files or [])
     scratch.raw_data_files_length = list(data.raw_data_files_length or [])
     scratch.loaded_from = getattr(data, "loaded_from", None)
@@ -358,7 +358,7 @@ def load(filename: PathLike, *, selector=None, load_raw: bool = True) -> LoadRes
             data.raw = _read_parquet_member(zf, V9_RAW_PARQUET)
         else:
             data.raw = _empty_raw_member(zf)
-            data._raw_source = str(path)
+            data._raw_source = str(path)  # type: ignore[attr-defined]
         data.steps = _read_parquet_member(zf, V9_STEPS_PARQUET)
         data.summary = _read_parquet_member(zf, V9_SUMMARY_PARQUET)
 

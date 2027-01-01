@@ -138,7 +138,7 @@ class LegacyLoaderAdapter:
         except Exception as exc:  # noqa: BLE001 - the contract wraps every vendor failure
             raise LoaderError(f"{self.name}: could not load {source}: {exc}") from exc
         result, _ = read_legacy(
-            loader, source, keep_passthrough=self.keep_passthrough, **kwargs
+            loader, source, keep_passthrough=self.keep_passthrough, **kwargs  # type: ignore[arg-type]
         )
         return (result,)
 
@@ -186,7 +186,7 @@ def read_legacy(
     Raises:
         LoaderError: wrapping any failure in the legacy loader.
     """
-    from cellpycore.config import default_schema
+    from cellpy.parameters.cell_schema import default_schema
 
     from cellpy.readers.instruments.harmonize import harmonize
     from cellpy.readers.test_meta import draft_test_meta

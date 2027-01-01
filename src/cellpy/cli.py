@@ -730,7 +730,7 @@ def convert(
     except ValueError as exc:
         # A rejected --to is a usage error: stderr, exit 2 (was stdout, exit 2).
         cli_ui.current().fail("convert", str(exc))
-        raise typer.Exit(code=2)
+        raise typer.Exit(code=2) from exc
 
 
 if __name__ == "__main__":

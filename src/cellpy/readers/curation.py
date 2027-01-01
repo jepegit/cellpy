@@ -23,7 +23,7 @@ import copy
 import datetime
 import logging
 from dataclasses import asdict, dataclass
-from typing import TYPE_CHECKING, List, Optional
+from typing import TYPE_CHECKING, Any, List, Optional
 
 import cellpy
 from cellpy.readers import externals, summaries, summary_extras
@@ -240,7 +240,8 @@ def apply_recipe(cell: "CellpyCell", recipe: List[dict]) -> None:
     raw = data.raw
     for record in recipe:
         n_rows = len(raw)
-        raw = CLEANING_STEPS[record["name"]](raw, cell.schema.raw, **record["params"])
+        clean: Any = CLEANING_STEPS[record["name"]]
+        raw = clean(raw, cell.schema.raw, **record["params"])
         logger.info(f"{record['name']}: {n_rows} -> {len(raw)} raw rows")
     if data._original_raw is None:
         data._original_raw = data.raw

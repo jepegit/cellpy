@@ -14,7 +14,9 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping, Optional, Union
 
-from cellpycore.config import Cols, default_schema
+from cellpycore.config import Cols
+
+from cellpy.parameters.cell_schema import default_schema
 from cellpycore.metadata.io import from_dict, to_dict
 from cellpycore.metadata.models import CellMeta, TestMeta, TestMetaCollection
 from cellpycore.units import CellpyUnits

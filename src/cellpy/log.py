@@ -19,7 +19,6 @@ import shutil
 import tempfile
 import warnings
 
-from cellpy import prms
 
 logger = logging.getLogger(__name__)
 
@@ -136,7 +135,7 @@ def setup_logging(
             ]:
                 _txt = "\nonly 'INFO', 'DEBUG' and 'CRITICAL' is supported"
                 _txt += " as default_level"
-                warnings.warn(w_txt + _txt)
+                warnings.warn(w_txt + _txt, stacklevel=2)
 
             else:
                 try:
@@ -145,7 +144,7 @@ def setup_logging(
                         config["handlers"]["console"]["formatter"] = "stamped"
 
                 except Exception as e:
-                    warnings.warn(w_txt + "\n" + str(e))
+                    warnings.warn(w_txt + "\n" + str(e), stacklevel=2)
 
         logging.config.dictConfig(config)
     else:

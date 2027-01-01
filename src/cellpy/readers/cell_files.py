@@ -207,7 +207,7 @@ def save(
                 units = cell.cellpy_units.to_frame()["value"].to_dict()
             except Exception:
                 logger.debug("could not serialize cellpy_units for v9 meta", exc_info=True)
-            cellpy_file_v9.save(my_data, outfile_all, cellpy_units=units)
+            cellpy_file_v9.save(my_data, outfile_all, cellpy_units=units)  # type: ignore[arg-type]
             logger.debug(" all -> v9 .cellpy OK")
     except PermissionError as e:
         logger.critical(f"Could not write to {outfile_all} - old file kept")

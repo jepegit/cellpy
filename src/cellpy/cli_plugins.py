@@ -15,13 +15,16 @@ Failures are contained: a plugin that cannot be imported, or that is not a
 from __future__ import annotations
 
 import logging
+import sys
 from importlib.metadata import EntryPoint, entry_points
-from typing import Iterable
+from typing import TYPE_CHECKING, Any, Iterable
 
-import click
 import typer
 import typer.main
 from typer.core import TyperGroup
+
+if TYPE_CHECKING:
+    import click
 
 ENTRY_POINT_GROUP = "cellpy.cli_plugins"
 
@@ -40,7 +43,7 @@ BUILTIN_COMMANDS = frozenset(
 )
 
 _DISCOVERED: dict[str, EntryPoint] | None = None
-_LOADED: dict[str, object] | None = None
+_LOADED: dict[str, Any] | None = None
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +59,9 @@ def _is_cli_plugin(obj: object) -> bool:
     # Typer is not a Click subclass; check it first.
     if isinstance(obj, typer.Typer):
         return True
-    return isinstance(obj, click.Command)
+    # cellpy does not install click. A plugin that is a click command has imported it.
+    click_module = sys.modules.get("click")
+    return click_module is not None and isinstance(obj, click_module.Command)
 
 
 def _iter_entry_points() -> Iterable[EntryPoint]:
@@ -154,14 +159,14 @@ class LazyPluginGroup(TyperGroup):
 
     def __init__(self, name: str) -> None:
         super().__init__(name=name, help="Third-party CLI plugin.")
-        self._real: object | None | bool = None
+        self._real: Any = None
 
-    def _load(self) -> object | None:
+    def _load(self) -> Any:
         if self._real is False:
             return None
         if self._real is not None:
             return self._real
-        obj = load_plugin(self.name)
+        obj = load_plugin(str(self.name))
         if obj is None:
             self._real = False
             return None

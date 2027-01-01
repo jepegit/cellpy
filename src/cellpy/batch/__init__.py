@@ -40,7 +40,7 @@ from cellpy.batch.runner import load_cell, run
 from cellpy.batch.store import CellStore
 from cellpy.batch import aggregate, outputs, qc
 from cellpy.batch.aggregate import combine_summaries, combine_tests
-from cellpy.batch.db import journal_from_db
+from cellpy.batch.db import journal_from_db as journal_from_db
 from cellpy.batch.facade import Batch, from_cells, from_journal, from_source, load
 from cellpy.batch.source import journal_from_records
 

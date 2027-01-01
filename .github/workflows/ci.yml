@@ -36,13 +36,11 @@ jobs:
       - name: Sync dependencies (PyPI cellpycore only)
         run: uv sync
       - name: Lint (ruff check)
-        # Bug-finding rules only; existing findings are baselined per file in
-        # pyproject.toml [tool.ruff.lint.per-file-ignores].
+        # Bug-finding rules only, with no exceptions per file.
         run: uv run ruff check src
       - name: Type check (mypy)
-        # Only cellpy.config, cellpy.batch and cellpy.collect for now; the
-        # target list and the per-module baseline live in pyproject.toml
-        # [tool.mypy].
+        # All of cellpy except the bundled cellpy.libs; the baseline of the
+        # heaviest modules lives in pyproject.toml [tool.mypy].
         run: uv run mypy
       - name: Run essential tests
         # No plotutils ignore: the summary-plot suite was excluded because it

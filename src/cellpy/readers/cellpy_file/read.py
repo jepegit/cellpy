@@ -31,7 +31,6 @@ from cellpy.readers import externals
 from cellpy.readers.cellpy_file import fids as cellpy_file_fids
 from cellpy.readers.cellpy_file import keys as cellpy_file_keys
 from cellpy.readers.cellpy_file import meta as cellpy_file_meta
-from cellpy.readers.cellpy_file.format import CellpyFileFormat
 from cellpy.readers.cellpy_file.selectors import LoadLimits, LoadResult
 
 if TYPE_CHECKING:
@@ -120,10 +119,10 @@ def hdf5_cycle_filter(table=None, limits: LoadLimits | None = None):
             return f"index <= {int(max_cycle)}"
         if table == "raw":
             _module_logger.debug(f"limited to data_point {limits.limit_data_points}")
-            return f"index <= {int(limits.limit_data_points)}"
+            return f"index <= {int(limits.limit_data_points)}"  # type: ignore[arg-type]
         if table == "steps":
             _module_logger.debug(f"limited to data_point {limits.limit_data_points}")
-            return f"index <= {int(limits.limit_data_points)}"
+            return f"index <= {int(limits.limit_data_points)}"  # type: ignore[arg-type]
     return None
 
 
@@ -150,7 +149,7 @@ def create_initial_data_set_from_cellpy_file(
     try:
         meta_table.to_dict(orient="list")
     except Exception as e:
-        warnings.warn(f"Unhandled exception raised: {e}")
+        warnings.warn(f"Unhandled exception raised: {e}", stacklevel=2)
         return data, meta_table
 
     return data, meta_table
@@ -256,7 +255,7 @@ def extract_steps_from_cellpy_file(
     except Exception as e:
         _module_logger.debug("could not get steps from cellpy-file: %s", e)
         data.steps = externals.pandas.DataFrame()
-        warnings.warn(f"Unhandled exception raised: {e}")
+        warnings.warn(f"Unhandled exception raised: {e}", stacklevel=2)
 
 
 def extract_fids_from_cellpy_file(
@@ -274,7 +273,7 @@ def extract_fids_from_cellpy_file(
         _module_logger.debug(e)
         _module_logger.debug("could not get fid from cellpy-file")
         fid_table = []
-        warnings.warn("no fid_table - you should update your cellpy-file")
+        warnings.warn("no fid_table - you should update your cellpy-file", stacklevel=2)
         fid_table_selected = False
     return fid_table, fid_table_selected
 

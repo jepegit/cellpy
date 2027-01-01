@@ -11,7 +11,7 @@ preserve subclass dispatch exactly as before the move.
 import collections
 import logging
 import warnings
-from typing import TYPE_CHECKING, NamedTuple
+from typing import NamedTuple
 
 from cellpycore.config import STEP_TYPES, CurveCols
 
@@ -30,9 +30,6 @@ logger = logging.getLogger(__name__)
 # v2 line (#540): potential/cycle_num replace the legacy voltage/cycle;
 # capacity/direction are unchanged.
 _CCOLS = CurveCols()
-
-if TYPE_CHECKING:
-    from cellpy.readers.cellreader import CellpyCell
 
 
 def get_dcap(
@@ -233,6 +230,7 @@ def get_cap(
             logger.debug("breaking out of loop")
             break
 
+        is_empty = charge.capacity.empty and discharge.capacity.empty
         first, last = (discharge, charge) if cycle_mode == "anode" else (charge, discharge)
         first, last, prev_end = _place_half_cycles(
             first, last, method=method, shift=shift, prev_end=prev_end, inter_cycle_shift=inter_cycle_shift
@@ -240,8 +238,8 @@ def get_cap(
 
         if not return_dataframe:
             logger.warning("returning non-dataframe")
-            c, v = _join_half_cycles(first, last)
-            if not c.empty:
+            if not is_empty:
+                c, v = _join_half_cycles(first, last)
                 capacity = externals.pandas.concat([capacity, c], axis=0)
                 voltage = externals.pandas.concat([voltage, v], axis=0)
             continue
@@ -265,10 +263,10 @@ def get_cap(
             if label_cycle_number:
                 c.insert(0, _CCOLS.cycle_num, current_cycle)
             cycle_df = c if cycle_df.empty else externals.pandas.concat([cycle_df, c], axis=0)
-        if capacity_then_voltage:
-            cycle_df = _put_capacity_first(cycle_df)
 
     if return_dataframe:
+        if capacity_then_voltage and not cycle_df.empty:
+            cycle_df = _put_capacity_first(cycle_df)
         return cycle_df
     return capacity, voltage
 
@@ -295,7 +293,7 @@ def _validate_method(method: str) -> str:
     method = method.lower()
     if method not in ["back-and-forth", "forth", "forth-and-forth"]:
         warnings.warn(
-            f"method '{method}' is not a valid option - setting to 'back-and-forth'"
+            f"method '{method}' is not a valid option - setting to 'back-and-forth'", stacklevel=4
         )
         method = "back-and-forth"
     return method
@@ -396,7 +394,7 @@ def _place_half_cycles(
 
 
 def _join_half_cycles(first: _HalfCycle, last: _HalfCycle):
-    """Capacity and potential of the whole cycle, as two series."""
+    """Capacity and potential of a cycle that has at least one half-cycle, as two series."""
     present = [half_cycle for half_cycle in (first, last) if not half_cycle.capacity.empty]
     capacity = externals.pandas.concat([half_cycle.capacity for half_cycle in present], axis=0)
     potential = externals.pandas.concat([half_cycle.potential for half_cycle in present], axis=0)
@@ -574,9 +572,9 @@ def _get_cap(
             if detailed:
                 test_time = externals.pandas.concat(_t, axis=0)
                 data_points = externals.pandas.concat(_p, axis=0)
-        except Exception:
+        except Exception as e:
             logger.debug("could not find any steps for this cycle")
-            raise NullData(f"no steps found (c:{cycle} s:{steps} type:{cap_type})")
+            raise NullData(f"no steps found (c:{cycle} s:{steps} type:{cap_type})") from e
     else:
         # get all the discharge cycles
         # this is a dataframe filtered on step and cycle
@@ -680,7 +678,7 @@ def get_ocv(
                 number_of_points=number_of_points,
             )
 
-            for i, j in zip(groupby_list, name):
+            for i, j in zip(groupby_list, name, strict=False):
                 new_group[i] = j
             new_dfs.append(new_group)
 
@@ -863,7 +861,7 @@ def get_first_rest(
     candidates["visit"] = externals.numpy.flatnonzero(is_candidate)
     rows_of_step = dict(list(candidates.groupby(["cycle_num", "step_num"])))
 
-    traces = []
+    traces: list = []
     for step in selected.to_dict("records"):
         rows = rows_of_step.get((step[cycle_col], step[step_col]))
         if rows is None:

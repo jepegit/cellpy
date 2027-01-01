@@ -48,7 +48,8 @@ conda install -c conda-forge cellpy
 ```
 
 `[batch]` adds plotting and Jupyter; `[legacy-files]` adds PyTables (HDF5) for
-reading and writing cellpy 1.x `.h5` files. Have a look at the
+reading and writing cellpy 1.x `.h5` files. Add `arbin` to read Arbin `.res` files
+on Windows, `cli` for `cellpy new`, and `remote` for files over SSH. Have a look at the
 [installation guide](https://cellpy.readthedocs.io/en/latest/getting_started/installation/)
 for platform details (Arbin `.res` drivers, system packages).
 

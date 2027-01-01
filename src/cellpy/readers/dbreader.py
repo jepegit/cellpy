@@ -3,10 +3,9 @@ import os
 import re
 import warnings
 from datetime import datetime
-from typing import List, Optional
+from typing import TYPE_CHECKING, Any, List, Optional
 
 from . import externals as externals
-from cellpy.parameters import prms
 from cellpy.readers import data_structures as core
 import cellpy.config as config
 
@@ -30,6 +29,11 @@ class DbSheetCols:
             setattr(self, table_key, value)
             self.keys.append(table_key)
             self.headers.append(value)
+
+    if TYPE_CHECKING:
+        # one attribute per column name, set in __init__
+
+        def __getattr__(self, name: str) -> Any: ...
 
     def __repr__(self):
         return f"<DbCols: {self.__dict__}>"
@@ -236,7 +240,7 @@ class Reader(core.BaseSimpleDbReader):
                 regexp = f"({regexp})"
 
             m = re.search(regexp, cell_name)
-            datestr = m[0]
+            datestr = m[0]  # type: ignore[index]
 
         elif splitter:
             datestr = cell_name.split(splitter)[position]
@@ -362,7 +366,7 @@ class Reader(core.BaseSimpleDbReader):
         id_col = sheet.loc[:, identity]
         if any(id_col.duplicated()):
             warnings.warn(
-                "your database is corrupt: duplicates encountered in the srno-column"
+                "your database is corrupt: duplicates encountered in the srno-column", stacklevel=2
             )
             logger.debug("srno duplicates:\n" + str(id_col.duplicated()))
             probably_good_to_go = False
@@ -444,7 +448,7 @@ class Reader(core.BaseSimpleDbReader):
         """
         r = self.select_serial_number_row(serial_number)
         if r.empty:
-            warnings.warn("missing serial number")
+            warnings.warn("missing serial number", stacklevel=2)
             return
 
         txt1 = 80 * "="
@@ -453,7 +457,7 @@ class Reader(core.BaseSimpleDbReader):
         txt1 = 80 * "-"
         txt1 += "\n"
         txt2 = ""
-        for label, value in zip(r.columns, r.values[0]):
+        for label, value in zip(r.columns, r.values[0], strict=False):
             if label in self.headers:
                 txt1 += f"{label}:    \t {value}\n"
             else:
@@ -537,7 +541,7 @@ class Reader(core.BaseSimpleDbReader):
             logger.warning(f"Error message: {e}")
             return {}
 
-        return argument
+        return argument  # type: ignore[return-value]
 
     def get_mass(self, serial_number):
         column_name_mass = self.db_sheet_cols.mass_active
@@ -590,13 +594,13 @@ class Reader(core.BaseSimpleDbReader):
         if not isinstance(lists[0], (list, tuple)):
             lists = [lists]
         serial_numbers = [set(a) for a in lists]
-        serial_numbers = set.intersection(*serial_numbers)
+        serial_numbers = set.intersection(*serial_numbers)  # type: ignore[assignment]
         return serial_numbers
 
     @staticmethod
     def union(lists):
         serial_numbers = [set(a) for a in lists]
-        serial_numbers = set.union(*serial_numbers)
+        serial_numbers = set.union(*serial_numbers)  # type: ignore[assignment]
         return serial_numbers
 
     @staticmethod

@@ -199,6 +199,8 @@ class ArbinSqlLoader:
 
         try:
             data_df, _ = self._query_sql(str(source))
+        except OptionalDependencyError:
+            raise
         except Exception as exc:  # noqa: BLE001 - the contract wraps vendor failures
             raise LoaderError(f"{self.name}: could not query {source}: {exc}") from exc
         data_df = data_df.reset_index(drop=True)
@@ -279,7 +281,8 @@ class ArbinSqlLoader:
         except ImportError as e:  # pyodbc, or the libodbc system library it needs
             raise OptionalDependencyError(
                 "arbin_sql needs pyodbc and an ODBC driver manager "
-                "(Windows: built in; Linux: apt install unixodbc)"
+                "(Windows: built in; Linux: apt install unixodbc). "
+                'Install pyodbc with:  pip install "cellpy[arbin]"'
             ) from e
         conn = pyodbc.connect(con_str)
         sql_query = pd.read_sql_query(master_q, conn)
@@ -287,7 +290,7 @@ class ArbinSqlLoader:
         datas_df = []
         stats_df = []
 
-        for index, row in sql_query.iterrows():
+        for _, row in sql_query.iterrows():
             # TODO: use variables - see above
             # TODO: consider to use f-strings
             data_query = (

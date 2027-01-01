@@ -585,7 +585,7 @@ def transform_half_cycle(
         y = _differentiate(voltage_grid, step)
         x = _midpoints(capacity_grid, step)
         partner = 0.5 * (voltage_grid[1:] + voltage_grid[:-1])
-        fwhm = options.capacity_fwhm
+        fwhm = options.capacity_fwhm  # type: ignore[assignment]
         if fwhm is None:
             # Match the fraction of the axis that the default voltage_fwhm of
             # 0.01 V covers on a typical ~1 V window: one percent of the span.

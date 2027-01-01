@@ -55,3 +55,21 @@ def test_y_ranges_warning_points_at_the_caller(frame):
         summary_plotter(frame, backend="seaborn", group_cells=False, y_ranges={VARIABLES[0]: [0, 1]})
 
     assert __file__ in [entry.filename for entry in caught if "y_ranges" in str(entry.message)]
+
+
+@pytest.mark.parametrize("group_cells", [True, False])
+def test_group_cells_makes_no_difference_for_averaged_groups(group_cells):
+    """The cells are already averaged. ``group_cells`` used to give a TypeError here."""
+    averaged = pd.DataFrame(
+        {
+            "group": [1, 1, 2, 2],
+            "cycle": [1, 2, 1, 2],
+            "variable": "charge_capacity_gravimetric",
+            "mean": [10.0, 9.0, 8.0, 7.0],
+            "std": [0.1, 0.2, 0.1, 0.2],
+        }
+    )
+
+    figure = summary_plotter(averaged, group_cells=group_cells)
+
+    assert figure.to_json() == summary_plotter(averaged).to_json()

@@ -30,12 +30,24 @@ valid key into ``c.data.<frame>``.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
+from cellpycore import config
 from cellpycore.legacy import mapping
 
 if TYPE_CHECKING:
-    from cellpycore import config
+
+    class NativeSchema(config.Schema):
+        """cellpy-core's ``Schema`` with the native columns (it only declares the base class)."""
+
+        raw: config.RawCols
+        step: config.StepCols
+        cycle: config.CycleCols
+
+
+def default_schema() -> "NativeSchema":
+    """The native column names, as cellpy-core has them (``raw`` / ``step`` / ``cycle``)."""
+    return cast("NativeSchema", config.default_schema())
 
 # HeadersSummary specific-column postfixes (native and legacy names match).
 _SPECIFIC_MODES = ("gravimetric", "areal", "absolute")
@@ -115,7 +127,15 @@ class CellSchema:
 
     __slots__ = ("_raw", "_steps", "_summary")
 
+    # On the legacy runtime these are adapters that answer to the same names.
+    _raw: "config.RawCols"
+    _steps: "config.StepCols"
+    _summary: "config.CycleCols"
+
     def __init__(self, core_schema: "config.Schema", native: bool = True) -> None:
+        raw: Any
+        steps: Any
+        summary: Any
         if native:
             raw, steps, summary = core_schema.raw, core_schema.step, core_schema.cycle
         else:
@@ -127,17 +147,17 @@ class CellSchema:
         object.__setattr__(self, "_summary", summary)
 
     @property
-    def raw(self):
+    def raw(self) -> "config.RawCols":
         """Column names of ``c.data.raw``."""
         return self._raw
 
     @property
-    def steps(self):
+    def steps(self) -> "config.StepCols":
         """Column names of ``c.data.steps``."""
         return self._steps
 
     @property
-    def summary(self):
+    def summary(self) -> "config.CycleCols":
         """Column names of ``c.data.summary``."""
         return self._summary
 

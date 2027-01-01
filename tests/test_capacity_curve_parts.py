@@ -64,3 +64,47 @@ def test_a_missing_half_cycle_is_empty_or_an_error():
 
     with pytest.raises(NullData):
         capacity_curves._get_half_cycles(CellWithoutDischarge(), 1, ignore_errors=False)
+
+
+class CellWithARestCycle:
+    """Cycle ``rest_cycle`` of three has no charge and no discharge."""
+
+    cycle_mode = "cathode"
+
+    def __init__(self, rest_cycle):
+        self.rest_cycle = rest_cycle
+
+    def get_cycle_numbers(self):
+        return [1, 2, 3]
+
+    def get_converter_to_specific(self, **kwargs):
+        return 1.0
+
+    def get_ccap(self, cycle, **kwargs):
+        if cycle == self.rest_cycle:
+            raise NullData("no steps found")
+        return half_cycle(0, 5)
+
+    get_dcap = get_ccap
+
+
+@pytest.mark.parametrize("rest_cycle", [1, 2, 3])
+def test_a_cycle_without_charge_and_discharge_is_skipped(rest_cycle):
+    cell = CellWithARestCycle(rest_cycle)
+    expected = capacity_curves.get_cap(cell, usteps=False)
+    assert len(expected) == 8
+
+    capacity_first = capacity_curves.get_cap(cell, usteps=False, capacity_then_voltage=True)
+    assert list(capacity_first) == ["capacity", "potential"]
+    pd.testing.assert_frame_equal(capacity_first[list(expected)], expected)
+
+    capacity, potential = capacity_curves.get_cap(cell, usteps=False, split=True)
+    assert capacity.tolist() == expected["capacity"].tolist()
+    assert potential.tolist() == expected["potential"].tolist()
+
+
+def test_only_cycles_without_charge_and_discharge():
+    cell = CellWithARestCycle(1)
+
+    assert capacity_curves.get_cap(cell, cycle=1, usteps=False, capacity_then_voltage=True).empty
+    assert capacity_curves.get_cap(cell, cycle=1, usteps=False, split=True) == (None, None)

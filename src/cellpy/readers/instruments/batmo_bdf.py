@@ -6,6 +6,8 @@ also runs the BDF decode (hours to seconds, signed current from
 ``Step Type``, continuous step indices, step time, synthetic data point and
 date time).
 """
+from typing import Any
+
 import cellpy.config as config
 
 import pandas as pd
@@ -27,11 +29,11 @@ class BatmoBdfLoader(ConfigTxtLoader):
 
     #: The decode needs the whole file (continuous step indices, data
     #: points from 1), so there is no incremental read: ``update()`` reloads.
-    load_since = None
+    load_since: Any = None
 
     def __init__(self, *, keep_passthrough: bool = False, instrument_config: dict | None = None) -> None:
         super().__init__(keep_passthrough=keep_passthrough, instrument_config=instrument_config)
-        self._parsed_raw = None
+        self._parsed_raw: Any = None
         self._per_step_capacity = True
 
     def parse(self, source, **kwargs):

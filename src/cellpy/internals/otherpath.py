@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime
 import fnmatch
 import glob
+import importlib.util
 import io
 import logging
 import os
@@ -28,7 +29,7 @@ from typing import Any, Dict, Generator, Iterator, List, Optional, Sequence, Set
 
 from upath import UPath
 
-from cellpy.exceptions import UnderDefined
+from cellpy.exceptions import OptionalDependencyError, UnderDefined
 
 logger = logging.getLogger(__name__)
 
@@ -174,11 +175,21 @@ def _ssh_include_lines(spec: str, depth: int) -> List[str]:
     return lines
 
 
+def _require_paramiko() -> None:
+    """Say which extra to install when remote files cannot be reached (#1248)."""
+    if importlib.util.find_spec("paramiko") is None:
+        raise OptionalDependencyError(
+            "Remote files (ssh://, sftp:// and scp://) need paramiko, which is not installed. "
+            'Install the extra with:  pip install "cellpy[remote]"'
+        )
+
+
 def _ssh_config_for_host(host: str) -> SshConfigHint:
     """Look up ``host`` in the user SSH config. No network."""
     path = _ssh_config_path()
     if not path.is_file():
         return SshConfigHint()
+    _require_paramiko()
     try:
         from paramiko import SSHConfig
         from paramiko.ssh_exception import ConfigParseError
@@ -194,7 +205,7 @@ def _ssh_config_for_host(host: str) -> SshConfigHint:
         logger.debug("Could not read SSH config %s: %s", path, exc)
         return SshConfigHint(config_path=str(path), error=str(exc))
 
-    hostname = str(found.get("hostname") or "").strip()
+    hostname: Optional[str] = str(found.get("hostname") or "").strip()
     if not hostname or hostname == host:
         hostname = None
     user = str(found.get("user") or "").strip() or None
@@ -326,7 +337,7 @@ def _upath_url(uri_prefix: str, location: str, raw_path: str) -> str:
 
 def _connection_lost(upath: UPath) -> bool:
     """True when the SSH connection behind ``upath`` is known to be closed."""
-    client = getattr(upath.fs, "client", None)
+    client: Any = getattr(upath.fs, "client", None)
     if not hasattr(client, "get_transport"):
         return False
     transport = client.get_transport()
@@ -520,10 +531,9 @@ class OtherPath:
         if self.is_external:
             other = OtherPath(other_path)
             return self.full_path == other.full_path
-        other = other_path
-        if isinstance(other, OtherPath):
-            other = other._upath
-        return self._upath.samefile(other)
+        if isinstance(other_path, OtherPath):
+            return self._upath.samefile(other_path._upath)
+        return self._upath.samefile(other_path)
 
     # --- remote / local I/O ----------------------------------------------
 
@@ -538,6 +548,7 @@ class OtherPath:
         """
         if not self.is_external:
             return self._upath
+        _require_paramiko()
         resolved_location, hint = _resolved_authority(self._location)
         url = _upath_url(self._uri_prefix, resolved_location, self._raw_other_path)
         cache_key = (url, bool(testing))
@@ -961,8 +972,8 @@ class OtherPath:
             for child in upath.glob(glob_str):
                 yield self._wrap_remote_child(child)
             return
-        for child in pathlib.Path(os.fspath(self)).glob(glob_str):
-            yield OtherPath(child)
+        for local_child in pathlib.Path(os.fspath(self)).glob(glob_str):
+            yield OtherPath(local_child)
 
     def rglob(self, glob_str: str, *args: Any, **kwargs: Any) -> Generator["OtherPath", None, None]:
         testing = kwargs.pop("testing", False)
@@ -972,10 +983,10 @@ class OtherPath:
                 glob_str, testing=testing, files_only=files_only
             )
             return
-        for child in pathlib.Path(os.fspath(self)).rglob(glob_str):
-            if files_only and not child.is_file():
+        for local_child in pathlib.Path(os.fspath(self)).rglob(glob_str):
+            if files_only and not local_child.is_file():
                 continue
-            yield OtherPath(child)
+            yield OtherPath(local_child)
 
     def listdir(self, levels: int = 1, **kwargs: Any) -> Generator["OtherPath", None, None]:
         """List directory contents (shallow by default for remote)."""
@@ -993,15 +1004,15 @@ class OtherPath:
         if not base.is_dir():
             return
         if levels == 0:
-            for child in base.iterdir():
-                yield OtherPath(child)
+            for local_child in base.iterdir():
+                yield OtherPath(local_child)
             return
         if levels < 0:
-            for child in base.rglob("*"):
-                yield OtherPath(child)
+            for local_child in base.rglob("*"):
+                yield OtherPath(local_child)
             return
-        for child in base.glob("/".join(["*"] * levels) if levels > 1 else "*"):
-            yield OtherPath(child)
+        for local_child in base.glob("/".join(["*"] * levels) if levels > 1 else "*"):
+            yield OtherPath(local_child)
 
     def iterdir(self, *args: Any, **kwargs: Any) -> Optional[Generator["OtherPath", None, None]]:
         if self.is_external:

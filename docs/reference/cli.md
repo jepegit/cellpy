@@ -144,7 +144,8 @@ spreadsheet.
 ## `cellpy new`
 
 Creates a project folder with notebooks already wired to your database, from a
-[cookiecutter](https://cookiecutter.readthedocs.io/) template.
+[cookiecutter](https://cookiecutter.readthedocs.io/) template. Needs the `cli`
+extra: `pip install "cellpy[cli]"`.
 
 ```console
 cellpy new --list
@@ -233,6 +234,8 @@ cellpy serve --lab
 ---
 
 ## `cellpy pull`
+
+Needs the `cli` extra: `pip install "cellpy[cli]"`.
 
 Downloads the example notebooks or the test data from GitHub. Needs git.
 

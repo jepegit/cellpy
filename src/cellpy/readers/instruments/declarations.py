@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Callable, Mapping
 
-from cellpycore.config import default_schema
+from cellpy.parameters.cell_schema import default_schema
 from cellpycore.units import CellpyUnits, validate_units
 
 from cellpy.exceptions import LoaderError

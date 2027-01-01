@@ -167,9 +167,9 @@ def filter_summary(
     df: pd.DataFrame,
     *,
     rate: RangeArg = None,
-    rate_columns: ColumnsArg = None,
+    rate_columns: ColumnsArg | None = None,
     temperature: RangeArg = None,
-    temperature_columns: ColumnsArg = None,
+    temperature_columns: ColumnsArg | None = None,
     **extra_filters: Any,
 ) -> pd.DataFrame:
     """Filter rows of a cellpy summary DataFrame.

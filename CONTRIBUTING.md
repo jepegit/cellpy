@@ -143,8 +143,8 @@ Ready to contribute? Here's how to set up ``cellpy`` for local development.
     uv run mypy
     ```
 
-   ``mypy`` (dev group) checks ``cellpy.config``, ``cellpy.batch`` and
-   ``cellpy.collect`` only; the settings live in ``[tool.mypy]`` in
+   ``mypy`` (dev group) checks all of cellpy except the bundled
+   ``cellpy.libs``; the settings live in ``[tool.mypy]`` in
    ``pyproject.toml``. Existing errors there are baselined per module and error
    code ("baseline 2026-12"). Do not add new entries to that list: fix or
    annotate the code instead, and delete an entry once its module is clean.

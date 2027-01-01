@@ -14,7 +14,7 @@ extending fields or vocabularies here.
 
 import dataclasses
 import logging
-from typing import Any, Optional, Set, Tuple
+from typing import Any, Set, Tuple
 
 from cellpycore.legacy import meta_mapping
 from cellpycore.metadata.models import TestMeta

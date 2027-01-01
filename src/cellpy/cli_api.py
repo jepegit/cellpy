@@ -98,7 +98,7 @@ def _probe_optional_deps() -> None:
         cookiecutter = None
         DIFFICULT_MISSING_MODULES["cookiecutter"] = (
             "Could not import cookiecutter (used by cellpy new). Try installing it, "
-            "for example by writing:\n\n         python -m pip install cookiecutter\n"
+            "for example by writing:\n\n         python -m pip install \"cellpy[cli]\"\n"
         )
     try:
         import github as _github
@@ -110,8 +110,8 @@ def _probe_optional_deps() -> None:
         github = None
         Github = None
         DIFFICULT_MISSING_MODULES["github"] = (
-            "Could not import the github library (used by cellpy pull). Try installing "
-            "it, for example by writing:\n\n         python -m pip install github\n"
+            "Could not import the PyGithub library (used by cellpy pull). Try installing "
+            "it, for example by writing:\n\n         python -m pip install \"cellpy[cli]\"\n"
         )
     try:
         import sqlalchemy_access  # noqa: F401
@@ -119,7 +119,7 @@ def _probe_optional_deps() -> None:
         DIFFICULT_MISSING_MODULES["sqlalchemy-access"] = (
             "Could not import the sqlalchemy_access library (usually used when reading "
             "arbin .res files on windows). If you need it, try installing it by writing:"
-            "\n\n         python -m pip install sqlalchemy-access\n"
+            "\n\n         python -m pip install \"cellpy[arbin]\"\n"
         )
     try:
         import lmfit  # noqa: F401
@@ -135,7 +135,7 @@ def _probe_optional_deps() -> None:
         DIFFICULT_MISSING_MODULES["jinja2_time"] = (
             "Could not import the jinja2_time library (used by cellpy new)."
             " Try installing it, for example by writing:"
-            "\n\n         python -m pip install jinja2_time\n"
+            "\n\n         python -m pip install \"cellpy[cli]\"\n"
         )
 
 
@@ -1106,7 +1106,7 @@ def _check_import_pyodbc():
                 import pyodbc as dbloader
             except ImportError:
                 _debug(" Failed! Could not import it.")
-                _debug(" Try 'pip install pyodbc'")
+                _debug(" Try 'pip install \"cellpy[arbin]\"'")
                 dbloader = None
 
         elif ODBC == "pypyodbc":
@@ -1125,7 +1125,7 @@ def _check_import_pyodbc():
         return _CheckOutcome(
             False,
             "no odbc driver for .res files",
-            hint="install pyodbc (or pypyodbc) and the Microsoft Access Database Engine, or mdbtools",
+            hint='install pyodbc (pip install "cellpy[arbin]") and the Microsoft Access Database Engine, or mdbtools',
             required=False,
         )
     try:
@@ -1489,6 +1489,9 @@ def _pull(gdirpath="examples", rootpath=None, u=None, pw=None):
                 u = None
 
     _probe_optional_deps()
+    if Github is None:
+        ui.fail("PyGithub", "Could not import PyGithub.", hint='python -m pip install "cellpy[cli]"')
+        return
     g = Github(u, pw)
     try:
         repo = g.get_repo(REPO)
@@ -1600,7 +1603,7 @@ def _new(
         _ui().fail(
             "cookiecutter",
             "Could not import cookiecutter.",
-            hint="python -m pip install cookiecutter",
+            hint='python -m pip install "cellpy[cli]"',
         )
         return
 
@@ -2496,7 +2499,7 @@ def _mcp_probe(command, env=None, timeout: float = 60.0) -> dict:
             try:
                 line = lines.get(timeout=max(remaining, 0))
             except queue.Empty:
-                raise _McpProbeFailed(f"no answer to {method} within {timeout:g} s{_last_error()}")
+                raise _McpProbeFailed(f"no answer to {method} within {timeout:g} s{_last_error()}") from None
             if line is None:
                 code = process.wait()
                 raise _McpProbeFailed(f"server exited with code {code} before answering {method}{_last_error()}")
@@ -2505,7 +2508,7 @@ def _mcp_probe(command, env=None, timeout: float = 60.0) -> dict:
             try:
                 message = json.loads(line)
             except ValueError:
-                raise _McpProbeFailed(f"stdout is not JSON-RPC (stdout is the protocol channel): {line.strip()[:80]!r}")
+                raise _McpProbeFailed(f"stdout is not JSON-RPC (stdout is the protocol channel): {line.strip()[:80]!r}") from None
             if not isinstance(message, dict) or message.get("id") != request_id:
                 continue  # notifications and unrelated messages
             if "error" in message:

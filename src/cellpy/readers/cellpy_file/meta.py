@@ -35,17 +35,17 @@ def get_cellpy_file_version(filename, meta_dir=None, parent_level=None):
     with externals.pandas.HDFStore(filename, mode="r") as store:
         try:
             meta_table = store.select(parent_level + meta_dir)
-        except KeyError:
+        except KeyError as e:
             raise WrongFileVersion(
                 "This file is VERY old - cannot read file version number"
-            )
+            ) from e
     try:
         meta_dict = meta_table.to_dict(orient="list")
         cellpy_file_version = extract_from_meta_dictionary(
             meta_dict, "cellpy_file_version"
         )
     except Exception as e:
-        warnings.warn(f"Unhandled exception raised: {e}")
+        warnings.warn(f"Unhandled exception raised: {e}", stacklevel=2)
         return 0
 
     return cellpy_file_version
