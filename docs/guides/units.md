@@ -151,6 +151,19 @@ with_cellpy_unit("Capacity", "charge", "gravimetric", units=c.cellpy_units)
 # "Capacity (mAh/g)"
 ```
 
+A column works too. What it measures is declared with the column, so you do not
+have to know that a potential is a voltage:
+
+```python
+units_label(c.schema.raw.potential, units=c.data.raw_units)                  # "V"
+units_label(c.schema.summary.charge_capacity, "areal", units=c.cellpy_units) # "mAh/cm**2"
+units_label(c.schema.summary.coulombic_efficiency)                           # "%"
+```
+
+The raw data and the step table are in `c.data.raw_units`, the summary in
+`c.cellpy_units`. A column without a unit, such as a cycle number, raises
+`UnitsError`.
+
 Pass `units=c.cellpy_units` whenever the label describes a particular cell.
 Without it the helpers use the session default, which may not be what that cell
 was built with.

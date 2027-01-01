@@ -1645,15 +1645,17 @@ def _pretty_variable_label(variable: str, units: Any = None) -> str:
     Unknown quantities stay unit-less. ``units`` may be a ``CellpyUnits``,
     the legacy ``{"cellpy_units": …}`` dict, or omitted.
     """
+    from cellpycore.config import UnitKind
+
     from cellpy.exceptions import UnitsError
-    from cellpy.units import with_cellpy_unit
+    from cellpy.units import column_kind, with_cellpy_unit
 
     v = str(variable)
     if _MOD_MARKER.match(v):
         # ``mod_NN_<source>`` is the family's normalized-on-max series (#1009).
         return f"Normalized {_pretty_variable_name(_MOD_MARKER.sub('', v))} (%)"
     label = _pretty_variable_name(v)
-    if v == "coulombic_efficiency" or v.endswith("_coulombic_efficiency"):
+    if column_kind(v) == UnitKind.PERCENT or v.endswith("_coulombic_efficiency"):
         return f"{label} (%)"
     if "_norm" in v:
         return f"{label} (normalized)"
@@ -1661,11 +1663,7 @@ def _pretty_variable_label(variable: str, units: Any = None) -> str:
     # Token match so a direction-less panel key (``capacity_gravimetric``,
     # #1009) is recognised like ``charge_capacity_gravimetric``.
     tokens = v.split("_")
-    property_name = None
-    if "capacity" in tokens:
-        property_name = "charge"
-    elif "energy" in tokens:
-        property_name = "energy"
+    property_name = next((name for name in ("capacity", "energy") if name in tokens), None)
     if property_name is None:
         return label
 

@@ -12,10 +12,12 @@ from typing import Any, Optional, Sequence
 
 import numpy as np
 import pandas as pd
+from cellpycore.config import UnitKind
 
 from cellpy.plotting.headers import LiveHeaders
 from cellpy.plotting.labels import quantity_label, units_quantity_label
 from cellpy.plotting.spec import AxisSpec, FigureSpec, PanelSpec
+from cellpy.units import column_kind
 
 
 @dataclass
@@ -33,6 +35,43 @@ class RawPrepareConfig:
     cycles: Optional[Any] = None
     max_points: Optional[int] = None
     additional_kwargs: dict = field(default_factory=dict)
+
+
+#: What the y-axis calls each raw column.
+_QUANTITIES = {
+    "voltage_txt": "Voltage",
+    "current_txt": "Current",
+    "charge_capacity_txt": "Charge capacity",
+    "discharge_capacity_txt": "Discharge capacity",
+    "cycle_index_txt": "Cycle index",
+    "step_index_txt": "Step index",
+}
+
+#: plot type -> the raw columns of its panels, and the figure height (``None``: the default).
+_PLOT_TYPES: dict[str, tuple[tuple[str, ...], Optional[int]]] = {
+    "voltage-current": (("voltage_txt", "current_txt"), None),
+    "capacity": (("charge_capacity_txt", "discharge_capacity_txt"), None),
+    "raw": (("cycle_index_txt", "step_index_txt", "voltage_txt", "current_txt"), 600),
+    "capacity-current": (("charge_capacity_txt", "discharge_capacity_txt", "current_txt"), 500),
+    "full": (
+        (
+            "voltage_txt",
+            "current_txt",
+            "charge_capacity_txt",
+            "discharge_capacity_txt",
+            "cycle_index_txt",
+            "step_index_txt",
+        ),
+        800,
+    ),
+}
+
+
+def _y_label(header: str, column: str, raw_units: Any) -> str:
+    """The axis label of a raw column; a column that only counts gets ``(#)``."""
+    if column_kind(column) == UnitKind.NONE:
+        return quantity_label(_QUANTITIES[header], "#")
+    return units_quantity_label(_QUANTITIES[header], column, units=raw_units)
 
 
 def _as_cycle_list(cycles: Any) -> list:
@@ -132,65 +171,10 @@ def prepare(
         y = [y]
         y_label = [y_label]
     elif plot_type is not None:
-        if plot_type == "voltage-current":
-            y = [hdr_raw["voltage_txt"], hdr_raw["current_txt"]]
-            y_label = [
-                units_quantity_label("Voltage", "voltage", units=raw_units),
-                units_quantity_label("Current", "current", units=raw_units),
-            ]
-        elif plot_type == "capacity":
-            y = [
-                hdr_raw["charge_capacity_txt"],
-                hdr_raw["discharge_capacity_txt"],
-            ]
-            y_label = [
-                units_quantity_label("Charge capacity", "charge", units=raw_units),
-                units_quantity_label("Discharge capacity", "charge", units=raw_units),
-            ]
-        elif plot_type == "raw":
-            y = [
-                hdr_raw["cycle_index_txt"],
-                hdr_raw["step_index_txt"],
-                hdr_raw["voltage_txt"],
-                hdr_raw["current_txt"],
-            ]
-            y_label = [
-                quantity_label("Cycle index", "#"),
-                quantity_label("Step index", "#"),
-                units_quantity_label("Voltage", "voltage", units=raw_units),
-                units_quantity_label("Current", "current", units=raw_units),
-            ]
-            special_height = 600
-        elif plot_type == "capacity-current":
-            y = [
-                hdr_raw["charge_capacity_txt"],
-                hdr_raw["discharge_capacity_txt"],
-                hdr_raw["current_txt"],
-            ]
-            y_label = [
-                units_quantity_label("Charge capacity", "charge", units=raw_units),
-                units_quantity_label("Discharge capacity", "charge", units=raw_units),
-                units_quantity_label("Current", "current", units=raw_units),
-            ]
-            special_height = 500
-        elif plot_type == "full":
-            y = [
-                hdr_raw["voltage_txt"],
-                hdr_raw["current_txt"],
-                hdr_raw["charge_capacity_txt"],
-                hdr_raw["discharge_capacity_txt"],
-                hdr_raw["cycle_index_txt"],
-                hdr_raw["step_index_txt"],
-            ]
-            y_label = [
-                units_quantity_label("Voltage", "voltage", units=raw_units),
-                units_quantity_label("Current", "current", units=raw_units),
-                units_quantity_label("Charge capacity", "charge", units=raw_units),
-                units_quantity_label("Discharge capacity", "charge", units=raw_units),
-                quantity_label("Cycle index", "#"),
-                quantity_label("Step index", "#"),
-            ]
-            special_height = 800
+        if plot_type in _PLOT_TYPES:
+            headers, special_height = _PLOT_TYPES[plot_type]
+            y = [hdr_raw[header] for header in headers]
+            y_label = [_y_label(header, hdr_raw[header], raw_units) for header in headers]
         else:
             warnings.warn(f"Plot type {plot_type} not supported", stacklevel=2)
             empty = pd.DataFrame()
@@ -200,7 +184,7 @@ def prepare(
             )
     else:
         y = [hdr_raw["voltage_txt"]]
-        y_label = [units_quantity_label("Voltage", "voltage", units=raw_units)]
+        y_label = [_y_label("voltage_txt", y[0], raw_units)]
 
     if x is None:
         x = "test_time_hrs"

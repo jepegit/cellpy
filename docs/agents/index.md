@@ -39,7 +39,8 @@ This section has three pages:
 
 Primary object: **`CellpyCell`**. Measurement frames live on **`c.data`**
 (`raw`, `steps`, `summary`). Column names for the active schema are on
-**`c.schema`** — prefer that over legacy `headers_*` attributes.
+**`c.schema`** — prefer that over legacy `headers_*` attributes. A column also
+gives its unit: `cellpy.units.units_label(c.schema.raw.potential, units=c.data.raw_units)`.
 
 A portable Agent Skill for that analysis lives at
 [`skills/cellpy/`](https://github.com/jepegit/cellpy/tree/master/skills/cellpy)

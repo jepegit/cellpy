@@ -759,7 +759,7 @@ class SummaryPlotInfo:
         x_axis_labels = {
             hdr.cycle_num: "Cycle Number",
             hdr.datapoint_num_last: "Point",
-            hdr.last_test_time: with_cellpy_unit("Test Time", "time", units=c.cellpy_units),
+            hdr.last_test_time: with_cellpy_unit("Test Time", hdr.last_test_time, units=c.cellpy_units),
             "date_time": "Date",
             hdr.normalized_cycle_index: "Equivalent Full Cycle",  # hdr.normalized_cycle_index: "Normalized Cycle Number",
         }
