@@ -105,6 +105,29 @@ jobs:
           MPLBACKEND: Agg
         run: uv run pytest -m essential
 
+  newest-python:
+    # The other jobs use Python 3.13. 2.5.0b1 could not load a file on 3.14,
+    # and no job showed it. Not a required check.
+    name: essential (python 3.14)
+    runs-on: ubuntu-latest
+    env:
+      UV_NO_SOURCES: 1
+      UV_PYTHON: "3.14"
+      CELLPY_TEST_STRICT_DEPS: 1
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "latest"
+      - name: Install system dependencies
+        run: sudo apt-get update && sudo apt-get install -y mdbtools
+      - name: Sync dependencies (PyPI cellpycore only)
+        run: uv sync
+      - name: Run essential tests
+        env:
+          MPLBACKEND: Agg
+        run: uv run pytest -m essential
+
   forward-port:
     # Report only (not a required check): on a PR to a maintenance branch,
     # list commits that are not yet on master. The hard gate is in release.yml.

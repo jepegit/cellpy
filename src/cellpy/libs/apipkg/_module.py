@@ -145,6 +145,11 @@ _PRESERVED_MODULE_ATTRS = {
     "__doc__",
     "__spec__",
     "__dict__",
+    # Python 3.14 keeps the annotations of a module in these, and does not let
+    # __annotate__ be deleted.
+    "__annotate__",
+    "__annotations__",
+    "__conditional_annotations__",
 }
 
 
