@@ -268,3 +268,17 @@ def test_merging_keeps_a_single_cell_identity():
     assert merged_uuid == original_uuid, (
         "merge minted a new cell identity instead of continuing the first"
     )
+
+
+@pytest.mark.essential
+def test_loading_can_be_set_and_is_saved(cell, tmp_path):
+    """The setter wrote to another name than the getter reads."""
+    import cellpy
+
+    cell.data.loading = 2.5
+    assert cell.data.loading == 2.5
+    assert cell.data.meta_common.active_electrode_loading == 2.5
+
+    saved = tmp_path / "with_loading.cellpy"
+    cell.save(saved)
+    assert cellpy.get(saved).data.loading == 2.5

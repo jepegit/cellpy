@@ -85,7 +85,7 @@ class ExampleData(Enum):
     PEC_CSV = "pec.csv"
     CUSTOM = "custom_data.csv"
     CUSTOM_EXCEL = "custom_data.xlsx"
-    # BIOL_MPR = "biol.mpr"
+    BIOL_MPR = "biol.mpr"
     MACCOR_TXT_TYPE_ONE = "maccor_one.txt"
     MACCOR_TXT_TYPE_TWO = "maccor_two.txt"
     MACCOR_TXT_TYPE_THREE = "maccor_three.txt"
@@ -278,7 +278,7 @@ def pec_file_path() -> Path:
 
 def biologics_file_path() -> Path:
     """Get the path to an example biologics mpr file"""
-    return _download_if_missing(ExampleData.BIOL_MPR.value)  # type: ignore[attr-defined]  # the file is not in the list above
+    return _download_if_missing(ExampleData.BIOL_MPR.value)
 
 
 def custom_file_path() -> Path:

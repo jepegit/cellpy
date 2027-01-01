@@ -88,3 +88,33 @@ def test_remove_all():
     example_data._remove_all_files()
     for f in example_data.ExampleData:
         assert not (example_data.DATA_PATH / f.value).is_file()
+
+
+@pytest.mark.essential
+def test_every_example_file_is_in_the_examples_folder(monkeypatch):
+    """Missing files are downloaded from examples/data, so each must be there."""
+    from pathlib import Path
+
+    from cellpy.utils import example_data
+
+    def no_download(filename):
+        raise AssertionError(f"{filename} is not in examples/data")
+
+    monkeypatch.setattr(example_data, "DATA_PATH", Path(__file__).parents[1] / "examples" / "data")
+    monkeypatch.setattr(example_data, "_download_example_data", no_download)
+    for name, function in vars(example_data).items():
+        if "_path" in name and name.startswith(tuple("abcdefghijklmnopqrstuvwxyz")):
+            assert function().is_file(), name
+    for example in example_data.ExampleData:
+        assert example_data._download_if_missing(example.value).is_file()
+
+
+def test_the_biologic_example_file_loads():
+    from pathlib import Path
+
+    import cellpy
+    from cellpy.utils import example_data
+
+    source = Path(__file__).parents[1] / "examples" / "data" / example_data.ExampleData.BIOL_MPR.value
+    cell = cellpy.get(source, instrument="biologics_mpr", mass=1.0)
+    assert len(cell.data.raw) > 0
