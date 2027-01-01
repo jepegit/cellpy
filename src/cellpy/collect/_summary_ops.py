@@ -100,7 +100,7 @@ def cv_partition(cell: Any) -> pl.DataFrame | None:
 
     numeric = [
         c
-        for c, dt in zip(full.columns, full.dtypes)
+        for c, dt in zip(full.columns, full.dtypes, strict=False)
         if dt.is_numeric() and c != cyc and c in no_cv.columns
     ]
     if not numeric:
@@ -209,7 +209,7 @@ def _with_group_label(
 def _numeric_value_columns(frame: pl.DataFrame, keys: tuple[str, ...]) -> list[str]:
     return [
         c
-        for c, dt in zip(frame.columns, frame.dtypes)
+        for c, dt in zip(frame.columns, frame.dtypes, strict=False)
         if dt.is_numeric() and c not in keys
     ]
 

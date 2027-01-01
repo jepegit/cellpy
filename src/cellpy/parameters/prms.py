@@ -5,7 +5,7 @@ import os
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Tuple, Union, Optional, TYPE_CHECKING
+from typing import List, Union, Optional
 
 # Using TYPE_CHECKING to avoid circular imports
 # (this will only work without from __future__ import annotations for python 3.11 and above)
@@ -113,11 +113,11 @@ class FileNamesClass(CellPyConfig):
 
     file_name_format: str = "YYYYMMDD_[NAME]EEE_CC_TT_RR"
     raw_extension: str = "res"
-    reg_exp: str = None
+    reg_exp: Optional[str] = None
     sub_folders: bool = True
-    file_list_location: str = None
-    file_list_type: str = None
-    file_list_name: str = None
+    file_list_location: Optional[str] = None
+    file_list_type: Optional[str] = None
+    file_list_name: Optional[str] = None
     cellpy_file_extension: str = "cellpy"
 
 

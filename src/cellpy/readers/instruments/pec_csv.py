@@ -1218,7 +1218,7 @@ class PecCsvLoader:
                 instance that do not give it.
         """
         if bad_steps is not None:
-            warnings.warn("bad_steps is not implemented yet for this instrument")
+            warnings.warn("bad_steps is not implemented yet for this instrument", stacklevel=2)
         self._chunked = kwargs.get("chunked")
         # a wrong argument is the caller's error, not a vendor failure
         if "passthrough_columns" in kwargs:

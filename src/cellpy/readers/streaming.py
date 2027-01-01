@@ -149,7 +149,7 @@ class _RawSpool:
         """Write the polars frame ``rows`` as the next part (rows not kept in the cell)."""
         rows.write_parquet(self._new_part(), compression="lz4", row_group_size=ROW_GROUP_SIZE, statistics=False)
 
-    def start_step_stats(self, cell, find_ir: bool = None) -> None:
+    def start_step_stats(self, cell, find_ir: bool | None = None) -> None:
         """Hold step statistics in place of the rows of the cell's last cycle (see `_StepStats`)."""
         if self.steps is None:
             self.steps = _StepStats(cell, find_ir)
@@ -368,17 +368,18 @@ class _RawSpool:
             frame = pl.scan_parquet(part)
             present = frame.collect_schema().names()
             offsets, test_id_column, test_id = self.renumber.get(part, ({}, None, None))
-
-            def column(name, dtype):
+            columns = []
+            for name, dtype in target.items():
                 if name not in present:
-                    return pl.lit(None).cast(dtype).alias(name)
-                if name == test_id_column:
-                    return pl.lit(test_id).cast(dtype).alias(name)
-                if offsets.get(name):
-                    return (pl.col(name) + offsets[name]).cast(dtype).alias(name)
-                return pl.col(name).cast(dtype)
-
-            frames.append(frame.select([column(name, dtype) for name, dtype in target.items()]))
+                    column = pl.lit(None).cast(dtype).alias(name)
+                elif name == test_id_column:
+                    column = pl.lit(test_id).cast(dtype).alias(name)
+                elif offsets.get(name):
+                    column = (pl.col(name) + offsets[name]).cast(dtype).alias(name)
+                else:
+                    column = pl.col(name).cast(dtype)
+                columns.append(column)
+            frames.append(frame.select(columns))
         merged = self.workdir / "raw.parquet"
         pl.concat(frames, how="vertical", parallel=False).sink_parquet(
             merged,
@@ -613,7 +614,7 @@ def _get(file_name, kwargs: dict, spool: _RawSpool, keep_tail: bool, chunk_rows=
     return cell
 
 
-def _fold_chunks(cell, chunks, spool: _RawSpool, shift: dict = None) -> None:
+def _fold_chunks(cell, chunks, spool: _RawSpool, shift: dict | None = None) -> None:
     """Fold the chunks ``chunks`` has left into ``cell``, and remake its steps and summary.
 
     A chunk ends anywhere, so its rows are not folded like a continuation
@@ -768,7 +769,7 @@ class _StepStats:
     cycle on goes through `add` once, in order.
     """
 
-    def __init__(self, cell, find_ir: bool = None):
+    def __init__(self, cell, find_ir: bool | None = None):
         """Statistics that continue ``cell``'s steps and summary.
 
         With ``find_ir`` the cell is a fresh read of one file with raw rows
@@ -873,7 +874,7 @@ def _as_list(file_names) -> list:
 
 
 @contextmanager
-def _skipping_empty(file_name, empty_files: list = None):
+def _skipping_empty(file_name, empty_files: list | None = None):
     """Note ``file_name`` in ``empty_files`` if reading it raises `EmptyRawFile`.
 
     ``empty_files=None`` means that empty files are not to be skipped: the
@@ -949,7 +950,7 @@ def _fold(cell, file_name, mode: str, kwargs: dict, spool: _RawSpool, chunk_rows
 MERGE_BATCH = 16
 
 
-def _merge_all(cell, file_names, kwargs: dict, spool: _RawSpool, chunk_rows, empty_files: list = None) -> None:
+def _merge_all(cell, file_names, kwargs: dict, spool: _RawSpool, chunk_rows, empty_files: list | None = None) -> None:
     """Read each file into its own spool and merge them into ``cell`` in order (campaign).
 
     Gives what one `_fold` per file gives, but faster (#1321):
@@ -1069,9 +1070,9 @@ def build_cellpy_file(
     *,
     mode: str = "continuation",
     overwrite: bool = False,
-    chunk_rows: int = None,
+    chunk_rows: int | None = None,
     skip_empty: bool = False,
-    skipped: list = None,
+    skipped: list | None = None,
     **get_kwargs,
 ) -> Path:
     """Build a v9 ``.cellpy`` from many raw files without holding the merged raw.
@@ -1236,9 +1237,9 @@ def append_to_cellpy_file(
     *,
     mode: str = "continuation",
     out: PathLike = None,
-    chunk_rows: int = None,
+    chunk_rows: int | None = None,
     skip_empty: bool = False,
-    skipped: list = None,
+    skipped: list | None = None,
     **kwargs,
 ) -> list:
     """Append new raw files to an existing v9 ``.cellpy`` in bounded memory.

@@ -75,6 +75,7 @@ logging interval in, not at t = 0.
 from __future__ import annotations
 
 import warnings
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -218,7 +219,7 @@ def pulse_resistance_frames(
     rows = []
     for test_id, group in _steps_by_test(steps, sc):
         raw_test = _raw_for_test(raw, rc, test_id)
-        soc_at = _soc_by_datapoint(raw_test, rc, cycles, capacity, soc_start, charge_to_ah) if soc else None
+        soc_at: Any = _soc_by_datapoint(raw_test, rc, cycles, capacity, soc_start, charge_to_ah) if soc else None
         for k in range(len(group)):
             step = group.iloc[k]
             direction = _direction(step[sc["step_type"]])

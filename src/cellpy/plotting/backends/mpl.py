@@ -141,7 +141,7 @@ class MatplotlibBackend:
         """
         if not _seaborn_available():
             warnings.warn(
-                "seaborn not available, returning only the data so that you can plot it yourself instead"
+                "seaborn not available, returning only the data so that you can plot it yourself instead", stacklevel=2
             )
             return data
 

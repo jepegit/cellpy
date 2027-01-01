@@ -40,7 +40,7 @@ import datetime
 import logging
 from typing import TYPE_CHECKING, Dict
 
-from cellpycore.config import default_schema
+from cellpy.parameters.cell_schema import default_schema
 
 from cellpy.parameters.internal_settings import get_headers_normal
 from cellpy.readers import data_structures as ds
@@ -206,7 +206,7 @@ def continuation_fold(left, right, *, tester=None, merge_summary=False, merge_st
             )
         if not isinstance(left.loaded_from, (list, tuple)):
             left.loaded_from = [left.loaded_from]
-        left.loaded_from.append(right.loaded_from)
+        left.loaded_from.append(right.loaded_from)  # type: ignore[union-attr]
 
     left.raw_data_files.extend(right.raw_data_files)
     left.raw_data_files_length.extend(right.raw_data_files_length)
@@ -222,7 +222,8 @@ def _independent_copy(data):
 def _continue_frames(left, right, *, tester, merge_summary, merge_step_table, recalc) -> None:
     """Join the frames of ``right`` (a copy, may be changed) to those of ``left``. Native names."""
     schema = default_schema()
-    last_data_point = last_cycle = diff_time = 0
+    last_data_point = last_cycle = 0
+    diff_time: float = 0
     if recalc:
         diff_time = continuation_time_shift(
             left.meta_common.start_datetime, right.meta_common.start_datetime, tester=tester
@@ -429,7 +430,7 @@ def _campaign_fold(left, right, *, merge_steps, merge_summary, renumber_cycles) 
     left.raw_data_files_length.extend(right.raw_data_files_length)
     if not isinstance(left.loaded_from, list):
         left.loaded_from = [left.loaded_from]
-    left.loaded_from.append(right.loaded_from)
+    left.loaded_from.append(right.loaded_from)  # type: ignore[union-attr]
 
 
 def _steps_test_id_from_raw(data, steps, point_first_col):
@@ -506,7 +507,7 @@ def _campaign_fold_many(left, rights, *, merge_steps, merge_summary, renumber_cy
         if right._extra_tests:
             if test_id_hdr not in right_raw.columns:
                 raise ValueError("campaign source without a test_id column in raw - cannot merge")
-            right_raw[test_id_hdr] = right_raw[test_id_hdr].map(lambda v: id_map[int(v)])
+            right_raw[test_id_hdr] = right_raw[test_id_hdr].map(lambda v, id_map=id_map: id_map[int(v)])
         else:
             right_raw[test_id_hdr] = id_map[right.active_test_id]
         dp_offset = dp_max
@@ -535,7 +536,7 @@ def _campaign_fold_many(left, rights, *, merge_steps, merge_summary, renumber_cy
                 right_summary[dp_summary_hdr] = right_summary[dp_summary_hdr] + dp_offset
             if test_id_hdr in right_summary.columns:
                 if right._extra_tests:
-                    right_summary[test_id_hdr] = right_summary[test_id_hdr].map(lambda v: id_map[int(v)])
+                    right_summary[test_id_hdr] = right_summary[test_id_hdr].map(lambda v, id_map=id_map: id_map[int(v)])
                 else:
                     right_summary[test_id_hdr] = id_map[right.active_test_id]
             summaries.append(right_summary)
@@ -544,7 +545,7 @@ def _campaign_fold_many(left, rights, *, merge_steps, merge_summary, renumber_cy
         left.raw_data_files_length.extend(right.raw_data_files_length)
         if not isinstance(left.loaded_from, list):
             left.loaded_from = [left.loaded_from]
-        left.loaded_from.append(right.loaded_from)
+        left.loaded_from.append(right.loaded_from)  # type: ignore[union-attr]
 
     left.raw = externals.pandas.concat(raws, ignore_index=True)
     if steps_ok:

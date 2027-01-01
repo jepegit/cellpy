@@ -130,7 +130,7 @@ def export_normal(cell: "CellpyCell", data, setname=None, sep=None, outname=None
     except Exception as e:
         txt += " Could not save it!"
         logger.debug(e)
-        warnings.warn(f"Unhandled exception raised: {e}")
+        warnings.warn(f"Unhandled exception raised: {e}", stacklevel=2)
     logger.info(txt)
     logger.debug(f"(dt: {(time.time() - time_00):4.2f}s)")
 
@@ -150,7 +150,7 @@ def export_stats(cell: "CellpyCell", data, setname=None, sep=None, outname=None)
     except Exception as e:
         txt += " Could not save it!"
         logger.debug(e)
-        warnings.warn(f"Unhandled exception raised: {e}")
+        warnings.warn(f"Unhandled exception raised: {e}", stacklevel=2)
     logger.info(txt)
     logger.debug(f"(dt: {(time.time() - time_00):4.2f}s)")
 
@@ -171,7 +171,7 @@ def export_steptable(cell: "CellpyCell", data, setname=None, sep=None, outname=N
     except Exception as e:
         txt += " Could not save it!"
         logger.debug(e)
-        warnings.warn(f"Unhandled exception raised: {e}")
+        warnings.warn(f"Unhandled exception raised: {e}", stacklevel=2)
     logger.info(txt)
     logger.debug(f"(dt: {(time.time() - time_00):4.2f}s)")
 
@@ -369,8 +369,7 @@ def to_csv(
         txt = "merged file"
         txt += "using first file as basename"
         logger.debug(txt)
-        no_merged_sets = len(data.loaded_from)
-        no_merged_sets = "_merged_" + str(no_merged_sets).zfill(3)
+        no_merged_sets = "_merged_" + str(len(data.loaded_from)).zfill(3)
         filename = data.loaded_from[0]
     else:
         filename = data.loaded_from

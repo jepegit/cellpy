@@ -21,9 +21,9 @@ import logging
 import uuid
 import warnings
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from cellpycore.config import default_schema
+from cellpy.parameters.cell_schema import default_schema
 
 import cellpy.config as config
 import cellpy.internals.connections as internals
@@ -288,7 +288,7 @@ def _add_source_files(data, new_data) -> None:
     """Record the raw files of ``new_data`` on ``data``."""
     if not isinstance(data.loaded_from, (list, tuple)):
         data.loaded_from = [data.loaded_from]
-    data.loaded_from.append(new_data.loaded_from)
+    data.loaded_from.append(new_data.loaded_from)  # type: ignore[union-attr]
     data.raw_data_files.extend(new_data.raw_data_files)
     data.raw_data_files_length.extend(new_data.raw_data_files_length)
 
@@ -339,7 +339,7 @@ def _from_raw_native(
     """
     # Native names, whatever core is injected: harmonize always emits them.
     s = default_schema().raw
-    data = None
+    data: Any = None
     raw_frames = []
     last_data_point = last_cycle = None
     for file_name in cell.file_names:
@@ -497,7 +497,7 @@ def _from_raw_shell(
         cell.loader_class._harmonized_prefetch_ok = False
     # Collect the (offset) raw frames and concat once after the loop: a
     # concat per file re-copies the growing frame (O(N^2) for N files).
-    data = None
+    data: Any = None
     raw_frames = []
     last_data_point = last_cycle = None
     for file_name in cell.file_names:

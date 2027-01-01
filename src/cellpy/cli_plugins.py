@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 from importlib.metadata import EntryPoint, entry_points
-from typing import Iterable
+from typing import Any, Iterable
 
 import click
 import typer
@@ -40,7 +40,7 @@ BUILTIN_COMMANDS = frozenset(
 )
 
 _DISCOVERED: dict[str, EntryPoint] | None = None
-_LOADED: dict[str, object] | None = None
+_LOADED: dict[str, Any] | None = None
 
 logger = logging.getLogger(__name__)
 
@@ -154,14 +154,14 @@ class LazyPluginGroup(TyperGroup):
 
     def __init__(self, name: str) -> None:
         super().__init__(name=name, help="Third-party CLI plugin.")
-        self._real: object | None | bool = None
+        self._real: Any = None
 
-    def _load(self) -> object | None:
+    def _load(self) -> Any:
         if self._real is False:
             return None
         if self._real is not None:
             return self._real
-        obj = load_plugin(self.name)
+        obj = load_plugin(str(self.name))
         if obj is None:
             self._real = False
             return None

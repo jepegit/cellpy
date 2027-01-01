@@ -11,7 +11,6 @@ import requests
 from tqdm.auto import tqdm
 
 import cellpy
-from cellpy import prms
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +56,7 @@ def _user_examples_dir():
     """Get the path to the user's examples directory"""
     examples_dir = Path(config.paths.examplesdir)
     if not examples_dir.is_dir():
-        warnings.warn(f"Could not find {examples_dir}")
+        warnings.warn(f"Could not find {examples_dir}", stacklevel=2)
         logger.warning("%s", _example_data_download_help)
         return None
     return examples_dir / "data"
@@ -127,10 +126,10 @@ def _download_if_missing(filename: str) -> Path:
         try:
             _download_example_data(filename)
         except requests.HTTPError as e:
-            warnings.warn(f"Could not download {filename}: {e}")
+            warnings.warn(f"Could not download {filename}: {e}", stacklevel=2)
             raise e
         except Exception as e:
-            warnings.warn(f"Could not download {filename}: {e}")
+            warnings.warn(f"Could not download {filename}: {e}", stacklevel=2)
             logger.warning("%s", _example_data_download_error_help)
             raise e
     return p
@@ -172,8 +171,8 @@ def _download_example_data(filename: str):
     if not os.path.exists(DATA_PATH):
         try:
             os.makedirs(DATA_PATH)
-        except Exception:  # noqa
-            raise FileNotFoundError(f"Could not find {DATA_PATH}")
+        except Exception as e:  # noqa
+            raise FileNotFoundError(f"Could not find {DATA_PATH}") from e
 
     logger.debug(f"Downloading {filename} from {base_url} to {DATA_PATH}")
     download_file(base_url + filename, os.path.join(DATA_PATH, filename))
@@ -279,7 +278,7 @@ def pec_file_path() -> Path:
 
 def biologics_file_path() -> Path:
     """Get the path to an example biologics mpr file"""
-    return _download_if_missing(ExampleData.BIOL_MPR.value)
+    return _download_if_missing(ExampleData.BIOL_MPR.value)  # type: ignore[attr-defined]  # the file is not in the list above
 
 
 def custom_file_path() -> Path:

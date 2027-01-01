@@ -6,9 +6,26 @@ from __future__ import annotations
 
 import importlib
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from cellpy._version import __version__
+from cellpy._version import __version__ as __version__
+
+if TYPE_CHECKING:
+    # What ``__getattr__`` below loads when it is first used, for type checkers.
+    from cellpy import parameters as parameters
+    from cellpy import readers as readers
+    from cellpy.parameters import prmreader as prmreader
+    from cellpy.parameters import prms as prms
+    from cellpy.readers import cellreader as cellreader
+    from cellpy.readers import data_structures as data_structures
+    from cellpy.readers import dbreader as dbreader
+    from cellpy.readers import do as do
+    from cellpy.readers import filefinder as filefinder
+    from cellpy.readers.cellreader import get as get
+    from cellpy.readers.cellreader import merge_cells as merge_cells
+    from cellpy.readers.cellreader import print_instruments as print_instruments
+    from cellpy.readers.data_structures import instrument_meta_schema as instrument_meta_schema
+    from cellpy.readers.data_structures import list_instruments as list_instruments
 
 __author__ = (
     "Jan Petter Maehlen",

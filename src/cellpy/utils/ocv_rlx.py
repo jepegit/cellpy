@@ -1,12 +1,11 @@
 import datetime
 import logging
-import time
 import warnings
 
 logger = logging.getLogger(__name__)
 
 try:
-    from lmfit import Model, Parameters, minimize, report_ci, report_fit
+    from lmfit import Model, Parameters
 except ImportError as e:
     logger.warning(
         "Could not import lmfit. This is needed for fitting (run pip install lmfit)."
@@ -19,14 +18,13 @@ try:
     import matplotlib as mpl
     import matplotlib.pyplot as plt
 except ImportError:
-    mpl = None
-    plt = None
+    mpl = None  # type: ignore[assignment]
+    plt = None  # type: ignore[assignment]
 import numpy as np
 import pandas as pd
 
 from cellpycore.config import StepType
 
-from cellpy import cellreader
 
 # Header access is native (#709, C1): column names come from ``cell.schema``
 # (``schema.raw`` / ``schema.steps``), not the deprecated ``headers_normal`` /
@@ -105,10 +103,8 @@ def select_ocv_points(
     raw_hdr = cellpydata.schema.raw
     v_first = f"{raw_hdr.potential}_first"
     v_last = f"{raw_hdr.potential}_last"
-    v_delta = f"{raw_hdr.potential}_delta"
     st_first = f"{raw_hdr.step_time}_first"
     st_last = f"{raw_hdr.step_time}_last"
-    st_delta = f"{raw_hdr.step_time}_delta"
 
     ocv_steps = step_table.loc[step_table[steps_hdr.cycle_num].isin(cycles), :]
     ocv_steps = ocv_steps.loc[
@@ -126,7 +122,7 @@ def select_ocv_points(
     # doing an iteration (thought I didn't have to, but...) (fix later)
 
     results_list = list()
-    info_dict = {"dt": [], "dv": [], "method": []}
+    info_dict: dict[str, list] = {"dt": [], "dv": [], "method": []}
 
     iter_range = number_of_points - 1
     if selection_method == "martin":
@@ -135,11 +131,7 @@ def select_ocv_points(
     # very slow:
     for index, row in ocv_steps.iterrows():
         # voltage
-        first, last, delta = (
-            row[v_first],
-            row[v_last],
-            row[v_delta],
-        )
+        first, last = row[v_first], row[v_last]
 
         voltage_reference = 0.0
 
@@ -153,11 +145,7 @@ def select_ocv_points(
                 logger.warning("STEP 0: Using first point as ref voltage")
 
         # time
-        start, end, duration = (
-            row[st_first],
-            row[st_last],
-            row[st_delta],
-        )
+        start, end = row[st_first], row[st_last]
 
         cycle, step = (row[steps_hdr.cycle_num], row[steps_hdr.step_num])
         info = row[steps_hdr.step_type]
@@ -182,7 +170,7 @@ def select_ocv_points(
             print(f"Cycle {cycle}:", end=" ")
             print(f"dt = {str(t)}, dv = {first - last:6.3f}")
 
-        for i, j in enumerate(range(max(1, iter_range))):
+        for i in range(max(1, iter_range)):
             if selection_method == "martin":
                 # logging.debug("using the 'martin'-method")
                 _end = _end / 2.0
@@ -221,7 +209,7 @@ def select_ocv_points(
             voi.append(last - voltage_reference)
 
         d1 = {steps_hdr.cycle_num: cycle}
-        d2 = {h: [v] for h, v in zip(headers2, voi)}
+        d2 = {h: [v] for h, v in zip(headers2, voi, strict=False)}
         d = {**d1, **d2}
         result = pd.DataFrame(d)
         result[steps_hdr.step_num] = step
@@ -359,7 +347,7 @@ class MultiCycleOcvFit:
                     end_current, end_voltage = self.find_zero(cycle, direction)
                 except IndexError as e:
                     warnings.warn(
-                        f"Could not find zero current and voltage for cycle {cycle}"
+                        f"Could not find zero current and voltage for cycle {cycle}", stacklevel=2
                     )
                     logger.debug("find_zero failed for cycle %s: %s", cycle, e)
                 else:
@@ -620,13 +608,13 @@ class OcvFit(object):
             self.direction = direction
 
         if zero_current is None:
-            warnings.warn("zero_current not set, using 0.1")
+            warnings.warn("zero_current not set, using 0.1", stacklevel=2)
             self.zero_current = 0.1
         else:
             self.zero_current = zero_current
 
         if zero_voltage is None:
-            warnings.warn("zero_voltage not set, using 0.05")
+            warnings.warn("zero_voltage not set, using 0.05", stacklevel=2)
             self.zero_voltage = 0.05
         else:
             self.zero_voltage = zero_voltage
@@ -666,8 +654,8 @@ class OcvFit(object):
 
     def set_data(self, t, v):
         """Set the data to be fitted."""
-        self.time = np.array(t)
-        self.voltage = np.array(v)
+        self.time = np.array(t)  # type: ignore[assignment]
+        self.voltage = np.array(v)  # type: ignore[assignment]
 
     def set_zero_current(self, zero_current):
         self.zero_current = zero_current
@@ -887,7 +875,7 @@ def fit(c, direction="up", circuits=3, cycles=None, return_fit_object=False):
 
 
 def __single_fit(n=3):
-    import os, sys, pathlib
+    import pathlib
 
     import matplotlib.pyplot as plt
 
@@ -935,16 +923,14 @@ def __single_fit(n=3):
     ax2.set_ylabel("dV (%)")
     ax1.set_ylabel("voltage (V)")
     print(ocv_fit.get_best_fit_parameters_translated())
-    print(ocv_fit.result.fit_report())
+    print(ocv_fit.result.fit_report())  # type: ignore[union-attr]
     # plt.tight_layout()
     fig1.align_ylabels()
     plt.show()
 
 
 def __fit(n=3):
-    import os, sys, pathlib
-
-    import matplotlib.pyplot as plt
+    import pathlib
 
     import cellpy
 
@@ -953,7 +939,6 @@ def __fit(n=3):
     print(50 * "-")
     # filename(s) and folders etc
     raw_file_name = pathlib.Path("../../testdata/data/20160805_test001_45_cc_01.res")
-    single_cell = True
 
     # parameters about the run (mass (mg))
     mass = 0.982
