@@ -666,7 +666,7 @@ class Data:
 
     @loading.setter
     def loading(self, loading):
-        self.meta_common.loading = loading  # type: ignore[attr-defined]
+        self.meta_common.active_electrode_loading = loading
 
     @property
     def nom_cap(self):
