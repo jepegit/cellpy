@@ -2031,19 +2031,19 @@ def summary_plotter(collected_curves, cycles_to_plot=None, backend="plotly", **k
     else:
         x, x_label, x_unit = "cycle", "Cycle", "n."
 
+    group_cells = kwargs.pop("group_cells", True)
     # A group-averaged frame is tidy long with ``mean``/``std`` and is keyed by
     # ``group`` (no ``cell`` column) -- detect it by the ``mean`` column, NOT by
     # the presence of ``group`` (a non-averaged wide frame also carries ``group``
     # as a key, #785).
     if "mean" in id_vars:
-        group_cells = False
+        group_cells = False  # the cells are already averaged
         y, standard_deviation = "mean", "std"
         # the series is the group, not the (absent) per-cell column
         curves, z = _label_groups(curves, hdr_journal.group if hdr_journal.group in id_vars else "cell")
         # A grouped summary has groups in the legend, not cells (#923).
         kwargs.setdefault("legend_title", "Group")
     else:
-        group_cells = kwargs.pop("group_cells", True)
         y, standard_deviation = "value", None
         z = "cell"
 
