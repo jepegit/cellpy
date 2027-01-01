@@ -1653,7 +1653,7 @@ def _pretty_variable_label(variable: str, units: Any = None) -> str:
         # ``mod_NN_<source>`` is the family's normalized-on-max series (#1009).
         return f"Normalized {_pretty_variable_name(_MOD_MARKER.sub('', v))} (%)"
     label = _pretty_variable_name(v)
-    if v == "coulombic_efficiency" or v.endswith("_coulombic_efficiency"):
+    if v.endswith("_efficiency"):
         return f"{label} (%)"
     if "_norm" in v:
         return f"{label} (normalized)"
