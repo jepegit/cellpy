@@ -329,6 +329,17 @@ Useful methods on `CellpyCell` (non-exhaustive):
   `cellpy.get(..., summary_kwargs={"calculate_ir": True})` runs it.
   Does not change `ir_charge` / `ir_discharge` (`find_ir`). See
   `cellpy.utils.step_ir`.
+- Combined CCCV step (#312): `cellpy.get(path, cccv_split=True)` (or a list of
+  step numbers) gives such a step a `charge` and a `cv_charge` row (same
+  `step_num`, `sub_step_num` 1 and 2) and adds `cv_share` (% of the charge
+  capacity from constant voltage) to the summary. Raw, capacities and `get_cap`
+  are unchanged; `charge_c_rate` becomes that of the CC part. Stored in the
+  `.cellpy` file; kept by `update()`, `append_raw()` and later
+  `make_step_table()` calls (`make_step_table(cccv_split=False)` turns it off,
+  then `make_summary()`). Batch: `batch.load(..., cccv_split=True)`. Refused
+  with `chunk_rows` (`ValueError`). Separate CC and CV steps already:
+  `c.make_summary(calculate_cv_share=True)` adds the column. See
+  [step table guide](../guides/step_table.md#cccv-charges-reported-as-one-step).
 - Full cell whose test starts with a discharge (tester counts `[D C][D C]…`
   or `[D C D][C D]…`): `cellpy.get(path, cycle_mode="full_cell",
   cycle_opening="charge")` renumbers raw / steps / summary so each cycle opens

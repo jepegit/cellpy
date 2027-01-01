@@ -1373,6 +1373,7 @@ class CellpyCell:
         sort_rows=True,
         from_data_point=None,
         nom_cap_specifics=None,
+        cccv_split=None,
     ):
         """Create a table (v.4) that contains summary information for each step.
 
@@ -1406,6 +1407,13 @@ class CellpyCell:
             sort_rows (bool): sort the rows after processing.
             from_data_point (int): first data point to use.
             nom_cap_specifics (str): "gravimetric", "areal", or "absolute".
+            cccv_split (bool or list of integers): split steps that are constant
+                current followed by constant voltage into two rows: all steps
+                (``True``), only these step numbers, or none (``False``). The
+                choice is kept in ``c.data.cccv_split`` and in v9 cellpy-files;
+                ``None`` uses the one kept. A split step has a ``charge`` /
+                ``discharge`` row and a ``cv_charge`` / ``cv_discharge`` row
+                with the same step number and ``sub_step_num`` 1 and 2.
 
         Returns:
             None
@@ -1425,6 +1433,7 @@ class CellpyCell:
             sort_rows=sort_rows,
             from_data_point=from_data_point,
             nom_cap_specifics=nom_cap_specifics,
+            cccv_split=cccv_split,
         )
 
     def to_excel(
@@ -2441,6 +2450,7 @@ class CellpyCell:
         find_ir=False,
         calculate_ir=False,
         calculate_energy=False,
+        calculate_cv_share=None,
         find_end_voltage=True,
         use_cellpy_stat_file=None,
         ensure_step_table=True,
@@ -2470,6 +2480,11 @@ class CellpyCell:
                 potentials) on the summary. Default False, so a normal summary
                 is unchanged. Independent of ``find_ir``. See
                 ``CellpyCell.add_step_ir``.
+            calculate_cv_share (bool): add ``cv_share``, the percentage of the charge
+                capacity from constant voltage (the ``cv_charge`` steps). ``None``
+                (the default) adds it if the step table was made with ``cccv_split``.
+                The capacity between the last constant-current row and the first
+                constant-voltage row is not counted.
             calculate_energy (bool): if True, add per-cycle energy,
                 capacity-weighted mean voltages (E/Q), energy and voltage
                 efficiency and the voltage hysteresis to the summary. Default
@@ -2508,6 +2523,7 @@ class CellpyCell:
             find_ir=find_ir,
             calculate_ir=calculate_ir,
             calculate_energy=calculate_energy,
+            calculate_cv_share=calculate_cv_share,
             find_end_voltage=find_end_voltage,
             use_cellpy_stat_file=use_cellpy_stat_file,
             ensure_step_table=ensure_step_table,

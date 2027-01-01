@@ -38,7 +38,7 @@ import copy
 import dataclasses
 import datetime
 import logging
-from typing import TYPE_CHECKING, Dict
+from typing import TYPE_CHECKING, Any, Dict, List, Union
 
 from cellpy.parameters.cell_schema import default_schema
 
@@ -69,12 +69,15 @@ def merge(cell: "CellpyCell", cells, mode="campaign", renumber_cycles=True, **kw
     for data in (cell.data, *sources):
         curation.refuse_cleaned(data, "merge()")
 
+    cccv_split = _joined_cccv_split([cell.data, *sources])
+
     logger.info(f"Merging ({mode})")
     if mode == "continuation":
         for source in sources:
             cell.data = continuation_fold(cell.data, source, tester=cell.tester, **kwargs)
     else:
         campaign_fold_many(cell.data, sources, renumber_cycles=renumber_cycles, **kwargs)
+    cell.data.cccv_split = cccv_split
 
     if cell.native_schema:
         # Native frames always have a test_id; also covers a native cell that was given legacy-named data.
@@ -85,6 +88,14 @@ def merge(cell: "CellpyCell", cells, mode="campaign", renumber_cycles=True, **kw
     if mode == "campaign":
         _warn_if_mixed_cycle_modes(cell.data)
     return cell
+
+
+def _joined_cccv_split(sources) -> Union[bool, List[int]]:
+    """The ``cccv_split`` that splits every step that at least one of the ``Data`` objects splits."""
+    choices: List[Any] = [data.cccv_split for data in sources]
+    if any(choice is True for choice in choices):
+        return True
+    return sorted({number for choice in choices if choice for number in choice}) or False
 
 
 def _warn_if_mixed_cycle_modes(data) -> None:

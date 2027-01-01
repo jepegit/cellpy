@@ -131,6 +131,11 @@ Quick facts:
  Default `None` = tester's counter; `"discharge"` mirrors. Stored in `.cellpy`;
  `update()` then full-reloads; `batch.load(..., cycle_opening=)` passes it on;
  streaming continuation / `chunk_rows` raise `ValueError` (#359).
+- Combined CCCV steps (#312): `cellpy.get(path, cccv_split=True)` (or a list of
+  step numbers) splits them into `charge` + `cv_charge` rows (`sub_step_num` 1
+  and 2) and adds summary `cv_share` (%). Kept on the cell (`c.data.cccv_split`), in
+  the `.cellpy` and by `update()`; not with `chunk_rows`. Separate CC and CV
+  steps: `c.make_summary(calculate_cv_share=True)`.
 - New raw file for the same test: `c.append_raw(files)` reads only files not
   yet recorded on the cell (name + size + mtime), continues cycles/time, and
   refreshes steps/summary from the new rows; matches `cellpy.get([f1, ...])`.

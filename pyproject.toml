@@ -48,7 +48,8 @@ dependencies = [
     # a known core revision. For dual-repo development, install the sibling
     # checkout editable after sync (see CONTRIBUTING.md); do not commit a
     # [tool.uv.sources] path override — it breaks Dependabot lock updates.
-    "cellpycore==0.2.9",
+    # TEMPORARY, replace with the next release before merging: unreleased cellpy-core main
+    "cellpycore @ git+https://github.com/cellpy/cellpy-core@568ff37",
     "pydantic-settings>=2.14.2",
     "platformdirs>=4.10.0",
     "universal-pathlib>=0.3.10",
@@ -117,6 +118,10 @@ docs = [
     "nbconvert>=7.17.1",
     "zensical>=0.0.46",
 ]
+
+# TEMPORARY, goes with the cellpycore line above
+[tool.hatch.metadata]
+allow-direct-references = true
 
 [tool.hatch.version]
 source = "uv-dynamic-versioning"

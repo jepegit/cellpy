@@ -34,7 +34,7 @@ import cellpy.internals.connections as internals
 from cellpy.exceptions import EmptyRawFile, LoaderError, NoDataFound
 from cellpy.parameters.internal_settings import raw_limits_are_recorded
 from cellpy.readers import data_structures as ds
-from cellpy.readers import curation, externals, merger, raw_loading, summaries, summary_extras
+from cellpy.readers import curation, externals, merger, raw_loading, step_tables, summaries, summary_extras
 from cellpy.readers.raw_loading import DB_READER_INSTRUMENTS
 
 if TYPE_CHECKING:
@@ -307,6 +307,7 @@ def update_from_raw_rows(cell: "CellpyCell", /, new_raw, find_ir=True, **core_kw
         current_conversion_factor=factor,
         find_ir=find_ir,
         raw_limits=cell.raw_limits,
+        **step_tables.cccv_split_kwargs(cell),
         **core_kwargs,
     )
     # ``update_core_data`` returns a bare cellpycore ``Data``; copy the
@@ -386,6 +387,7 @@ def _update_full_reload(cell: "CellpyCell", /, fids, reapply_counter_resets=True
     keep_uuid = (getattr(old, "_provenance", None) or {}).get("uuid")
     keep_cycle_mode = cell.cycle_mode
     keep_cycle_opening = cell.cycle_opening
+    keep_cccv_split = old.cccv_split
     # Unrecorded limits are placeholders; the instrument's are better.
     keep_raw_limits = dict(old.raw_limits) if raw_limits_are_recorded(old) else None
     dropped_counter_resets = list(getattr(old, "counter_resets", None) or [])
@@ -408,6 +410,7 @@ def _update_full_reload(cell: "CellpyCell", /, fids, reapply_counter_resets=True
     if keep_cycle_mode is not None:
         cell.cycle_mode = keep_cycle_mode
     cell.cycle_opening = keep_cycle_opening
+    cell.data.cccv_split = keep_cccv_split
     if keep_name is not None:
         cell._cell_name = keep_name
     cell.make_step_table()

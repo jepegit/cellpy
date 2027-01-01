@@ -2,7 +2,7 @@
 
 `CellpyCell.update` and `CellpyCell.append_raw` build a new summary, which has
 only the standard columns. The functions here note which additions
-(`CellpyCell.add_soc`, `CellpyCell.add_energy_columns`) the old summary had and
+(`CellpyCell.add_soc`, `CellpyCell.add_energy_columns`, ``cv_share``) the old summary had and
 add them to the new one.
 """
 
@@ -12,11 +12,11 @@ import warnings
 
 
 def optional_summary_columns(cell) -> dict:
-    """The `add_soc` / `add_energy_columns` additions the summary has now.
+    """The `add_soc` / `add_energy_columns` / ``cv_share`` additions the summary has now.
 
     Take this before the summary is remade, and give it to
-    `remake_optional_summary_columns` afterwards. Maps ``"energy"`` and
-    ``"soc"`` to the options used, or to ``None`` when they are not known
+    `remake_optional_summary_columns` afterwards. Maps ``"cv_share"``,
+    ``"energy"`` and ``"soc"`` to the options used, or to ``None`` when they are not known
     (a cell read from a cellpy-file, which does not store them).
     """
     from cellpy.utils.energy import SUMMARY_ENERGY_COLUMNS
@@ -27,6 +27,8 @@ def optional_summary_columns(cell) -> dict:
     extras = {}
     if all(name in columns for name in SUMMARY_ENERGY_COLUMNS):
         extras["energy"] = options.get("energy")
+    if cell.native_schema and cell.schema.summary.cv_share in columns:
+        extras["cv_share"] = {}
     if SOC_END in columns:
         extras["soc"] = options.get("soc")
     return extras
@@ -39,6 +41,11 @@ def remake_optional_summary_columns(cell, extras: dict) -> None:
     refreshed raw, steps and summary are worth keeping without it.
     """
     for name, options in extras.items():
+        if name == "cv_share":
+            from cellpy.readers import summaries
+
+            summaries.add_cv_share(cell, cell.data)
+            continue
         method = {"energy": "add_energy_columns", "soc": "add_soc"}[name]
         if name == "energy" and getattr(cell.data, "raw_is_reduced", False):
             warnings.warn(

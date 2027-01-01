@@ -559,6 +559,10 @@ class Data:
         # keep the tester's counter (#359). Set via CellpyCell.cycle_opening;
         # persisted in v9 meta.json.
         self.cycle_opening: Optional[str] = None
+        # Combined CCCV steps to split in the step table: all (True), none
+        # (False) or these step numbers (#312). Set via CellpyCell.make_step_table;
+        # persisted in v9 meta.json.
+        self.cccv_split: Union[bool, List[int]] = False
         # Caller-named counter resets applied to the raw counters (#1297): a
         # list of CounterCut records (cellpy.utils.counter_resets). Set via
         # CellpyCell.reset_counters_at; persisted in v9 meta.json; not
