@@ -240,7 +240,8 @@ Extras combine: `uv pip install "cellpy[batch,plotting-mpl]"`.
 
 cellpy raises an `OptionalDependencyError` naming the extra when you reach for
 a feature you have not installed, so you can start lean and add as you go. The
-conda-forge package ships a fuller set already.
+conda-forge package ships a fuller set already, but not `cellpy-figure`, which
+`.cfz` bundles need. Add it with `pip install "cellpy[plotting-mpl]"`.
 
 Optional extras and plotting backends evolve with the release — install
 through the extras rather than hand-picking package versions.
