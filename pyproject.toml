@@ -30,21 +30,11 @@ dependencies = [
     "numpy",
     "pandas>=3.0.3,<4",
     "openpyxl",
-    "PyGithub",
     "tqdm",
     "pint",
     "requests",
-    # pyodbc, sqlalchemy(-access), PyGithub, cookiecutter, jinja2_time and
-    # paramiko serve one instrument family or one CLI command. 2.4 lists them
-    # in the arbin / cli / remote extras too; 2.5 drops them from the core
-    # dependencies (#1248), so install cellpy[arbin] etc. if you need them.
-    "pyodbc",
-    "sqlalchemy>=2.0.0",
-    "sqlalchemy-access; platform_system == 'Windows'",
     "dateparser",
-    "cookiecutter",
     "pyyaml",
-    "jinja2_time",
     "rich",
     "charset-normalizer",
     "polars",
@@ -62,11 +52,12 @@ dependencies = [
     "pydantic-settings>=2.14.2",
     "platformdirs>=4.10.0",
     "universal-pathlib>=0.3.10",
-    "paramiko>=5.0.0",
     "xlrd>=2.0.1",
 ]
 
 [project.optional-dependencies]
+# arbin, cli and remote left the core dependencies in 2.5 (#1248): each serves
+# one instrument family or a few commands.
 # Arbin .res over ODBC (Windows) and Arbin SQL Server (#1248)
 arbin = ["pyodbc", "sqlalchemy>=2.0.0", "sqlalchemy-access; platform_system == 'Windows'"]
 # `cellpy new` / pulling templates and examples from GitHub (#1248)
@@ -93,6 +84,14 @@ dev = [
     # tables is a `legacy-files` extra for users, but the test suite reads
     # and writes v8 HDF5 fixtures throughout, so dev envs always carry it.
     "tables",
+    # The arbin, cli and remote extras, which the test suite covers.
+    "pyodbc",
+    "sqlalchemy>=2.0.0",
+    "sqlalchemy-access; platform_system == 'Windows'",
+    "PyGithub",
+    "cookiecutter",
+    "jinja2_time",
+    "paramiko>=5.0.0",
     "black",
     "build",
     "coverage",

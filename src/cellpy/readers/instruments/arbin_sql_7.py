@@ -15,8 +15,8 @@ import warnings
 from pathlib import Path
 
 import pandas as pd
-import sqlalchemy
 
+from cellpy.exceptions import OptionalDependencyError
 from cellpy.readers.instruments.arbin_sql_config import arbin_sql_value
 
 logger = logging.getLogger(__name__)
@@ -225,7 +225,15 @@ class ArbinSql7Loader:
 
         # Create engine to SQL server using SQLAlchemy (mssql+pyodbc)
         con_url = "mssql+pyodbc:///?odbc_connect={}".format(params)
-        engine = sqlalchemy.create_engine(con_url)
+        try:
+            import sqlalchemy
+
+            engine = sqlalchemy.create_engine(con_url)
+        except ImportError as e:  # sqlalchemy, or the pyodbc it connects with
+            raise OptionalDependencyError(
+                f"arbin_sql_7 needs sqlalchemy and pyodbc ({e}). "
+                'Install them with:  pip install "cellpy[arbin]"'
+            ) from e
 
         # Initial query to obtain metadata info on cell with 'name'
 

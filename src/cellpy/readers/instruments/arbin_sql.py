@@ -279,7 +279,8 @@ class ArbinSqlLoader:
         except ImportError as e:  # pyodbc, or the libodbc system library it needs
             raise OptionalDependencyError(
                 "arbin_sql needs pyodbc and an ODBC driver manager "
-                "(Windows: built in; Linux: apt install unixodbc)"
+                "(Windows: built in; Linux: apt install unixodbc). "
+                'Install pyodbc with:  pip install "cellpy[arbin]"'
             ) from e
         conn = pyodbc.connect(con_str)
         sql_query = pd.read_sql_query(master_q, conn)

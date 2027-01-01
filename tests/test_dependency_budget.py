@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import importlib.util
 import logging
+import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
@@ -178,6 +180,108 @@ def test_no_source_file_imports_the_dropped_packages():
             if stripped.startswith(("import box", "from box ", "from ruamel", "import ruamel")):
                 offenders.append(f"{py.relative_to(REPO_ROOT)}: {stripped}")
     assert not offenders, offenders
+
+
+# --- the arbin, cli and remote extras (#1248) ----------------------------------
+
+_MOVED_IN_2_5 = {
+    "arbin": {"pyodbc", "sqlalchemy", "sqlalchemy-access"},
+    "cli": {"PyGithub", "cookiecutter", "jinja2_time"},
+    "remote": {"paramiko"},
+}
+
+
+@pytest.fixture
+def without(monkeypatch):
+    """Make imports of the named packages fail, as on a plain install."""
+
+    def hide(*packages):
+        real_find_spec = importlib.util.find_spec
+        for name in [m for m in sys.modules if m.split(".")[0] in packages]:
+            monkeypatch.delitem(sys.modules, name)
+        for name in packages:
+            monkeypatch.setitem(sys.modules, name, None)
+        monkeypatch.setattr(
+            importlib.util,
+            "find_spec",
+            lambda name, *args: None if name in packages else real_find_spec(name, *args),
+        )
+
+    return hide
+
+
+@pytest.mark.essential
+@pytest.mark.parametrize("extra", _MOVED_IN_2_5)
+def test_packages_moved_in_2_5_come_only_with_their_extra(pyproject, extra):
+    packages = _MOVED_IN_2_5[extra]
+    extras = pyproject["project"]["optional-dependencies"]
+    assert _bare_names(extras[extra]) == packages
+    assert packages <= _bare_names(extras["all"])
+    assert packages <= _bare_names(pyproject["dependency-groups"]["dev"])
+    assert not packages & _bare_names(pyproject["project"]["dependencies"])
+
+
+@pytest.mark.essential
+def test_the_command_line_works_without_click():
+    """typer no longer installs click. cookiecutter did, and is now in the cli extra."""
+    code = "import sys; sys.modules['click'] = None; from cellpy.cli import cli; cli(['info', '--version'])"
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert "cellpy" in result.stdout
+
+
+@pytest.mark.essential
+def test_remote_path_without_paramiko_names_the_extra(without):
+    from cellpy.exceptions import OptionalDependencyError
+    from cellpy.internals.otherpath import OtherPath
+    from cellpy.readers import filefinder
+
+    without("paramiko")
+    path = OtherPath("sftp://user@host/raw")
+    with pytest.raises(OptionalDependencyError, match=r"cellpy\[remote\]"):
+        path.is_file()
+    # A search must not answer "no files" when it could not look.
+    with pytest.raises(OptionalDependencyError, match=r"cellpy\[remote\]"):
+        filefinder.find_in_raw_file_directory(raw_file_dir=path)
+
+
+@pytest.mark.essential
+def test_arbin_sql_7_without_sqlalchemy_names_the_extra(without, monkeypatch):
+    from cellpy.exceptions import OptionalDependencyError
+    from cellpy.readers.instruments import arbin_sql_7
+
+    monkeypatch.setenv("CELLPY_PASSWORD", "not-used")
+    without("sqlalchemy")
+    with pytest.raises(OptionalDependencyError, match=r"cellpy\[arbin\]"):
+        arbin_sql_7.LOADER()._query_sql("a_test")
+
+
+@pytest.mark.essential
+@pytest.mark.parametrize("missing", ["pyodbc", "sqlalchemy", "sqlalchemy_access"])
+def test_res_over_odbc_without_its_packages_names_the_extra(without, monkeypatch, missing):
+    from cellpy.exceptions import OptionalDependencyError
+    from cellpy.readers.instruments import arbin_res
+
+    monkeypatch.setattr(arbin_res, "_DBLOADERS", {})
+    if missing == "sqlalchemy_access":
+        monkeypatch.setattr(arbin_res.ResReader, "_get_res_connector", lambda self, name: "Driver=x")
+    without(missing)
+    with pytest.raises(OptionalDependencyError, match=r"cellpy\[arbin\]"):
+        arbin_res.ResReader()._get_connection_or_engine("a.res")
+
+
+@pytest.mark.essential
+def test_pull_without_pygithub_names_the_extra(without, monkeypatch, tmp_path, capsys):
+    from cellpy import cli_api
+
+    monkeypatch.setattr(cli_api, "_optional_deps_probed", False)
+    monkeypatch.setattr(cli_api, "DIFFICULT_MISSING_MODULES", {})
+    for name in ("cookiecutter", "github", "Github"):
+        monkeypatch.setattr(cli_api, name, None)
+    without("github")
+    cli_api.pull_resources(examples=True, directory=str(tmp_path), echo=print)
+    assert "cellpy[cli]" in capsys.readouterr().err
+    assert not list(tmp_path.iterdir())
 
 
 # --- AttrDict, the box replacement --------------------------------------------
