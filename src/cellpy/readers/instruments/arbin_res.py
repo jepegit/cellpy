@@ -974,7 +974,7 @@ class ArbinResLoader:
         try:
             vendor = reader.parse(source, **kwargs)
             declarations = reader.declarations()
-        except (LoaderError, NoDataFound):
+        except (LoaderError, NoDataFound, OptionalDependencyError):
             raise
         except Exception as exc:  # noqa: BLE001 - the contract wraps vendor failures
             raise LoaderError(f"{self.name}: could not read {source}: {exc}") from exc

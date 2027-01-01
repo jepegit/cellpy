@@ -199,6 +199,8 @@ class ArbinSqlLoader:
 
         try:
             data_df, _ = self._query_sql(str(source))
+        except OptionalDependencyError:
+            raise
         except Exception as exc:  # noqa: BLE001 - the contract wraps vendor failures
             raise LoaderError(f"{self.name}: could not query {source}: {exc}") from exc
         data_df = data_df.reset_index(drop=True)

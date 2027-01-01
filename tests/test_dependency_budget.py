@@ -271,6 +271,27 @@ def test_res_over_odbc_without_its_packages_names_the_extra(without, monkeypatch
 
 
 @pytest.mark.essential
+@pytest.mark.parametrize("instrument", ["arbin_res", "arbin_sql", "arbin_sql_7"])
+def test_loading_without_the_arbin_packages_raises_the_typed_error(without, monkeypatch, tmp_path, instrument):
+    """The loaders turn other errors into a LoaderError; this one must get through."""
+    import cellpy
+    from cellpy.exceptions import OptionalDependencyError
+    from cellpy.readers.instruments import arbin_res
+
+    source = tmp_path / "a_test.res"
+    source.write_bytes(b"")
+    monkeypatch.setenv("CELLPY_PASSWORD", "not-used")
+    monkeypatch.setattr(arbin_res, "_is_posix", False)  # the ODBC route
+    monkeypatch.setattr(arbin_res, "_DBLOADERS", {})
+    without("pyodbc", "sqlalchemy", "sqlalchemy_access")
+    # Any error, then its type: _optional_deps.py reports a test as skipped when
+    # an OptionalDependencyError is the cause of the error that it fails on.
+    with pytest.raises(Exception, match=r"cellpy\[arbin\]") as caught:
+        cellpy.get(str(source), instrument=instrument)
+    assert caught.type is OptionalDependencyError
+
+
+@pytest.mark.essential
 def test_pull_without_pygithub_names_the_extra(without, monkeypatch, tmp_path, capsys):
     from cellpy import cli_api
 

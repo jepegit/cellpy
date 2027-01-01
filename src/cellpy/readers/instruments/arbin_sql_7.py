@@ -189,6 +189,8 @@ class ArbinSql7Loader:
         warnings.warn("This loader is under development and might be missing some features.", stacklevel=2)
         try:
             data_df, meta_data = self._query_sql(str(source))
+        except OptionalDependencyError:
+            raise
         except Exception as exc:  # noqa: BLE001 - the contract wraps vendor failures
             raise LoaderError(f"{self.name}: could not query {source}: {exc}") from exc
         test_id = _first(meta_data, "Test_ID")
