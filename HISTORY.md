@@ -1,5 +1,146 @@
 # History
 
+## [2.5.0] - unreleased
+
+<!-- changelog-ids: 0c79919fbcf2 0dfa53c35b93 1d6b58f2a9c4 2f8d61b09ae4 3b7e5d90c1f4 3e9a41c7b680 3fa84d1c6e90 4b1e7c93d2a6 4b7e19c2a6d0 4c1e9a72b35d 4f8a62be07d3 5a83c1e7f402 5b20f7d9c3e6 5c1e7a90d3b2 5c1e8a3f9d27 5c1e8a7b40d2 5c1e9a4d07b3 5d09e7a3c61f 5d81c3f0a97e 5e1b8c2f7a90 6c2f80e4d19b 70955cd22208 7b2e90c4d1a8 7b3e90d1c52a 7c41e9a2d508 7d2f90b6a4c8 880ef41685cd 8d02f6b1a4e7 8f24b6c1e05d 91b6f3d07ea4 91be4d07c2f6 92c5d0e7ab14 9d05f2ab7c18 a70d5b1f92ce b3d7f2084e6a b7e24c90d1f6 c3a90d7e4f16 c5a34a385df3 c7a0418e6b5d c9fc6feb20f5 e19b47d0c6a8 f09f3f5b1585 f64c80f0b7c6 -->
+
+Depends on `cellpycore==0.2.9`. Includes the fixes in 2.4.1 to 2.4.6, which are
+listed under those versions.
+
+How to move over: the migration page "From cellpy 2.4"
+(`docs/getting_started/migration_v2.4_to_2.5.md`).
+
+### Packages that now need an extra
+
+- Plain `cellpy` no longer installs the packages that serve one instrument
+  family or a few commands. Install `cellpy[arbin]` for Arbin `.res` files on
+  Windows and Arbin SQL Server, `cellpy[cli]` for `cellpy new` and `cellpy pull`,
+  and `cellpy[remote]` for `ssh://`, `sftp://` and `scp://` paths. cellpy says
+  which one is missing. (#1248, #1533)
+
+### Changes that can alter your numbers
+
+- `cellpy.get("x.cellpy", mass=...)` updates the summary to the new mass. It
+  used to keep the values made with the saved mass. The same goes for `area`,
+  `nominal_capacity`, `nom_cap_specifics`, `cycle_mode` and `units`, and for a
+  batch whose journal has another mass than the saved cell. `auto_summary=False`
+  keeps the saved summary. (#1483)
+- Arbin `.h5` exports where `Data_Point` repeats within one test gave wrong
+  capacities. The rows are put in time order and numbered on from the first
+  repeat. Load affected files from raw again. (#1525)
+- `make_step_table` raises an error for an unknown `nom_cap_specifics` and for
+  `"volumetric"`. It used to accept them and give wrong C-rates. For a
+  gravimetric cell without a mass, the step C-rates use a mass of 1.0, as the
+  summary does. (#1431)
+- Steps that are mostly impedance points get the step type `eis`. It used to be
+  empty. (#1497)
+
+### Analysis
+
+- `cellpy.gitt.pulses` finds the pulses in a GITT measurement and gives the
+  equilibrium voltage and the diffusivity for each. (#1502)
+- `pulse_resistance(c, soc=True, area=True)` adds the state of charge before each
+  pulse and the resistance per electrode area, for HPPC tests. (#1503)
+- `ica.fit_peaks` finds and fits the peaks in dQ/dV. `ica.fit_silicon_delithiation`
+  splits the delithiation of a silicon half-cell into its two phases (Huld et al.,
+  Batteries 2023, 9, 251). Both need `cellpy[fit]`. (#1493)
+- `ica.dqdv(c, increment_method="hist")` sums the measured charge in voltage bins
+  instead of differentiating; also in `ica_plot` and `collect_ica`. (#1506)
+- `cellpy.eis.get_eis` and `get_eis_spectra` find impedance sweeps inside a
+  cycling file (Bio-Logic Modulo Bat). `to_eis_arrays` and `to_eis_csv` in
+  `cellpy.exporters` give them to an EIS library. (#1497)
+
+### Working with data
+
+- `c.clean.remove_spikes`, `c.clean.interpolate` and `c.clean.downsample` return a
+  new cell and keep the original raw data in memory. See also `c.history()`,
+  `c.is_original()`, `c.revert_to_original()` and
+  `save(..., only_processed=True)`. (#1436)
+- `c.get_step_data` returns voltage and current versus time for one step or
+  several. (#155)
+- `step_type_collector(batch, step_type=..., all_steps=True)` plots the first or
+  every step of a type for a batch; `c.get_first_rest` takes the same
+  options. (#352)
+- `cellpy.exporters.to_pybamm_drive_cycle`, `to_pybamm_steps`,
+  `to_pybamm_experiment`, `to_pybamm_data` and `to_pybamm_ocp` give a loaded cell
+  to PyBaMM. (#1509)
+- `cellpy.exporters.to_ampworks` gives a loaded cell to ampworks. `to_bdf(cycles=)`
+  also takes numpy integers. (#1494)
+- `cellpy.readers.csv_inspection.inspect_csv` compares a CSV or TXT file with the
+  PEC, Maccor, Neware and BatMo layouts before you choose a loader. Contributed by
+  Jim Jin (@realJimJin). (#338, #1481)
+- `CellpyCell.push_meta` and `Batch.push_meta` tell a metadata source which files
+  were loaded, only when called. The BatBase connector cannot receive this
+  yet. (#1438)
+
+### Loading and updating
+
+- `cellpy.get(raw_file, cellpy_file="x.cellpy")`, and a batch with
+  `SourcePreference.NEWEST`, open the `.cellpy` file when the raw file is
+  unchanged. They used to read the raw file every time. (#1482)
+- `update()` and `append_raw()` keep the columns of `add_soc()` and
+  `add_energy_columns()`. An `update()` that reloads the whole file also keeps
+  `external_links`, the test uuid, the test metadata and the name of a reopened
+  cell. (#1433)
+- A raw file with a header but no data rows raises `EmptyRawFile`, which is still
+  a `LoaderError` and an `OSError`. `build_cellpy_file` and
+  `append_to_cellpy_file` can leave such files out (`skip_empty=True`,
+  `skipped=[...]`). (#1288, #1449)
+- Arbin `.h5` exports with tests that ran at the same time give an
+  `OverlappingTestsWarning`. They are still joined as one test. (#1525)
+- When the project folder is not found, the message suggests folders with a
+  similar name. (#691)
+- `cellpy.get()` works when the config file does not name a tester. An unknown
+  instrument name gives a clear error. (#165)
+
+### Fixes
+
+- A campaign `merge()` of many files uses about half the extra memory.
+  `merge(mode="continuation")` no longer hangs when the first cell is empty, and
+  `merge_step_table=True` no longer raises `KeyError`. (#1429)
+- `make_summary` works on a cell from `with_cycles` or `split` when the nominal
+  capacity is absolute (mAh). (#1436)
+- `get_raw(..., additional_headers=[...])` no longer raises
+  `AttributeError`. (#1482)
+- The first rest of a cell from an old HDF5 file is no longer left out. (#352)
+- Arbin `.res` files read over ODBC (Windows): `bad_steps` is no longer ignored
+  when `limit_loaded_cycles` is one cycle, and a load no longer leaves a copy of
+  the file in the temp folder. (#1527)
+- `get_cap` with `split=True` or `capacity_then_voltage=True` crashed on a cycle
+  without charge and discharge steps. The cycle is now skipped. (#1528)
+- `summary_plotter` crashed when `group_cells` was given for group-averaged data.
+  (#1528)
+- `summary_plot` crashed with `fullcell_standard_normalization_type="area"`, and
+  `create_colormarkerlist_for_journal` on every call. (#1532)
+- Setting `cell.data.loading` had no effect. The value is now kept and saved, and
+  `example_data.biologics_file_path()` no longer always fails. (#1534)
+- Warnings from cellpy name the line that called cellpy, not a line inside
+  cellpy. (#1532)
+
+### Removed
+
+- The names that warned "removed in 2.5": the modules `cellpy.utils.ica` and
+  `cellpy.utils.collectors`, `cellpy.collect.IcaOptions`,
+  `cellpy.utils.helpers.concat_summaries`, and six private loader settings in
+  `cellpy.parameters.prms`. Setting one of those six gives no error and has no
+  effect. (#1440)
+
+### Deprecations
+
+- Opening or saving a cellpy file in the old HDF5 layout (v8, `.h5`) gives a
+  `DeprecationWarning`, once per session. `cellpy convert old.h5 new.cellpy`
+  rewrites it and does not warn. (#1439)
+
+### Developers and docs
+
+- `CellpyCell` is split: the code is in modules under `cellpy.readers`, and the
+  methods call it. The class went from about 2,800 to 565 code lines, and 15
+  unused private methods are gone. (#1428 to #1435)
+- The test suite no longer reads the developer's own cellpy settings;
+  `CELLPY_TEST_CONFIG` runs it with a chosen config file. (#242)
+- New guide for using cellpy in your own Python code, and the example notebooks
+  run every week in CI. (#1023)
+
 ## [2.4.6] - 2026-12-30
 
 <!-- changelog-ids: c1d7e93b5a08 a84f0c6e19d2 -->
