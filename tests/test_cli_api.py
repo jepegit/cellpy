@@ -332,7 +332,9 @@ def test_create_project_returns_when_cookiecutter_missing(monkeypatch, capsys):
 
     monkeypatch.setattr(builtins, "__import__", fake_import)
     cli_api.create_project(list_=False, echo=print)
-    assert "Could not import cookiecutter" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "Could not import cookiecutter" in err
+    assert "cellpy[cli]" in err
 
 
 @pytest.mark.essential

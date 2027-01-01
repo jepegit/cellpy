@@ -7,6 +7,9 @@ cellpy can load raw data (and read cellpy files) from a remote host using
 (fsspec + Paramiko). Instrument loaders still receive a **local** file: cellpy
 copies the remote object to a temporary directory first.
 
+Remote paths need the `remote` extra: `pip install "cellpy[remote]"`. The conda
+package includes it.
+
 ## Supported schemes
 
 | Scheme | Notes |

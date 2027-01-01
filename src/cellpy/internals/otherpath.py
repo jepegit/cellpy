@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime
 import fnmatch
 import glob
+import importlib.util
 import io
 import logging
 import os
@@ -28,7 +29,7 @@ from typing import Any, Dict, Generator, Iterator, List, Optional, Sequence, Set
 
 from upath import UPath
 
-from cellpy.exceptions import UnderDefined
+from cellpy.exceptions import OptionalDependencyError, UnderDefined
 
 logger = logging.getLogger(__name__)
 
@@ -174,11 +175,21 @@ def _ssh_include_lines(spec: str, depth: int) -> List[str]:
     return lines
 
 
+def _require_paramiko() -> None:
+    """Say which extra to install when remote files cannot be reached (#1248)."""
+    if importlib.util.find_spec("paramiko") is None:
+        raise OptionalDependencyError(
+            "Remote files (ssh://, sftp:// and scp://) need paramiko, which is not installed. "
+            'Install the extra with:  pip install "cellpy[remote]"'
+        )
+
+
 def _ssh_config_for_host(host: str) -> SshConfigHint:
     """Look up ``host`` in the user SSH config. No network."""
     path = _ssh_config_path()
     if not path.is_file():
         return SshConfigHint()
+    _require_paramiko()
     try:
         from paramiko import SSHConfig
         from paramiko.ssh_exception import ConfigParseError
@@ -537,6 +548,7 @@ class OtherPath:
         """
         if not self.is_external:
             return self._upath
+        _require_paramiko()
         resolved_location, hint = _resolved_authority(self._location)
         url = _upath_url(self._uri_prefix, resolved_location, self._raw_other_path)
         cache_key = (url, bool(testing))

@@ -43,6 +43,8 @@
 
 The `[batch]` part adds plotting and Jupyter; `[legacy-files]` adds PyTables so
 you can read and write the old `.h5` cellpy format. Both come as ready-built
-wheels (HDF5 is bundled), so no compiler or conda is needed. Plain
+wheels (HDF5 is bundled), so no compiler or conda is needed. Add `arbin` to the
+list to read Arbin `.res` files on Windows, `cli` to use `cellpy new`, and
+`remote` to read files over SSH, for example `"cellpy[batch,arbin]"`. Plain
 `cellpy` without extras also works, but it can't plot or open `.h5` cellpy
 files.

@@ -117,7 +117,7 @@ def _sqlalchemy():
     except ImportError as e:
         raise OptionalDependencyError(
             "Reading Arbin .res over ODBC needs sqlalchemy (and sqlalchemy-access on Windows): "
-            "pip install cellpy[arbin]"
+            'pip install "cellpy[arbin]"'
         ) from e
     return sqlalchemy
 
@@ -430,7 +430,10 @@ class ResReader:
             txt += f"use_subprocess: {_use_subprocess()}\n"
             txt += f"detect_subprocess_need={config.instruments.Arbin.detect_subprocess_need}\n"
             txt += f"{current_platform=}\n"
-            raise ValueError(f"Something went seriously wrong.dbloader is None.\n{txt}")
+            raise OptionalDependencyError(
+                f"Reading Arbin .res over ODBC needs {_settings.arbin_odbc()}, which could not be imported. "
+                f'pyodbc comes with:  pip install "cellpy[arbin]"\n{txt}'
+            )
 
         constr = f"Driver={self._find_odbc_driver(dbloader)};Dbq={temp_filename};ExtendedAnsiSQL=1;"
         logger.debug(f"constr: {constr}")
@@ -442,7 +445,12 @@ class ResReader:
         connection_url = sa.engine.URL.create(
             "access+pyodbc", query={"odbc_connect": self._get_res_connector(temp_filename)}
         )
-        return sa.create_engine(connection_url)
+        try:
+            return sa.create_engine(connection_url)
+        except sa.exc.NoSuchModuleError as e:
+            raise OptionalDependencyError(
+                'Reading Arbin .res over ODBC needs sqlalchemy-access: pip install "cellpy[arbin]"'
+            ) from e
 
     def _query_table(self, table_name, connection, test_ids=None):
         """The whole table, or the rows for the given tests."""
@@ -966,7 +974,7 @@ class ArbinResLoader:
         try:
             vendor = reader.parse(source, **kwargs)
             declarations = reader.declarations()
-        except (LoaderError, NoDataFound):
+        except (LoaderError, NoDataFound, OptionalDependencyError):
             raise
         except Exception as exc:  # noqa: BLE001 - the contract wraps vendor failures
             raise LoaderError(f"{self.name}: could not read {source}: {exc}") from exc
