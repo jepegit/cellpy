@@ -53,6 +53,13 @@ def test_pretty_variable_label_strips_mode_suffix():
 
 
 @pytest.mark.essential
+@pytest.mark.parametrize("name", ["coulombic", "energy", "voltage"])
+def test_every_efficiency_is_labelled_in_percent(name):
+    """Energy efficiency was labelled in Wh, and voltage efficiency had no unit."""
+    assert _pretty_variable_label(f"{name}_efficiency") == f"{name.title()} Efficiency (%)"
+
+
+@pytest.mark.essential
 def test_pretty_variable_label_unknown_stays_unitless():
     assert _pretty_variable_label("some_custom_metric") == "Some Custom Metric"
 
